@@ -257,3 +257,91 @@ func TestGadgetCanariesAreRandomPerCall(t *testing.T) {
 		t.Fatalf("canaries are not fresh random hex values: %q, %q", first, second)
 	}
 }
+
+func TestHadamardCacheMuxDecodesNonlinearPair(t *testing.T) {
+	headers := []string{"X-A", "X-B", "X-C", "X-D"}
+	mux := NewHadamardCacheMux(headers)
+	// Only the compound key X-A + X-B changes the isolated response.
+	mux.Signature = func(active []string) ([]float64, error) {
+		signature := []float64{0.2, 0.1, 0.3}
+		hasA, hasB := false, false
+		for _, header := range active {
+			hasA = hasA || strings.EqualFold(header, "X-A")
+			hasB = hasB || strings.EqualFold(header, "X-B")
+		}
+		if hasA && hasB {
+			signature = []float64{2.7, 2.1, 0.3}
+		}
+		return signature, nil
+	}
+	findings, err := mux.Decode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) == 0 {
+		t.Fatal("Hadamard/OMP did not recover the pair")
+	}
+	found := false
+	for _, finding := range findings {
+		if len(finding.Headers) == 2 &&
+			strings.EqualFold(finding.Headers[0], "X-A") && strings.EqualFold(finding.Headers[1], "X-B") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("pair X-A+X-B missing from findings: %+v", findings)
+	}
+	// The multiplexing budget stays logarithmic in the candidate count.
+	if rows := len(mux.Rows()); rows > 8 {
+		t.Fatalf("used %d Hadamard rows for 4 candidates, want <= 8", rows)
+	}
+}
+
+func TestHadamardCacheMuxForcesIsolatorAndReplacesStaleCanary(t *testing.T) {
+	mux := NewHadamardCacheMux([]string{"X-Forwarded-Host", "Fastly-Host"})
+	if len(mux.Isolator) != 16 {
+		t.Fatalf("isolator = %q, want 16 hex digits", mux.Isolator)
+	}
+	path := mux.IsolatePath("/admin?_omni_cb=deadbeefdeadbeef&x=1")
+	if strings.Count(path, "_omni_cb=") != 1 || !strings.Contains(path, "_omni_cb="+mux.Isolator) {
+		t.Fatalf("isolator was not forced: %q", path)
+	}
+	base := []byte("GET /admin HTTP/1.1\r\nHost: lab.test\r\nX-Old: keep\r\n\r\n")
+	request := string(mux.BuildRequest(base, 1))
+	if !strings.Contains(request, "GET /admin?_omni_cb="+mux.Isolator+" HTTP/1.1") {
+		t.Fatalf("request path is not isolated: %q", request)
+	}
+	if !strings.Contains(request, "X-Old: keep\r\n") || !strings.HasSuffix(request, "\r\n\r\n") {
+		t.Fatalf("request lost its byte-exact framing: %q", request)
+	}
+}
+
+func TestCechCacheGlueingAcrossThreeNodes(t *testing.T) {
+	mux := NewHadamardCacheMux(nil)
+	isolator := mux.Isolator
+	path := "/admin?_omni_cb=" + isolator
+	baseline := []float64{0.1, 0.1, 0.1}
+	nodes := []CechObservation{
+		{Node: "pop-a", ASN: "AS1", PoP: "FRA", Path: path, Status: 200, Poisoned: true, Signature: []float64{0.8, 0.75, 0.82}},
+		{Node: "pop-b", ASN: "AS2", PoP: "AMS", Path: path, Status: 200, Poisoned: true, Signature: []float64{0.78, 0.8, 0.79}},
+		{Node: "pop-c", ASN: "AS3", PoP: "LHR", Path: path, Status: 200, Poisoned: true, Signature: []float64{0.81, 0.77, 0.8}},
+	}
+	glue := &CechCacheGlueing{Isolator: isolator, Baseline: baseline, Observations: nodes}
+	ok, cocycle, detail := glue.Glue()
+	if !ok {
+		t.Fatalf("three poisoned nodes did not glue: cocycle=%.3f detail=%q", cocycle, detail)
+	}
+	if !strings.Contains(detail, "H0 section") {
+		t.Fatalf("glue detail = %q", detail)
+	}
+
+	nodes[2].Signature = []float64{3.0, 3.0, 3.0}
+	if ok, cocycle, _ = glue.Glue(); ok {
+		t.Fatalf("divergent node glued with cocycle %.3f", cocycle)
+	}
+	nodes[2].Signature = []float64{0.8, 0.77, 0.8}
+	nodes[2].Path = "/admin?_omni_cb=othercanary00"
+	if ok, _, detail = glue.Glue(); ok {
+		t.Fatalf("node outside the isolation guard glued: %q", detail)
+	}
+}

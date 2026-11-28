@@ -5,6 +5,7 @@ The tests use temporary weights/audit files only: ``state/learned_weights.json``
 in the repository is never touched.
 """
 
+import copy
 import json
 import os
 import random
@@ -25,6 +26,7 @@ from research.online_loop import (
     FokkerPlanckEstimator,
     OnlineLoop,
     StructuralCausalModel,
+    build_causal_proof_graph,
     build_proof_package,
     counterfactual_chain_check,
 )
@@ -430,6 +432,83 @@ class CounterfactualPhase4Tests(unittest.TestCase):
         self.assertAlmostEqual(proof["counterfactual"]["effect"], 0.1, places=6)
         self.assertIn("cfr_effect", proof["counterfactual"])
         json.dumps(proof)  # dashboard payload must be serializable
+
+    def test_causal_proof_graph_gates_all_three_escalation_stages(self):
+        isolator = "0123456789abcdef"
+        artifacts = [
+            {
+                "kind": "hadamard_cech",
+                "route": "/admin",
+                "request": (f"GET /admin?_omni_cb={isolator} HTTP/1.1\r\n"
+                            "Host: lab.test\r\nX-Forwarded-Host: lab.test\r\n"
+                            "X-Original-URL: /admin\r\n\r\n").encode(),
+                "evidence": {"cocycle": 0.04, "headers": ["X-Forwarded-Host", "X-Original-URL"]},
+            },
+            {
+                "kind": "internal_acl",
+                "route": "/admin/..;/reports",
+                "request": (b"GET /admin/..;/reports HTTP/1.1\r\nHost: ledger.internal\r\n"
+                            b"X-Accel-Redirect: /admin/..;/reports\r\n\r\n"),
+                "status": 404,
+                "evidence": {"bdm_shift": 0.18, "jsd": 0.31},
+            },
+            {
+                "kind": "bell_queue",
+                "route": "/flush",
+                "request": (b"GET /flush?_omni_tag=A_0123456789abcdef HTTP/1.1\r\n"
+                            b"Host: lab.test\r\n\r\n"),
+                "evidence": {
+                    "chsh": 2.76,
+                    "tag_a": "A_" + isolator,
+                    "tag_b": "B_fedcba9876543210",
+                    "bridge_variance": 0.002,
+                },
+            },
+        ]
+        pairs = [{
+            "object_id": "order-1",
+            "route": "/v1/orders/1",
+            "normal": {"request": b"GET /v1/orders/1 HTTP/1.1\r\n\r\n", "body": "{}", "status": 200},
+            "do": {"request": b"GET /v1/orders/1 HTTP/1.1\r\nX-Role: admin\r\n\r\n",
+                   "body": '{"role":"admin"}', "status": 200},
+        }]
+        graph = build_causal_proof_graph(
+            artifacts, pairs=pairs, dashboard_url="http://127.0.0.1:9090/stats",
+            note="synthetic escalation",
+        )
+        self.assertEqual(graph["schema"], "omnislash.causal-proof/v1")
+        self.assertEqual([item["stage"] for item in graph["artifacts"]],
+                         ["hadamard_cech", "internal_acl", "bell_queue"])
+        self.assertEqual([node["id"] for node in graph["nodes"]],
+                         ["parser_divergence", "hadamard_cech", "internal_acl",
+                          "bell_queue", "impact"])
+        self.assertEqual(len(graph["edges"]), 4)
+        self.assertEqual(graph["edges"][-1]["target"], "impact")
+        self.assertTrue(all(node["verified"] for node in graph["nodes"]))
+        self.assertTrue(graph["dashboard"]["verdict"])
+        self.assertEqual(graph["dashboard"]["url"], "http://127.0.0.1:9090/stats")
+        self.assertGreater(graph["dashboard"]["chsh"], 2.0)
+        self.assertEqual(len(graph["caido_replay"]), 5)
+
+        ddmin = graph["ast_ddmin"]
+        self.assertEqual(ddmin["preserved_isolator"], "_omni_cb=" + isolator)
+        self.assertLess(ddmin["minimal_bytes"], ddmin["original_bytes"])
+        minimal = bytes.fromhex(ddmin["payload_hex"])
+        self.assertTrue(minimal.startswith(b"GET "))
+        self.assertIn(b"\r\n\r\n", minimal)
+        self.assertIn(("_omni_cb=" + isolator).encode(), minimal)
+        json.dumps(graph)  # dashboard payload must stay serializable
+
+        unsafe = copy.deepcopy(artifacts)
+        unsafe[0]["request"] = (f"GET /admin?_omni_cb=deadbeefdeadbeef HTTP/1.1\r\n"
+                                "Host: lab.test\r\n\r\n").encode()
+        unsafe[0]["evidence"]["cocycle"] = 0.9
+        unsafe[2]["evidence"]["tag_a"] = "C_" + isolator
+        refused = build_causal_proof_graph(unsafe)
+        self.assertFalse(refused["dashboard"]["verdict"])
+        self.assertFalse(refused["nodes"][1]["verified"])
+        self.assertFalse(refused["nodes"][3]["verified"])
+        self.assertFalse(refused["nodes"][4]["verified"])
 
 
 class DMRGQUBOTests(unittest.TestCase):

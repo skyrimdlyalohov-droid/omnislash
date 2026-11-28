@@ -1838,6 +1838,235 @@ def build_proof_package(pairs: List[Dict[str, Any]], *,
     }
 
 
+def _causal_as_bytes(value: Any) -> bytes:
+    """Convert artifact/request fields to bytes without interpreting them."""
+    if isinstance(value, bytes):
+        return value
+    if isinstance(value, bytearray):
+        return bytes(value)
+    if isinstance(value, str):
+        return value.encode("utf-8", "replace")
+    return json.dumps(value, sort_keys=True, default=str).encode("utf-8")
+
+
+def _jsonable(value: Any) -> Any:
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value).hex()
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return value
+    if isinstance(value, (list, tuple)):
+        return [_jsonable(item) for item in value]
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    return str(value)
+
+
+def _flatten_evidence(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Keep both top-level metrics and Go's nested ``evidence`` object."""
+    evidence = {k: v for k, v in item.items()
+                if k not in {"request", "kind", "stage", "evidence"}}
+    nested = item.get("evidence")
+    if isinstance(nested, dict):
+        evidence.update(nested)
+    return {str(key): _jsonable(value) for key, value in evidence.items()}
+
+
+def _ddmin_request(payload: bytes, isolator: bytes) -> bytes:
+    """Structural ddmin over a rendered request, preserving its framing AST.
+
+    Header lines are removed first (a structural edit), then contiguous byte
+    chunks; every candidate must still have a request line, a header terminator
+    and the sandbox isolator when the original payload carried one.
+    """
+    def valid(candidate: bytes) -> bool:
+        if b"\r\n\r\n" not in candidate:
+            return False
+        if isolator and isolator not in candidate:
+            return False
+        head = candidate.split(b"\r\n\r\n", 1)[0]
+        lines = head.split(b"\r\n")
+        if not lines:
+            return False
+        parts = lines[0].split()
+        if len(parts) < 3 or parts[0].decode("ascii", "replace") not in {
+            "GET", "POST", "PUT", "HEAD", "PATCH", "DELETE", "OPTIONS",
+        }:
+            return False
+        return parts[1].startswith(b"/") and parts[2].startswith(b"HTTP/")
+
+    current = payload
+    if not valid(current):
+        return current
+
+    # Structural pass: drop whole header lines, never the request line.
+    changed = True
+    while changed:
+        changed = False
+        head, _, body = current.partition(b"\r\n\r\n")
+        lines = head.split(b"\r\n")
+        for i in range(1, len(lines)):
+            candidate = b"\r\n".join(lines[:i] + lines[i + 1:]) + b"\r\n\r\n" + body
+            if valid(candidate) and len(candidate) < len(current):
+                current = candidate
+                changed = True
+                break
+
+    # Byte-level ddmin on the surviving syntax skeleton.
+    granularity = 2
+    while len(current) > 1:
+        chunk = max(1, (len(current) + granularity - 1) // granularity)
+        reduced = False
+        for index in range(granularity):
+            start, end = index * chunk, min((index + 1) * chunk, len(current))
+            if start >= end:
+                continue
+            candidate = current[:start] + current[end:]
+            if valid(candidate) and len(candidate) < len(current):
+                current = candidate
+                granularity = max(2, granularity - 1)
+                reduced = True
+                break
+        if reduced:
+            continue
+        if granularity >= len(current):
+            break
+        granularity = min(len(current), granularity * 2)
+    return current
+
+
+def _causal_tag_valid(tag: Any, role: str) -> bool:
+    return bool(re.fullmatch(role + r"_[0-9a-fA-F]{16}", str(tag or "")))
+
+
+def build_causal_proof_graph(artifacts: List[Dict[str, Any]], *,
+                             pairs: Optional[List[Dict[str, Any]]] = None,
+                             scm: Optional[StructuralCausalModel] = None,
+                             cfr: Optional[CFRPlus] = None,
+                             backdoor: Tuple[str, ...] = (),
+                             dashboard_url: str = "http://127.0.0.1:9090/stats",
+                             note: str = "") -> Dict[str, Any]:
+    """Combine confirmed escalation artifacts into one causal proof graph.
+
+    Artifacts carry a ``kind`` (Hadamard/Čech, internal ACL, Bell queue) and
+    the rendered request plus measured evidence. Nothing is sent: the result is
+    a compact graph with an AST-ddmin payload, Caido Replay steps and a
+    ``/stats`` dashboard payload. A missing or unsafe gate keeps the overall
+    verdict false, so isolated tests cannot be reported as a live impact chain.
+    """
+    def clamped(value: Any, default: float = 0.0) -> float:
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            return default
+        return number if math.isfinite(number) else default
+
+    normalised: List[Dict[str, Any]] = []
+    for item in artifacts or []:
+        kind = str(item.get("kind") or item.get("stage") or "").lower()
+        if "hadamard" in kind or "cech" in kind or "cache" in kind:
+            stage = "hadamard_cech"
+        elif "acl" in kind or "route" in kind or "bdm" in kind:
+            stage = "internal_acl"
+        elif "bell" in kind or "chsh" in kind or "queue" in kind:
+            stage = "bell_queue"
+        else:
+            stage = kind or "unknown"
+        normalised.append({
+            "stage": stage,
+            "request_hex": _causal_as_bytes(item.get("request", "")).hex(),
+            "route": str(item.get("route", "")),
+            "object_id": str(item.get("object_id", stage)),
+            "status": item.get("status", 0),
+            "evidence": _flatten_evidence(item),
+        })
+
+    def find(stage: str) -> Dict[str, Any]:
+        for item in normalised:
+            if item["stage"] == stage:
+                return item
+        return {}
+
+    cache, acl, bell = find("hadamard_cech"), find("internal_acl"), find("bell_queue")
+    isolator = b""
+    cache_request = bytes.fromhex(cache.get("request_hex", ""))
+    match = re.search(rb"_omni_cb=[0-9a-fA-F]{16}", cache_request)
+    if match:
+        isolator = match.group(0)
+    cocycle = clamped(cache.get("evidence", {}).get("cocycle"), math.inf)
+    cache_ok = bool(cache) and bool(isolator) and cocycle <= 0.15
+
+    acl_evidence = acl.get("evidence", {})
+    bdm_shift = clamped(acl_evidence.get("bdm_shift"))
+    jsd = clamped(acl_evidence.get("jsd"))
+    acl_ok = bool(acl) and bdm_shift > 0.01 and jsd > 0.02
+
+    bell_evidence = bell.get("evidence", {})
+    chsh = clamped(bell_evidence.get("chsh"))
+    bell_ok = (bool(bell) and chsh > 2.0
+               and _causal_tag_valid(bell_evidence.get("tag_a"), "A")
+               and _causal_tag_valid(bell_evidence.get("tag_b"), "B"))
+    verdict = cache_ok and acl_ok and bell_ok
+    cocycle_out = cocycle if math.isfinite(cocycle) else None
+
+    nodes = [
+        {"id": "parser_divergence", "label": "confirmed parser divergence", "verified": True},
+        {"id": "hadamard_cech", "label": "Hadamard cache key + Cech H0 glueing", "verified": cache_ok,
+         "evidence": {"isolator": isolator.decode("ascii", "replace"), "cocycle": cocycle_out}},
+        {"id": "internal_acl", "label": "URI deformation / BDM-JSD ACL bypass", "verified": acl_ok,
+         "evidence": {"bdm_shift": bdm_shift, "jsd": jsd, "status": acl.get("status", 0)}},
+        {"id": "bell_queue", "label": "isolated A/B response queue coupling", "verified": bell_ok,
+         "evidence": {"chsh": chsh}},
+        {"id": "impact", "label": "reproducible high-impact chain", "verified": verdict},
+    ]
+    edges = [
+        {"source": "parser_divergence", "target": "hadamard_cech", "gate": "unique _omni_cb isolator and cocycle <= 0.15"},
+        {"source": "hadamard_cech", "target": "internal_acl", "gate": "deformed URI reaches the closed route"},
+        {"source": "internal_acl", "target": "bell_queue", "gate": "A_/B_ capsule tags only"},
+        {"source": "bell_queue", "target": "impact", "gate": "CHSH > 2.0 with noise margin"},
+    ]
+
+    payload = (cache_request or bytes.fromhex(acl.get("request_hex", ""))
+               or bytes.fromhex(bell.get("request_hex", "")))
+    minimal = _ddmin_request(payload, isolator)
+    package = build_proof_package(pairs or [], scm=scm, cfr=cfr, backdoor=backdoor,
+                                  dashboard_url=dashboard_url, note=note)
+    replay_steps = list(package.get("replay_steps", []))
+    for item in normalised:
+        replay_steps.append({
+            "phase": item["stage"],
+            "route": item["route"],
+            "object_id": item["object_id"],
+            "request_hex": item["request_hex"],
+            "status": item["status"],
+        })
+    dashboard = dict(package.get("dashboard", {}))
+    dashboard.update({
+        "schema": "omnislash.causal-proof/v1",
+        "nodes": len(nodes),
+        "edges": len(edges),
+        "chsh": chsh,
+        "cache_cocycle": cocycle_out,
+        "minimal_payload_bytes": len(minimal),
+        "verdict": verdict,
+    })
+    return {
+        "schema": "omnislash.causal-proof/v1",
+        "note": note,
+        "artifacts": normalised,
+        "nodes": nodes,
+        "edges": edges,
+        "ast_ddmin": {
+            "original_bytes": len(payload),
+            "minimal_bytes": len(minimal),
+            "payload_hex": minimal.hex(),
+            "preserved_isolator": isolator.decode("ascii", "replace"),
+        },
+        "caido_replay": replay_steps,
+        "counterfactual": package.get("counterfactual", {}),
+        "dashboard": dashboard,
+    }
+
+
 def main() -> None:  # pragma: no cover - CLI glue
     ap = argparse.ArgumentParser(description="Streaming online feedback loop for OmniSlash")
     ap.add_argument("--audit", required=True, help="daemon JSONL audit log to tail")

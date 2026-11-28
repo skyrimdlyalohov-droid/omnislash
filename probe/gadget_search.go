@@ -1,13 +1,17 @@
 package probe
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"math"
+	"math/bits"
 	"net"
+	"sort"
 	"strings"
 
 	rawhttp "github.com/projectdiscovery/rawhttp/client"
@@ -591,3 +595,372 @@ func splitHeaderGroup(group []string) ([]string, []string) {
 }
 
 var _ MultiConnProbe = (*GadgetProbe)(nil)
+
+// Phase 1 of the escalation pipeline: compressed cache-key measurements and a
+// global persistence check. Both blocks stay in this file and use injected
+// response signatures, so no new service or socket owner is introduced.
+
+// CacheSignature returns the value-free response signature for one header set.
+// A nil set is the clean control. The callback owns all transport and may be a
+// live cache probe or a recorded trace.
+type CacheSignature func(headers []string) ([]float64, error)
+
+// HadamardCacheMux multiplexes up to 32 header candidates through the rows of
+// the Sylvester H32 matrix. A row activates the headers whose column sign is
+// +1. Every generated request path carries one freshly generated 16-hex-digit
+// isolator, so a poisoned entry can never be addressed by a normal user.
+type HadamardCacheMux struct {
+	Headers      []string
+	Isolator     string
+	Measurements int
+	Threshold    float64
+	Signature    CacheSignature
+}
+
+// HadamardFinding is one reconstructed cache-key factor: a single unkeyed
+// header or a nonlinear pair that breaks a compound key (e.g. Vary).
+type HadamardFinding struct {
+	Headers []string
+	Delta   float64
+}
+
+// NewHadamardCacheMux deduplicates the candidates, caps them at H32 and binds
+// one cryptographic isolator to the whole experiment.
+func NewHadamardCacheMux(headers []string) *HadamardCacheMux {
+	seen := make(map[string]struct{}, len(headers))
+	out := make([]string, 0, len(headers))
+	for _, header := range headers {
+		key := strings.ToLower(strings.TrimSpace(header))
+		if key == "" {
+			continue
+		}
+		if _, duplicate := seen[key]; duplicate {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, strings.TrimSpace(header))
+		if len(out) == 32 {
+			break
+		}
+	}
+	return &HadamardCacheMux{Headers: out, Isolator: CacheBuster()}
+}
+
+// IsolatePath forces exactly one ?_omni_cb=<hex16> parameter. An existing
+// parameter with that name is replaced, never appended, so a caller cannot
+// accidentally retarget a previous canary.
+func (m *HadamardCacheMux) IsolatePath(path string) string {
+	if path == "" {
+		path = "/"
+	}
+	isolator := m.Isolator
+	if isolator == "" {
+		isolator = CacheBuster()
+		m.Isolator = isolator
+	}
+	parts := strings.SplitN(path, "?", 2)
+	if len(parts) == 1 {
+		return path + "?_omni_cb=" + isolator
+	}
+	segments := strings.Split(parts[1], "&")
+	kept := segments[:0]
+	for _, segment := range segments {
+		if strings.HasPrefix(segment, "_omni_cb=") {
+			continue
+		}
+		kept = append(kept, segment)
+	}
+	kept = append(kept, "_omni_cb="+isolator)
+	return parts[0] + "?" + strings.Join(kept, "&")
+}
+
+// Rows returns the O(log N) Hadamard rows used for compressed sensing. Row 0
+// is excluded: it is the all-headers control and cannot separate factors.
+func (m *HadamardCacheMux) Rows() []int {
+	if len(m.Headers) == 0 {
+		return nil
+	}
+	budget := 2*bits.Len(uint(len(m.Headers)-1)) + 2
+	if m.Measurements > 0 && m.Measurements < budget {
+		budget = m.Measurements
+	}
+	if budget > 31 {
+		budget = 31
+	}
+	rows := make([]int, 0, budget)
+	for row := 1; row <= budget; row++ {
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// Encode lists the headers active in one Hadamard row.
+func (m *HadamardCacheMux) Encode(row int) []string {
+	if row < 0 || row >= 32 {
+		return nil
+	}
+	active := make([]string, 0, len(m.Headers))
+	for i, header := range m.Headers {
+		if hadamardSign(row, i) > 0 {
+			active = append(active, header)
+		}
+	}
+	return active
+}
+
+// BuildRequest renders one isolated smuggled request. Header bytes are edited
+// in place before the header terminator; the CRLF layout and body are intact.
+func (m *HadamardCacheMux) BuildRequest(base []byte, row int) []byte {
+	at := bytes.Index(base, []byte("\r\n\r\n"))
+	if at < 0 {
+		return append([]byte(nil), base...)
+	}
+	lineEnd := bytes.Index(base, []byte("\r\n"))
+	if lineEnd < 0 {
+		return append([]byte(nil), base...)
+	}
+	fields := bytes.Fields(base[:lineEnd])
+	if len(fields) >= 2 {
+		fields[1] = []byte(m.IsolatePath(string(fields[1])))
+	}
+	out := make([]byte, 0, len(base)+256)
+	out = append(out, fields[0]...)
+	for _, field := range fields[1:] {
+		out = append(out, ' ')
+		out = append(out, field...)
+	}
+	// base[at:] is the CRLF ending the last original header followed by the
+	// blank line. Rebuild that boundary exactly once around inserted headers.
+	out = append(out, base[lineEnd:at]...)
+	out = append(out, '\r', '\n')
+	for _, header := range m.Encode(row) {
+		out = append(out, header...)
+		out = append(out, ':', ' ')
+		out = append(out, m.Isolator...)
+		out = append(out, '\r', '\n')
+	}
+	out = append(out, '\r', '\n')
+	out = append(out, base[at+len("\r\n\r\n"):]...)
+	return out
+}
+
+// Decode runs the compressed measurements and an orthogonal matching pursuit
+// pass over singleton and pairwise interaction columns. Candidates are confirmed
+// with a direct signature call, which resolves the H32 ambiguity where a pair
+// column equals the column of its XOR partner.
+func (m *HadamardCacheMux) Decode() ([]HadamardFinding, error) {
+	if m == nil || m.Signature == nil || len(m.Headers) == 0 {
+		return nil, errors.New("probe: cache mux needs candidates and a signature callback")
+	}
+	baseline, err := m.Signature(nil)
+	if err != nil {
+		return nil, err
+	}
+	rows := m.Rows()
+	measurements := make([]float64, len(rows))
+	for i, row := range rows {
+		signature, err := m.Signature(m.Encode(row))
+		if err != nil {
+			return nil, err
+		}
+		measurements[i] = signatureDistance(signature, baseline)
+	}
+	threshold := m.Threshold
+	if threshold <= 0 {
+		threshold = defaultGadgetThreshold
+	}
+
+	type candidate struct {
+		headers []string
+		score   float64
+	}
+	collect := func(residual []float64) []candidate {
+		out := make([]candidate, 0, len(m.Headers)*len(m.Headers))
+		normNorm := math.Sqrt(dotFloat(residual, residual))
+		add := func(headers []string, signs []float64) {
+			columnNorm := math.Sqrt(dotFloat(signs, signs))
+			if columnNorm == 0 || normNorm == 0 {
+				return
+			}
+			score := math.Abs(dotFloat(residual, signs)) / (normNorm * columnNorm)
+			out = append(out, candidate{headers: headers, score: score})
+		}
+		for j := range m.Headers {
+			signs := make([]float64, len(rows))
+			for r, row := range rows {
+				signs[r] = hadamardSign(row, j)
+			}
+			add([]string{m.Headers[j]}, signs)
+		}
+		for i := 0; i < len(m.Headers); i++ {
+			for j := i + 1; j < len(m.Headers); j++ {
+				signs := make([]float64, len(rows))
+				for r, row := range rows {
+					signs[r] = hadamardSign(row, i) * hadamardSign(row, j)
+				}
+				add([]string{m.Headers[i], m.Headers[j]}, signs)
+			}
+		}
+		sort.SliceStable(out, func(a, b int) bool { return out[a].score > out[b].score })
+		return out
+	}
+
+	verified := make(map[string][]string)
+	residual := append([]float64(nil), measurements...)
+	for step := 0; step < 2; step++ {
+		scores := collect(residual)
+		if len(scores) == 0 || scores[0].score < threshold {
+			break
+		}
+		for _, item := range scores {
+			if item.score < scores[0].score*0.95 {
+				break
+			}
+			verified[strings.Join(item.headers, "|")] = item.headers
+		}
+		// Subtract the leading atom from the residual: this is the matching
+		// pursuit step that lets a second, weaker factor surface.
+		top := scores[0]
+		signs := make([]float64, len(rows))
+		for r := range signs {
+			signs[r] = 1
+		}
+		for r, row := range rows {
+			for _, header := range top.headers {
+				signs[r] *= hadamardSign(row, m.headerIndex(header))
+			}
+		}
+		coefficient := dotFloat(residual, signs) / dotFloat(signs, signs)
+		for i := range residual {
+			residual[i] -= coefficient * signs[i]
+		}
+	}
+
+	findings := make([]HadamardFinding, 0, len(verified))
+	for _, headers := range verified {
+		signature, err := m.Signature(headers)
+		if err != nil {
+			continue
+		}
+		delta := signatureDistance(signature, baseline)
+		if delta <= threshold {
+			continue // direct measurement refutes a compressed-sensing alias
+		}
+		findings = append(findings, HadamardFinding{Headers: headers, Delta: delta})
+	}
+	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Delta > findings[j].Delta })
+	return findings, nil
+}
+
+func (m *HadamardCacheMux) headerIndex(header string) int {
+	for i, candidate := range m.Headers {
+		if strings.EqualFold(candidate, header) {
+			return i
+		}
+	}
+	return -1
+}
+
+// hadamardSign is the Sylvester H32 entry H[row][col] = (-1)^popcount(row&col).
+func hadamardSign(row, col int) float64 {
+	if row < 0 || row >= 32 || col < 0 || col >= 32 {
+		return 1
+	}
+	if bits.OnesCount(uint(row&col))%2 == 0 {
+		return 1
+	}
+	return -1
+}
+
+func dotFloat(a, b []float64) float64 {
+	total := 0.0
+	for i := range a {
+		total += a[i] * b[i]
+	}
+	return total
+}
+
+func signatureDistance(a, b []float64) float64 {
+	if len(a) == 0 && len(b) == 0 {
+		return 0
+	}
+	n := len(a)
+	if len(b) > n {
+		n = len(b)
+	}
+	total := 0.0
+	for i := 0; i < n; i++ {
+		left, right := 0.0, 0.0
+		if i < len(a) {
+			left = a[i]
+		}
+		if i < len(b) {
+			right = b[i]
+		}
+		total += math.Abs(left - right)
+	}
+	return total / float64(n)
+}
+
+// CechObservation is one PoP/ASN's view of the same isolated cache key.
+type CechObservation struct {
+	Node      string
+	ASN       string
+	PoP       string
+	Path      string
+	Status    int
+	Poisoned  bool
+	Signature []float64
+}
+
+// CechCacheGlueing checks whether three independent nodes agree on one
+// poisoned section. The Čech 1-cocycle is the vector of pairwise differences
+// between local MDL signatures; a zero cocycle with every node poisoned is an
+// H0 global section, i.e. a CDN-wide persistent cache entry.
+type CechCacheGlueing struct {
+	Isolator     string
+	Baseline     []float64
+	Observations []CechObservation
+	Threshold    float64
+}
+
+// Glue returns the global-section verdict, the maximum coboundary norm and a
+// short audit detail. It refuses to glue observations that are not addressed
+// to the same cryptographic isolator.
+func (c *CechCacheGlueing) Glue() (bool, float64, string) {
+	if c == nil || len(c.Observations) < 3 {
+		return false, math.Inf(1), "fewer than three cache nodes"
+	}
+	threshold := c.Threshold
+	if threshold <= 0 {
+		threshold = defaultGadgetThreshold
+	}
+	nodes := make([]string, 0, len(c.Observations))
+	for _, observation := range c.Observations {
+		if c.Isolator != "" && !strings.Contains(observation.Path, "_omni_cb="+c.Isolator) {
+			return false, math.Inf(1), "node path is outside the isolation guard"
+		}
+		if !observation.Poisoned {
+			return false, math.Inf(1), fmt.Sprintf("node %s did not retain the canary", observation.Node)
+		}
+		if len(c.Baseline) > 0 && signatureDistance(observation.Signature, c.Baseline) <= threshold {
+			return false, 0, fmt.Sprintf("node %s stayed on the clean section", observation.Node)
+		}
+		nodes = append(nodes, fmt.Sprintf("%s/%s/%s", observation.Node, observation.ASN, observation.PoP))
+	}
+	// The Čech 1-cocycle is the vector of pairwise differences between local
+	// sections. Only disagreement between nodes breaks the global gluing.
+	cocycle := 0.0
+	for i := 0; i < len(c.Observations); i++ {
+		for j := i + 1; j < len(c.Observations); j++ {
+			divergence := signatureDistance(c.Observations[i].Signature, c.Observations[j].Signature)
+			if divergence > cocycle {
+				cocycle = divergence
+			}
+		}
+	}
+	if cocycle > threshold {
+		return false, cocycle, fmt.Sprintf("cocycle %.3f > %.3f across %s", cocycle, threshold, strings.Join(nodes, ", "))
+	}
+	return true, cocycle, fmt.Sprintf("H0 section across %s, cocycle %.3f", strings.Join(nodes, ", "), cocycle)
+}
