@@ -84,7 +84,7 @@
       "repeat_window": "10s",
       "latency_spike_factor": 4.0,
       "ncd_tarpit": 0.25,
-      "ncd_structural": 0.6,
+      "ncd_structural": 0.85,
       "quarantine_secrets": true,
       "action": "cooldown",
       "semantic_service": false,

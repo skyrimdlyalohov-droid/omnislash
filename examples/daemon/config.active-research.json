@@ -2,7 +2,7 @@
   "trust_tier": "strict",
   "allow_direct": false,
   "default_scheme": "http",
-  "max_dial_attempts": 1,
+  "max_dial_attempts": 3,
   "scope": {
     "enabled": true,
     "allow_hosts": ["replace.with.authorized.example"],
@@ -36,5 +36,13 @@
       "conflicting_framing",
       "chunk_boundary"
     ]
+  },
+  "safety": {
+    "deception": {
+      "enabled": true,
+      "semantic_service": true,
+      "semantic_addr": "127.0.0.1:8000",
+      "ncd_structural": 0.85
+    }
   }
 }

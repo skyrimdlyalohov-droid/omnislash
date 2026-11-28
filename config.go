@@ -225,10 +225,13 @@ type DeceptionConfig struct {
 	RepeatThreshold     int      `json:"repeat_threshold"`
 	RepeatWindow        Duration `json:"repeat_window"` // default 10s
 	LatencySpikeFactor  float64  `json:"latency_spike_factor"`
-	NCDTarpit           float64  `json:"ncd_tarpit"`     // default 0.25
-	NCDStructural       float64  `json:"ncd_structural"` // default 0.6
-	QuarantineSecrets   bool     `json:"quarantine_secrets"`
-	Action              string   `json:"action"` // "cooldown" | "disable" | "mark"
+	NCDTarpit           float64  `json:"ncd_tarpit"` // default 0.25
+	// NCDStructural stays below 1.0 so a genuine synthetic tarpit is still
+	// rejected, but above the structural churn of A/B blocks and recommendation
+	// widgets on large portals. Default 0.85.
+	NCDStructural     float64 `json:"ncd_structural"`
+	QuarantineSecrets bool    `json:"quarantine_secrets"`
+	Action            string  `json:"action"` // "cooldown" | "disable" | "mark"
 	// SemanticService uses the loopback Python skeleton service so NCD runs on
 	// value-free canonical skeletons instead of raw dynamic bodies. When it is
 	// unavailable the filter falls back to the sampled bytes.
@@ -475,7 +478,7 @@ func DefaultConfig() Config {
 				RepeatWindow:        Duration(10 * time.Second),
 				LatencySpikeFactor:  4.0,
 				NCDTarpit:           0.25,
-				NCDStructural:       0.6,
+				NCDStructural:       0.85,
 				QuarantineSecrets:   true,
 				Action:              "cooldown",
 				SemanticService:     true,

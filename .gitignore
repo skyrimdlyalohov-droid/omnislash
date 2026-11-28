@@ -1,5 +1,6 @@
 /bin/
 proxies.txt
+proxies_new.txt
 config.json
 config.local.json
 *.test

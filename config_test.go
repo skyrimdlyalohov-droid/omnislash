@@ -55,6 +55,16 @@ func TestDefaultConfigIsValid(t *testing.T) {
 	}
 }
 
+func TestDefaultStructuralNCDThreshold(t *testing.T) {
+	if got := DefaultConfig().Safety.Deception.NCDStructural; got != 0.85 {
+		t.Fatalf("default ncd_structural = %v, want 0.85", got)
+	}
+	f := NewDeceptionFilter(DeceptionConfig{}, nil)
+	if got := f.cfg.NCDStructural; got != 0.85 {
+		t.Fatalf("filter ncd_structural = %v, want 0.85", got)
+	}
+}
+
 func TestExampleConfigLoads(t *testing.T) {
 	cfg, err := LoadConfig("config.example.json")
 	if err != nil {

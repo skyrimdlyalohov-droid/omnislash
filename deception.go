@@ -151,7 +151,7 @@ func NewDeceptionFilter(cfg DeceptionConfig, log Logger) *DeceptionFilter {
 		cfg.NCDTarpit = 0.25
 	}
 	if cfg.NCDStructural <= 0 {
-		cfg.NCDStructural = 0.6
+		cfg.NCDStructural = 0.85
 	}
 	if cfg.LatencySpikeFactor <= 0 {
 		cfg.LatencySpikeFactor = 4
