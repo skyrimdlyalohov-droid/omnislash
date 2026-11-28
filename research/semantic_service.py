@@ -65,6 +65,14 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": "invalid content-length"})
             return
         if length <= 0 or length > MAX_BODY:
+            # Drain the declared body before answering. Without this, the
+            # client is still writing 1 MiB when the handler returns and sees
+            # BrokenPipeError instead of the 413 response. Oversized bodies
+            # beyond the drain budget close the connection to bound memory.
+            if 0 < length <= MAX_BODY * 2:
+                self.rfile.read(length)
+            else:
+                self.close_connection = True
             self._send(413, {"error": "body too large"})
             return
         try:

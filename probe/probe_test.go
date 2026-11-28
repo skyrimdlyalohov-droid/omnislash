@@ -22,6 +22,7 @@ import (
 	"golang.org/x/net/http2/hpack"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
+	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 )
 
 // rawServer is a single-purpose TCP fixture. handle runs once per accepted
@@ -707,3 +708,69 @@ type proxyConn struct {
 }
 
 func (c proxyConn) Proxy() *omnislash.Proxy { return c.proxy }
+
+func TestSmuggleChainSynthesizerOptInPipeline(t *testing.T) {
+	// One local fixture answers every stage. All three generator phases are
+	// opt-in, so this test also proves that the historical config stayed
+	// byte-identical in the tests above.
+	addr, _ := rawServer(t, func(conn net.Conn) error {
+		_ = conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		tmp := make([]byte, 16<<10)
+		for {
+			if _, err := conn.Read(tmp); err != nil {
+				break
+			}
+		}
+		return writeHTTP(conn, http.StatusOK)
+	})
+	clean := []float64{10.0, 10.2, 9.9, 10.1, 10.0, 10.3, 9.8, 10.1}
+	oracle := func(padBytes int) ([]float64, []float64, error) {
+		padded := append([]float64(nil), clean...)
+		if padBytes >= 8192 {
+			padded[6], padded[7] = 80, 140
+		} else {
+			for i := range padded {
+				padded[i] += 0.25
+			}
+		}
+		return clean, padded, nil
+	}
+	verdict := func(candidate []byte) (int, error) {
+		if bytes.Contains(candidate, []byte("\t:")) {
+			return 400, nil // OWS is a counterexample class
+		}
+		return 200, nil
+	}
+	signal := func(_, candidate []byte) obfuscation.GrammarSignal {
+		if bytes.IndexByte(candidate, 0x0b) >= 0 {
+			return obfuscation.GrammarSignal{MDL: 0.4}
+		}
+		return obfuscation.GrammarSignal{}
+	}
+	p := &SmuggleChainProbe{
+		Attempts: 1, Timeout: 2 * time.Second, Idle: 50 * time.Millisecond,
+		EntropyOracle: oracle, AlignPrefix: true,
+		GrammarVerdict: verdict, GrammarSignal: signal,
+		SplitWrites: true, DesyncPivot: 16,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: addr}, &countingSource{addr: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"buffer_cap_calibrated", "grammar_cegis_candidate", "split_record_write"} {
+		if !hasFinding(res, kind) {
+			t.Fatalf("finding %q missing from %+v", kind, res.Findings)
+		}
+	}
+	for _, finding := range res.Findings {
+		if finding.Kind == "buffer_cap_calibrated" && !strings.Contains(finding.Detail, "B_cap=8192") {
+			t.Fatalf("calibration detail = %q", finding.Detail)
+		}
+		if finding.Kind == "grammar_cegis_candidate" && strings.Contains(finding.Detail, "rules=[ows") {
+			t.Fatalf("rejected OWS class survived synthesis: %q", finding.Detail)
+		}
+	}
+	if len(res.Exchanges) < 2 {
+		t.Fatalf("split write produced %d exchanges, want at least 2", len(res.Exchanges))
+	}
+}
