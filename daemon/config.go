@@ -120,6 +120,10 @@ type FullAutoConfig struct {
 	// JitterMaxIQR bounds the differential-fuzz jitter gate. The probe default
 	// is 25ms; noisy public proxy pools need an explicitly looser value.
 	JitterMaxIQR omnislash.Duration `json:"jitter_max_iqr,omitempty"`
+	// TransportRetries is how many extra probe attempts a transport failure
+	// gets before the target is stopped. Each retry goes through the pool's
+	// normal dial, so it can land on a different proxy. Default 2.
+	TransportRetries int `json:"transport_retries,omitempty"`
 
 	// GadgetMode selects the discovery stage: "chained" (default) waits for a
 	// desync verdict; "standalone"/"unkeyed-cache" runs after recon on live
@@ -191,6 +195,12 @@ func (c FullAutoConfig) withDefaults() FullAutoConfig {
 	}
 	if c.JitterMaxIQR <= 0 {
 		c.JitterMaxIQR = omnislash.Duration(25 * time.Millisecond)
+	}
+	if c.TransportRetries < 0 {
+		c.TransportRetries = 0
+	}
+	if c.TransportRetries == 0 {
+		c.TransportRetries = 2
 	}
 	return c
 }

@@ -61,6 +61,9 @@ var (
 	// ErrFullAutoImpact means an escalation path was requested without the
 	// manual --force-impact flag.
 	ErrFullAutoImpact = errors.New("daemon: full-auto impact path requires --force-impact")
+	// ErrFullAutoTransport means the upstream path failed before the target
+	// produced a usable response. It is never treated as a WAF/honeypot refusal.
+	ErrFullAutoTransport = errors.New("daemon: full-auto transport failure")
 )
 
 // ImpactValidator is the optional escalation check. The safe pipeline calls it
@@ -329,8 +332,11 @@ func (d *Daemon) ExecuteSafePipeline(ctx context.Context, target Target) (FullAu
 
 	if err := run.recon(ctx); err != nil {
 		state := StateBlocked
-		if errors.Is(err, ErrFullAutoCooldown) {
+		switch {
+		case errors.Is(err, ErrFullAutoCooldown):
 			state = StateCooldown
+		case errors.Is(err, ErrFullAutoTransport):
+			state = StateTransport
 		}
 		out := run.result(state, err.Error())
 		out.Error = err.Error()
@@ -501,8 +507,7 @@ func (run *fullAutoRun) recon(ctx context.Context) error {
 			t := run.target
 			t.Path = path
 			p := &fullAutoReconProbe{Path: path, Timeout: run.cfg.Timeout.Std()}
-			res, err := run.runOnce(ctx, t, p)
-			run.attempts++
+			res, err := run.runOnceReliable(ctx, t, p)
 			run.writeEvent(run.eventFor(StateRecon, "recon", AttackAction{}, res, err))
 			if err != nil {
 				return fmt.Errorf("recon %s: %w", path, err)
@@ -654,7 +659,7 @@ func confirmedGadgetFinding(res *probe.Result) (probe.Finding, bool) {
 
 func (run *fullAutoRun) probe(ctx context.Context, name string, p probe.Probe, action AttackAction) (*probe.Result, error) {
 	run.attempts++
-	res, err := run.runOnce(ctx, run.target, p)
+	res, err := run.runOnceReliable(ctx, run.target, p)
 	job := run.job(name, action)
 	success := err == nil && res != nil && len(res.Responses) > 0
 	run.d.recordAttempt(job, action.Attempt, res, err, success, explorationRoll{})
@@ -733,6 +738,81 @@ func (run *fullAutoRun) runOnce(ctx context.Context, target Target, p probe.Prob
 	return run.d.exec.Run(ctx, target, p, run.cfg.TLS)
 }
 
+// fullAutoTransportError separates upstream/path failures from target
+// decisions. Only the former are retried: WAF status cooldowns, honeypot bans,
+// scope and impact refusals must keep stopping the pipeline immediately, and a
+// cancelled context is never retried either.
+func fullAutoTransportError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, ErrFullAutoTransport) {
+		return true
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, ErrFullAutoScope) ||
+		errors.Is(err, ErrFullAutoCooldown) || errors.Is(err, ErrFullAutoHoneypot) ||
+		errors.Is(err, ErrFullAutoImpact) {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	for _, needle := range []string{
+		"i/o timeout", "context deadline exceeded", "connection refused",
+		"connection reset", "broken pipe", "unexpected eof", "eof",
+		"connect status", "no response", "dial tcp", "tls handshake",
+		"proxy connect failed",
+	} {
+		if strings.Contains(msg, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// runOnceReliable retries transport failures through the shared proxy pool.
+// Every retry still goes through runOnce, so scope, pacing, TLS pinning and
+// the audit path are unchanged; only a different pooled node may be selected.
+func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p probe.Probe) (*probe.Result, error) {
+	retries := run.cfg.TransportRetries
+	if retries < 0 {
+		retries = 0
+	}
+	var lastErr error
+	for attempt := 0; attempt <= retries; attempt++ {
+		if attempt > 0 {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(time.Duration(attempt) * 100 * time.Millisecond):
+			}
+		}
+		run.attempts++
+		res, err := run.runOnce(ctx, target, p)
+		if err == nil && res != nil && len(res.Responses) > 0 {
+			return res, nil
+		}
+		if err == nil {
+			err = fmt.Errorf("full-auto: %s returned no response", p.Name())
+		}
+		lastErr = err
+		if !fullAutoTransportError(err) {
+			return res, err
+		}
+		if run.d.log != nil && attempt < retries {
+			run.d.log.Warn("full-auto transport failure, retrying on pooled proxy",
+				"probe", p.Name(), "attempt", attempt+1, "error", err)
+		}
+	}
+	return nil, fmt.Errorf("%w: %s failed after %d attempts: %v",
+		ErrFullAutoTransport, p.Name(), retries+1, lastErr)
+}
+
 func (run *fullAutoRun) job(name string, action AttackAction) *JobConfig {
 	j := &JobConfig{
 		Name:         "full-auto/" + name,
@@ -802,6 +882,8 @@ func (run *fullAutoRun) stateForError(err error) OrchestratorState {
 	switch {
 	case errors.Is(err, ErrFullAutoCooldown):
 		return StateCooldown
+	case errors.Is(err, ErrFullAutoTransport):
+		return StateTransport
 	case errors.Is(err, ErrFullAutoHoneypot):
 		return StateBlocked
 	default:
@@ -885,8 +967,7 @@ func (run *fullAutoRun) deceptionRequest(ctx context.Context, rawURL string) (*h
 		t.Path = "/"
 	}
 	p := &fullAutoReconProbe{Path: t.Path, Timeout: run.cfg.Timeout.Std()}
-	res, err := run.runOnce(ctx, t, p)
-	run.attempts++
+	res, err := run.runOnceReliable(ctx, t, p)
 	run.writeEvent(run.eventFor(StateRecon, "deception-baseline", AttackAction{}, res, err))
 	if err != nil {
 		return nil, 0, err

@@ -39,6 +39,10 @@ const (
 	StateCooldown OrchestratorState = "COOLDOWN"
 	// StateBlocked covers a scope, honeypot or impact-path refusal.
 	StateBlocked OrchestratorState = "BLOCKED"
+	// StateTransport means no target refusal was observed: every pooled path
+	// failed with a transport error (dial/CONNECT/TLS timeout, dropped reply)
+	// and the safe pipeline stopped before a verdict.
+	StateTransport OrchestratorState = "TRANSPORT"
 )
 
 var (

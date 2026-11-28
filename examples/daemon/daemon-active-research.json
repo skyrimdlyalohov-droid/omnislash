@@ -30,6 +30,7 @@
     "gadget_after_desync": true,
     "auto_caido_push": true,
     "pairs": 5,
+    "transport_retries": 3,
     "jitter_max_iqr": "250ms",
     "rate_limit": "1s",
     "waf_cooldown": "5m",

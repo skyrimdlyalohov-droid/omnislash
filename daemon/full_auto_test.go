@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -15,16 +16,28 @@ import (
 )
 
 type fullAutoExec struct {
-	mu            sync.Mutex
-	names         []string
-	reconStatus   int
-	fuzzClean     bool
-	gadgetFinding *probe.Finding
+	mu                sync.Mutex
+	names             []string
+	reconStatus       int
+	fuzzClean         bool
+	gadgetFinding     *probe.Finding
+	transportFailures int
 }
+
+type fullAutoTestTimeout struct{}
+
+func (fullAutoTestTimeout) Error() string   { return "read tcp 127.0.0.1:443: i/o timeout" }
+func (fullAutoTestTimeout) Timeout() bool   { return true }
+func (fullAutoTestTimeout) Temporary() bool { return true }
 
 func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe, _ string) (*probe.Result, error) {
 	f.mu.Lock()
 	f.names = append(f.names, p.Name())
+	if f.transportFailures > 0 {
+		f.transportFailures--
+		f.mu.Unlock()
+		return nil, fullAutoTestTimeout{}
+	}
 	f.mu.Unlock()
 	if strings.HasPrefix(p.Name(), "gadget/") && f.gadgetFinding != nil {
 		return &probe.Result{
@@ -340,5 +353,86 @@ func TestFullAutoRefusesDisabledScope(t *testing.T) {
 	}
 	if calls := exec.calls(); len(calls) != 0 {
 		t.Fatalf("disabled scope reached the executor: %v", calls)
+	}
+}
+
+func TestFullAutoTransportErrorClassification(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"net timeout", fullAutoTestTimeout{}, true},
+		{"no response", errors.New("full-auto: differential-fuzz returned no response"), true},
+		{"connect timeout", errors.New("read CONNECT status: i/o timeout"), true},
+		{"cancelled", context.Canceled, false},
+		{"honeypot", fmt.Errorf("%w: tarpit", ErrFullAutoHoneypot), false},
+		{"cooldown", fmt.Errorf("%w: status 429", ErrFullAutoCooldown), false},
+		{"scope", ErrFullAutoScope, false},
+		{"impact", ErrFullAutoImpact, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fullAutoTransportError(tc.err); got != tc.want {
+				t.Fatalf("fullAutoTransportError(%v) = %v, want %v", tc.err, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestFullAutoTransportRetriesDefault(t *testing.T) {
+	if got := (FullAutoConfig{}).withDefaults().TransportRetries; got != 2 {
+		t.Fatalf("default transport_retries = %d, want 2", got)
+	}
+}
+
+// TestFullAutoTransportFailureRetriesOnPooledProxy proves a timeout on one
+// pooled path is retried instead of stopping the target as BLOCKED.
+func TestFullAutoTransportFailureRetriesOnPooledProxy(t *testing.T) {
+	exec := &fullAutoExec{transportFailures: 2}
+	d, audit, _ := fullAutoTestConfig(t, exec)
+	d.cfg.FullAuto.TransportRetries = 2
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.State != StateAwaitingHumanVerification {
+		t.Fatalf("state = %s, want %s (reason %q)", res.State, StateAwaitingHumanVerification, res.Reason)
+	}
+	if res.Attempts < 5 {
+		t.Fatalf("attempts = %d, want at least 5 (two recon retries)", res.Attempts)
+	}
+	if calls := exec.calls(); len(calls) < 4 {
+		t.Fatalf("probe calls = %v, want recon retries plus attack", calls)
+	}
+	if strings.Contains(audit.String(), `"orchestrator_state":"TRANSPORT"`) {
+		t.Fatalf("successful retry was recorded as transport exhaustion:\n%s", audit.String())
+	}
+}
+
+// TestFullAutoTransportExhaustionIsNotBlocked keeps the fail-closed contract:
+// after all retries the target is stopped with a transport verdict, never as
+// a honeypot/WAF refusal and never with an impact path.
+func TestFullAutoTransportExhaustionIsNotBlocked(t *testing.T) {
+	exec := &fullAutoExec{transportFailures: 100}
+	d, audit, impact := fullAutoTestConfig(t, exec)
+	d.cfg.FullAuto.TransportRetries = 1
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err == nil || !errors.Is(err, ErrFullAutoTransport) {
+		t.Fatalf("error = %v, want ErrFullAutoTransport", err)
+	}
+	if res.State != StateTransport {
+		t.Fatalf("state = %s, want %s", res.State, StateTransport)
+	}
+	if calls := exec.calls(); len(calls) != 2 {
+		t.Fatalf("probe calls = %v, want one attempt plus one retry", calls)
+	}
+	if impact.calls != 0 {
+		t.Fatalf("transport failure reached the impact validator: %d calls", impact.calls)
+	}
+	if strings.Contains(audit.String(), `"orchestrator_state":"BLOCKED"`) {
+		t.Fatalf("transport failure was recorded as BLOCKED:\n%s", audit.String())
 	}
 }
