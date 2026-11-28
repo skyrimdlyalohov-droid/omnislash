@@ -57,6 +57,30 @@ func TestFormatFullAutoSummaryMediumFindingAndOrphanTab(t *testing.T) {
 	}
 }
 
+func TestFormatFullAutoSummarySeparatesEngineFault(t *testing.T) {
+	results := []daemon.FullAutoResult{{
+		Target: "mt.avito.ru:443", Host: "mt.avito.ru", Path: "/v1/",
+		State: daemon.StateFeedback,
+		Evidence: []daemon.FullAutoEvidence{
+			{Probe: "recon", Finding: probe.Finding{Kind: "engine_fault", Confidence: probe.ConfidenceHigh, Detail: "FSM classified the exchange as a local correctness failure"}, Statuses: []int{200}},
+			{Probe: "differential-fuzz", Finding: probe.Finding{Kind: "Timing_Desync", Confidence: probe.ConfidenceMedium, Detail: "z=-5.837"}, Statuses: []int{200}},
+		},
+	}}
+	got := formatFullAutoSummary(results, nil, false)
+	if strings.Contains(got, "engine_fault (high)") {
+		t.Fatalf("engine_fault leaked into the target candidate table:\n%s", got)
+	}
+	if !strings.Contains(got, "INTERNAL DIAGNOSTICS (not target signals): engine_fault=1") {
+		t.Fatalf("internal diagnostics section missing:\n%s", got)
+	}
+	if !strings.Contains(got, "Timing_Desync (medium)") {
+		t.Fatalf("real target signal was dropped:\n%s", got)
+	}
+	if !strings.Contains(got, "findings=1") {
+		t.Fatalf("engine_fault was counted as a finding:\n%s", got)
+	}
+}
+
 func TestFormatFullAutoSummaryEmpty(t *testing.T) {
 	got := formatFullAutoSummary(nil, nil, false)
 	if !strings.Contains(got, "no high/medium findings") || !strings.Contains(got, "transport retries filtered") {

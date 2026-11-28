@@ -121,6 +121,11 @@ type FullAutoConfig struct {
 	// SafePOSTPaths lists the only paths where a POST carrier is allowed.
 	// Empty means GET-only.
 	SafePOSTPaths []string `json:"safe_post_paths,omitempty"`
+	// SafePOSTBody is the read-only body carried by POST framing mutations on
+	// the paths above. Empty keeps the historical terminal chunk. A GraphQL
+	// introspection body such as {"query":"{__typename}"} is safe because it
+	// cannot create, update or delete application state.
+	SafePOSTBody string `json:"safe_post_body,omitempty"`
 	// ForceImpact is the manual escalation flag. It is never set by default and
 	// must come from --force-impact.
 	ForceImpact bool `json:"force_impact,omitempty"`

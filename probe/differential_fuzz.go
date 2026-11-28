@@ -23,6 +23,13 @@ type DifferentialFuzzProbe struct {
 	MaxBody      int64
 	// NeighborShiftNCD threshold for clean response structural shift.
 	NeighborShiftNCD float64
+	// RobustAlpha is the false-alarm level of the anytime-valid sequential
+	// test. Default 0.05; the variance proxy is pinned from the jitter gate
+	// before any pair is observed.
+	RobustAlpha float64
+	// AnomalyShiftMS is the lower bound of the "real parser delay" band for
+	// the Howard-Ramdas confidence sequence. Default: 4x registered jitter.
+	AnomalyShiftMS float64
 }
 
 func (p *DifferentialFuzzProbe) Name() string { return "differential-fuzz" }
@@ -51,6 +58,18 @@ func (p *DifferentialFuzzProbe) neighborNCD() float64 {
 	}
 	return 0.6
 }
+
+func (p *DifferentialFuzzProbe) robustAlpha() float64 {
+	if p.RobustAlpha > 0 && p.RobustAlpha < 1 {
+		return p.RobustAlpha
+	}
+	return 0.05
+}
+
+// minRobustPairs keeps a short measurement from claiming a parser delay from
+// one lucky proxy pair. Waiting three pairs is still an anytime-valid stopping
+// time: Ville's inequality holds for any data-dependent stopping rule.
+const minRobustPairs = 3
 
 // ExecuteMulti runs jitter gate, then paired clean/mutated requests on fresh connections.
 func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target, source ConnSource) (*Result, error) {
@@ -87,9 +106,24 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	}
 
 	kalman := NewKalmanFilter1D(1, 25)
-	// Streaming O(1) telemetry: only a count/mean/M2 is kept per side, never an
-	// array of residuals that grows with the number of pairs.
+	// Streaming O(1) telemetry: only a count/mean/M2 is kept per side, while the
+	// bounded residual arrays feed the robust estimators. pairs is small (3-8).
 	var cleanSonar, mutSonar Welford
+	cleanResiduals := make([]float64, 0, p.pairs())
+	mutResiduals := make([]float64, 0, p.pairs())
+	// Layer-3 5D metric vectors: [dRTT_HL, shape proxy, dBytes, dMDL, JSD].
+	metricVectors := make([][]float64, 0, p.pairs())
+	mutLatencies := make([]float64, 0, p.pairs())
+	// The variance proxy is registered *before* the pairs, from the jitter
+	// gate. Learning it from the same residuals would break the e-value bound.
+	sigmaMS := float64(iqr.Microseconds()) / 1000.0
+	noiseMS := max(sigmaMS, DefaultMinSigmaMS)
+	cs := NewAnytimeValidCS(p.robustAlpha(), 1/(2*noiseMS), noiseMS)
+	anomalyMS := p.AnomalyShiftMS
+	if anomalyMS <= 0 {
+		anomalyMS = 4 * noiseMS
+	}
+	cs.ConfigureStop(anomalyMS, 1.5*noiseMS)
 	var baselineCleanStatus int
 	var baselineCleanBody []byte
 	var baselineCleanContentType string
@@ -124,6 +158,8 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		var cleanResp, mutResp *Response
 		var cleanTTFB, mutTTFB time.Duration
 		var cleanErr, mutErr error
+		var cleanResid, mutResid float64
+		var cleanHasResid, mutHasResid bool
 		for _, s := range order {
 			conn, err := source.Dial(ctx)
 			if err != nil {
@@ -148,6 +184,18 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			} else {
 				mutResp, mutTTFB, mutErr = resp, ttfb, rerr
 			}
+		}
+
+		// A status 0 means the socket/proxy produced no HTTP response at all.
+		// It is transport evidence (the daemon retries it and ends in
+		// TRANSPORT), never a high-confidence neighbor shift: comparing an
+		// absent response with a real one is what produced the false positive
+		// in the 26-route run.
+		if cleanResp != nil && cleanResp.Status == 0 || mutResp != nil && mutResp.Status == 0 {
+			detail := fmt.Sprintf("pair %d returned an empty response: clean=%d mutated=%d",
+				i+1, pairedStatus(cleanResp), pairedStatus(mutResp))
+			e.addFinding(Finding{Kind: "transport_empty_response", Confidence: ConfidenceLow, Detail: detail})
+			return e.finish(), fmt.Errorf("%w: %s", ErrTransportEmptyResponse, detail)
 		}
 
 		// Neighbor shift / early stop: if clean response shifts from baseline.
@@ -177,12 +225,21 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 					return e.finish(), nil
 				}
 			}
+			warm := kalman.initialized // first observation has no residual by definition
 			_, resid := kalman.Update(float64(cleanTTFB.Microseconds()) / 1000.0)
 			cleanSonar.ObserveSigned(resid)
+			if warm {
+				cleanResid, cleanHasResid = resid, true
+			}
 		}
 		if mutResp != nil {
+			mutLatencies = append(mutLatencies, float64(mutTTFB.Microseconds())/1000.0)
+			warm := kalman.initialized
 			_, resid := kalman.Update(float64(mutTTFB.Microseconds()) / 1000.0)
 			mutSonar.ObserveSigned(resid)
+			if warm {
+				mutResid, mutHasResid = resid, true
+			}
 			if cleanResp != nil && parserRejected(cleanResp.Status, mutResp.Status) {
 				// A 200/301 turning into 400/501 is the parser refusing the
 				// syntax, not a desync. Stop this signature before the pool is
@@ -199,8 +256,62 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		_ = cleanErr
 		_ = mutErr
 		_ = mutation
+		if cleanHasResid && mutHasResid {
+			cleanResiduals = append(cleanResiduals, cleanResid)
+			mutResiduals = append(mutResiduals, mutResid)
+			drift := mutResid - cleanResid
+			if cleanResp != nil && mutResp != nil {
+				cleanBody, mutBody := []byte(cleanResp.Body), []byte(mutResp.Body)
+				metricVectors = append(metricVectors, []float64{
+					drift,
+					math.Abs(drift) / noiseMS,
+					float64(len(mutBody) - len(cleanBody)),
+					omnislash.StructureMDLShift(cleanBody, mutBody, responseContentType(mutResp)),
+					omnislash.JSDTokens(cleanBody, mutBody),
+				})
+			}
+			eValueStop := cs.Observe(drift)
+			// Howard-Ramdas CI: at t >= 3 stop either with a positive signal
+			// (the whole interval above the anomaly band) or with a clean
+			// no-shift verdict (the whole interval inside the zero band).
+			ciStop, signal := cs.ShouldStop(minRobustPairs)
+			if ciStop || eValueStop && len(cleanResiduals) >= minRobustPairs {
+				if stats, ok := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS); ok && (signal || stats.Stop) {
+					recordRobustTiming(e, stats)
+				}
+				return e.finish(), nil
+			}
+		}
 	}
 
+	stats, robustOK := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS)
+	if robustOK {
+		recordRobustTiming(e, stats)
+	}
+	qualified := robustOK || stats.W2Source == "backend_tail"
+	metricNoise := []float64{noiseMS, 0.25, 64, 0.1, 0.1}
+	if distance, ok := EvaluateCombinedShift(metricVectors, metricNoise); ok && distance > 3 {
+		qualified = true
+		addFindingOnce(e.res, Finding{Kind: "combined_weak_shift", Confidence: ConfidenceMedium,
+			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5", distance)})
+	}
+	// Layer 4 is expensive: run it only for candidates that survived Layers 2/3.
+	if qualified && len(mutLatencies) >= 4 {
+		summary := ComputeTDA(mutLatencies, max(1.5*noiseMS, 5))
+		e.res.TDASummary = &summary
+		if summary.Beta1 >= 1 {
+			addFindingOnce(e.res, Finding{Kind: "tda_persistent_loop", Confidence: ConfidenceMedium,
+				Detail: fmt.Sprintf("beta1=%d max_persistence=%.3f", summary.Beta1, summary.MaxPersistence)})
+			sendSchedule := make([]float64, len(mutLatencies))
+			for i := range sendSchedule {
+				sendSchedule[i] = float64(i) / float64(len(sendSchedule))
+			}
+			if f := GrangerCausalityScore(sendSchedule, mutLatencies, 1); f > 5 {
+				addFindingOnce(e.res, Finding{Kind: "granger_backend_dependence", Confidence: ConfidenceMedium,
+					Detail: fmt.Sprintf("granger_f=%.3f", f)})
+			}
+		}
+	}
 	if z, detail, ok := timingDesyncFinding(&cleanSonar, &mutSonar); ok {
 		e.addFinding(Finding{Kind: "differential_ttfb", Confidence: ConfidenceLow, Detail: detail})
 		// A jitter-gated residual gap is a timing-only desync signal. It is
@@ -217,6 +328,22 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	return e.finish(), nil
 }
 
+// recordRobustTiming writes the auditable robust summary and promotes a
+// sequential rejection to the weak Timing_Desync verdict. It never produces a
+// confirmed finding: timing-only evidence still needs byte-level correlation.
+func recordRobustTiming(e *exec, stats RobustTimingStats) {
+	if e == nil || !stats.Stop {
+		return
+	}
+	detail := stats.Format()
+	addFindingOnce(e.res, Finding{Kind: "differential_ttfb_robust", Confidence: ConfidenceLow, Detail: detail})
+	addFindingOnce(e.res, Finding{Kind: string(ParserTimingDesync), Confidence: ConfidenceMedium, Detail: detail})
+	if stats.W2Source == "backend_tail" {
+		addFindingOnce(e.res, Finding{Kind: "parser_tail_asymmetry", Confidence: ConfidenceMedium, Detail: detail})
+	}
+	e.res.TimingDivergence = string(ParserTimingDesync)
+}
+
 // timingDesyncFinding compares the clean and mutated Kalman residual streams.
 // A pair without valid samples on either side carries no timing evidence.
 func timingDesyncFinding(clean, mutated *Welford) (z float64, detail string, ok bool) {
@@ -226,6 +353,13 @@ func timingDesyncFinding(clean, mutated *Welford) (z float64, detail string, ok 
 	z = (mutated.Mean() - clean.Mean()) / mutated.StdDev(DefaultMinSigmaMS)
 	detail = fmt.Sprintf("clean_residual_ms=%.3f mutated_residual_ms=%.3f z=%.3f", clean.Mean(), mutated.Mean(), z)
 	return z, detail, true
+}
+
+func pairedStatus(resp *Response) int {
+	if resp == nil {
+		return -1
+	}
+	return resp.Status
 }
 
 func responseContentType(resp *Response) string {

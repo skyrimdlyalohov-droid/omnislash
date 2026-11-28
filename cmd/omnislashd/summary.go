@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -36,6 +37,7 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 	rawLines := make([]string, 0, len(results))
 	covered := make(map[string]bool, len(pushes))
 	seenSignal := make(map[string]bool, len(results))
+	internal := make(map[string]int)
 	findings := 0
 
 	addSignal := func(r daemon.FullAutoResult, f daemon.FullAutoEvidence) {
@@ -65,10 +67,18 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 
 	for _, r := range results {
 		if r.Finding != nil && significantConfidence(r.Finding.Confidence) {
-			addSignal(r, daemon.FullAutoEvidence{Finding: *r.Finding})
+			if isInternalDiagnostic(r.Finding.Kind) {
+				internal[r.Finding.Kind]++
+			} else {
+				addSignal(r, daemon.FullAutoEvidence{Finding: *r.Finding})
+			}
 		}
 		for _, ev := range r.Evidence {
 			if !significantConfidence(ev.Finding.Confidence) {
+				continue
+			}
+			if isInternalDiagnostic(ev.Finding.Kind) {
+				internal[ev.Finding.Kind]++
 				continue
 			}
 			addSignal(r, ev)
@@ -108,6 +118,7 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 	}
 	if len(rows) == 0 && len(rawLines) == 0 {
 		b.WriteString("no high/medium findings, no Caido tabs; transport retries filtered out\n")
+		writeInternalDiagnostics(&b, internal)
 		return b.String()
 	}
 	if len(rows) > 0 {
@@ -124,9 +135,38 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 			b.WriteString(line + "\n")
 		}
 	}
+	writeInternalDiagnostics(&b, internal)
 	fmt.Fprintf(&b, "\ntargets=%d findings=%d raw_exchanges=%d caido_tabs=%d (transport retries omitted)\n",
 		len(results), findings, len(rawLines), len(pushes))
 	return b.String()
+}
+
+// isInternalDiagnostic separates local engine/FSM failures from target
+// anomalies. They keep their evidence in the machine-readable JSON but must
+// not appear as security candidates in the stderr summary.
+func isInternalDiagnostic(kind string) bool {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "engine_fault":
+		return true
+	default:
+		return false
+	}
+}
+
+func writeInternalDiagnostics(b *strings.Builder, internal map[string]int) {
+	if len(internal) == 0 {
+		return
+	}
+	kinds := make([]string, 0, len(internal))
+	for kind := range internal {
+		kinds = append(kinds, kind)
+	}
+	sort.Strings(kinds)
+	parts := make([]string, 0, len(kinds))
+	for _, kind := range kinds {
+		parts = append(parts, fmt.Sprintf("%s=%d", kind, internal[kind]))
+	}
+	fmt.Fprintf(b, "\nINTERNAL DIAGNOSTICS (not target signals): %s\n", strings.Join(parts, ", "))
 }
 
 func significantConfidence(level string) bool {

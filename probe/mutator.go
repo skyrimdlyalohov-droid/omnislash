@@ -66,6 +66,16 @@ func (m Mutator) Mutations() []Mutation {
 	}
 }
 
+// safePOSTBody returns the pre-approved read-only carrier for POST framing
+// mutations. The historical terminal chunk is kept when no profile is set.
+func safePOSTBody(target Target) string {
+	body := target.SafePOSTBody
+	if body == "" {
+		return "0\r\n\r\n"
+	}
+	return body
+}
+
 // Apply applies a named mutation to a base request and returns raw bytes.
 func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 	basePath := target.RequestPath()
@@ -103,13 +113,13 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 		return []byte(raw), mut, nil
 	case "cl_te_duplicate":
 		mut = Mutation{Name: name, Category: "framing", Description: "CL/TE duplicate"}
-		body := "0\r\n\r\n"
-		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), body)
+		body := safePOSTBody(target)
+		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), len(body), body)
 		return []byte(raw), mut, nil
 	case "te_obfuscation":
 		mut = Mutation{Name: name, Category: "framing", Description: "TE obfuscation"}
-		body := "0\r\n\r\n"
-		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: 4\r\nTransfer-Encoding: xchunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), body)
+		body := safePOSTBody(target)
+		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: xchunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), len(body), body)
 		return []byte(raw), mut, nil
 	case "chunk_extensions":
 		// GET keeps the differential pair read-only. The chunk extension is the

@@ -92,9 +92,10 @@ func NewPool(cfg *Config, proxies []*Proxy, logger *slog.Logger) (*Pool, error) 
 	if err != nil {
 		return nil, fmt.Errorf("scope: %w", err)
 	}
-	if c.RateLimit.PerProxyRPS > 0 {
-		for _, p := range proxies {
-			p.limiter = newTokenBucket(c.RateLimit.PerProxyRPS, c.RateLimit.Burst)
+	for _, proxy := range proxies {
+		proxy.configureCUSUM(c.Cooldown)
+		if c.RateLimit.PerProxyRPS > 0 {
+			proxy.limiter = newTokenBucket(c.RateLimit.PerProxyRPS, c.RateLimit.Burst)
 		}
 	}
 	audit, err := newAuditLogger(c.Audit)
@@ -202,6 +203,7 @@ func (p *Pool) Replace(proxies []*Proxy) {
 		if old, ok := existing[key]; ok {
 			np = old
 		}
+		np.configureCUSUM(p.cfg.Cooldown)
 		if p.cfg.RateLimit.PerProxyRPS > 0 && np.limiter == nil {
 			np.limiter = newTokenBucket(p.cfg.RateLimit.PerProxyRPS, p.cfg.RateLimit.Burst)
 		}
@@ -572,6 +574,9 @@ type Stats struct {
 	Circuit     *CircuitState `json:"circuit,omitempty"`
 	Proxies     []ProxyStats  `json:"proxies"`
 	Scraper     *ScraperStats `json:"scraper,omitempty"`
+	// TDASummary is attached by the /stats handler from the latest Layer-4
+	// candidate; a pointer keeps the JSON shape unchanged when absent.
+	TDASummary *TDASummary `json:"tda_summary,omitempty"`
 }
 
 // Stats returns a snapshot of all proxies.

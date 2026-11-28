@@ -28,3 +28,9 @@ type MultiConnProbe interface {
 // ErrMultiConn reports that a probe needs several connections and cannot run
 // on the single conn passed to Execute.
 var ErrMultiConn = errors.New("probe: technique requires multiple connections")
+
+// ErrTransportEmptyResponse marks a pair where the proxy/socket produced an
+// empty response (HTTP status 0). It is a transport failure, never target
+// evidence such as neighbor_shift. The daemon retries it and must end in
+// TRANSPORT when every attempt fails.
+var ErrTransportEmptyResponse = errors.New("probe: empty response from transport (status 0)")

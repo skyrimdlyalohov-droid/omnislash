@@ -52,6 +52,13 @@ type Proxy struct {
 	p90Latency     time.Duration
 	admissionMode  string
 	lastBan        time.Time
+
+	// One-sided CUSUM drift detector for early soft cooldown.
+	cusum            *CUSUMTracker
+	cusumReady       bool
+	cusumDeltaMS     float64
+	cusumThresholdMS float64
+	cusumCooldown    time.Duration
 }
 
 // Proxy tiers. Sniper proxies are reserved for final synchronized series and
@@ -118,6 +125,7 @@ func NewProxy(raw, defaultScheme string) (*Proxy, error) {
 		p.Username = u.User.Username()
 		p.Password, _ = u.User.Password()
 	}
+	p.configureCUSUM(CooldownConfig{})
 	return p, nil
 }
 
@@ -240,6 +248,9 @@ func (p *Proxy) markSuccess(now time.Time, latency time.Duration) {
 		p.p90Latency = percentileDuration(p.latencySamples, 0.90)
 	}
 	p.mu.Unlock()
+	// Outside the lock: a drift trip sets a soft cooldown that must survive
+	// the normal success-path cooldown reset above.
+	p.observeCUSUM(now, latency)
 }
 
 func (p *Proxy) markFailure(now time.Time, err error, cfg CooldownConfig) {
@@ -507,6 +518,10 @@ type ProxyStats struct {
 	LastError           string     `json:"last_error,omitempty"`
 	LastChecked         *time.Time `json:"last_checked,omitempty"`
 	LastUsed            *time.Time `json:"last_used,omitempty"`
+	CUSUMValue          float64    `json:"cusum_value,omitempty"`
+	CUSUMThreshold      float64    `json:"cusum_threshold,omitempty"`
+	CUSUMTrips          int        `json:"cusum_trips,omitempty"`
+	CUSUMFailureScore   float64    `json:"cusum_failure_score,omitempty"`
 }
 
 func (p *Proxy) stats(now time.Time) ProxyStats {
@@ -530,6 +545,12 @@ func (p *Proxy) stats(now time.Time) ProxyStats {
 		EgressIP:            p.egressIP,
 		ValidationLatencyMS: float64(p.egressLatency.Microseconds()) / 1000,
 		LastError:           p.lastError,
+	}
+	if p.cusum != nil {
+		s.CUSUMValue = p.cusum.Value()
+		s.CUSUMThreshold = p.cusum.Threshold()
+		s.CUSUMTrips = p.cusum.Trips()
+		s.CUSUMFailureScore = p.cusum.FailureScore()
 	}
 	if !p.cooldownUntil.IsZero() {
 		t := p.cooldownUntil

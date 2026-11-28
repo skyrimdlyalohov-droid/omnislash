@@ -413,10 +413,48 @@ func (p *GadgetProbe) responseChanged(baseline, resp *Response, canaries []strin
 		contentType = values[0]
 	}
 	distance := omnislash.StructuralShift([]byte(baseline.Body), []byte(resp.Body), contentType)
-	if distance > p.structuralThreshold() {
+	threshold := p.structuralThreshold()
+	if distance > threshold {
 		return true, fmt.Sprintf("structural shift %.3f", distance)
 	}
+	// MDL + JSD catch a changed token distribution/order that the set-based
+	// skeleton cannot see, while ignoring rotating values (CSRF, timestamps,
+	// analytics ids) in both body and volatile response headers.
+	if mdl := omnislash.StructureMDLShift([]byte(baseline.Body), []byte(resp.Body), contentType); mdl > threshold {
+		return true, fmt.Sprintf("structural MDL/JSD shift %.3f", mdl)
+	}
+	// Fixed-dictionary MDL: a newly introduced JSON key/tag is penalised
+	// against the baseline model even when every volatile value rotated.
+	if mdl := omnislash.NewMDLComparator([]byte(baseline.Body)).Shift([]byte(resp.Body)); mdl > threshold {
+		return true, fmt.Sprintf("baseline-dictionary MDL shift %.3f", mdl)
+	}
+	if jsd := omnislash.JSDTokenSets(structuralHeaderNames(baseline), structuralHeaderNames(resp)); jsd > threshold {
+		return true, fmt.Sprintf("response header token JSD %.3f", jsd)
+	}
 	return false, ""
+}
+
+// volatileResponseHeaders rotate per request and must not be counted as a
+// structural change by the header-token comparator.
+var volatileResponseHeaders = map[string]struct{}{
+	"date": {}, "age": {}, "expires": {}, "last-modified": {}, "set-cookie": {},
+	"etag": {}, "cf-ray": {}, "x-request-id": {}, "x-trace-id": {},
+	"x-correlation-id": {}, "x-amzn-trace-id": {}, "x-cache": {}, "x-cache-hits": {},
+}
+
+func structuralHeaderNames(resp *Response) []string {
+	if resp == nil {
+		return nil
+	}
+	names := make([]string, 0, len(resp.Headers))
+	for _, header := range resp.Headers {
+		name := strings.ToLower(strings.TrimSpace(header.Key))
+		if _, volatile := volatileResponseHeaders[name]; volatile || name == "" {
+			continue
+		}
+		names = append(names, name)
+	}
+	return names
 }
 
 // reflectionOf reports the first location where a canary was echoed. Only

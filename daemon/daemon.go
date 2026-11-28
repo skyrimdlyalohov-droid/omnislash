@@ -76,6 +76,9 @@ type Daemon struct {
 	states   map[string]*JobState
 	auditMu  sync.Mutex
 	learning *ExperienceStore
+	// latestTDA is the most recent topological x-ray, exposed on /stats only.
+	tdaMu     sync.Mutex
+	latestTDA *omnislash.TDASummary
 	// online is the streaming feedback loop and its hot-reload state. It is
 	// nil when cfg.OnlineLearning is false.
 	online *onlineRuntime
@@ -190,6 +193,16 @@ func (d *Daemon) Learn(seeds []ExperienceSeed) {
 		return
 	}
 	d.learning.Seed(seeds)
+}
+
+// LatestTDA returns the most recent Layer-4 summary, safe for /stats callbacks.
+func (d *Daemon) LatestTDA() *omnislash.TDASummary {
+	if d == nil {
+		return nil
+	}
+	d.tdaMu.Lock()
+	defer d.tdaMu.Unlock()
+	return d.latestTDA
 }
 
 // SetUI supplies the transport context used by the embedded control UI. It is
@@ -1069,6 +1082,8 @@ type Record struct {
 	// Result so an audit reader does not have to descend into the raw exchange.
 	ParserDivergence string        `json:"parser_divergence"`
 	Result           *probe.Result `json:"result,omitempty"`
+	// TDASummary is promoted from Result for Python audit readers.
+	TDASummary *omnislash.TDASummary `json:"tda_summary,omitempty"`
 }
 
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {
@@ -1138,6 +1153,12 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		}
 		rec.Findings = res.Findings
 		rec.Result = res
+		if res.TDASummary != nil {
+			rec.TDASummary = res.TDASummary
+			d.tdaMu.Lock()
+			d.latestTDA = res.TDASummary
+			d.tdaMu.Unlock()
+		}
 		for _, r := range res.Responses {
 			rec.Statuses = append(rec.Statuses, r.Status)
 		}

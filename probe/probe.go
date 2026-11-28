@@ -52,6 +52,10 @@ type Target struct {
 	Addr string
 	Host string
 	Path string
+	// SafePOSTBody is a pre-approved, read-only body used only by POST framing
+	// mutations on paths explicitly listed in safe_post_paths. Empty keeps the
+	// historical terminal chunk ("0\r\n\r\n") for backward compatibility.
+	SafePOSTBody string
 }
 
 // HostHeader returns the value for the Host header.
@@ -96,6 +100,9 @@ type Result struct {
 	// TimingDivergence carries a timing-only verdict from paired TTFB samples.
 	// The daemon promotes it only when no stronger byte-level verdict exists.
 	TimingDivergence string `json:"timing_divergence,omitempty"`
+	// TDASummary is the Layer-4 topological x-ray, computed only for candidates
+	// that already passed the sequential or multivariate layers.
+	TDASummary *omnislash.TDASummary `json:"tda_summary,omitempty"`
 }
 
 // Burst describes how a batch of requests was emitted. A single-packet attack

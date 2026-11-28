@@ -48,6 +48,8 @@ type UIOptions struct {
 	Run             func(context.Context, UIRunRequest) (UIRunResult, error)
 	Status          func() any
 	Experience      func() any
+	// TDASummary supplies the latest topological x-ray to /stats only.
+	TDASummary func() *TDASummary
 
 	// OnlineOptions names the files shared with research/online_loop.py.
 	// Zero values fall back to WorkDir-relative defaults.

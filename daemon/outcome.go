@@ -90,7 +90,7 @@ func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
 	// EOF, resets, CONNECT failures and timeouts happened before the target
 	// answered. They are proxy failures even if a caller attached a partial
 	// result, and must stay out of the learning path.
-	if omnislash.IsProxyTransportError(err) {
+	if omnislash.IsProxyTransportError(err) || errors.Is(err, probe.ErrTransportEmptyResponse) {
 		return OutcomeProxyFailed
 	}
 	if res == nil || len(res.Responses) == 0 {

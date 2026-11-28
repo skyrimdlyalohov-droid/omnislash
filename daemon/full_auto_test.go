@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -458,6 +460,49 @@ func TestFullAutoRoutesKeepTheirPaths(t *testing.T) {
 		if got[i] != want[i] {
 			t.Fatalf("targets[%d] = %+v, want %+v", i, got[i], want[i])
 		}
+	}
+}
+
+func TestFocusedDaemonConfigIsValid(t *testing.T) {
+	path := "../runs/active/daemon.focused.json"
+	if _, err := os.Stat(path); err != nil {
+		t.Skip("focused config is a local runtime artifact (runs/ is gitignored)")
+	}
+	cfg, err := LoadConfig(path)
+	if err != nil {
+		t.Fatalf("focused config is invalid: %v", err)
+	}
+	if cfg.ControlAddr != "127.0.0.1:7781" || filepath.Base(cfg.LogFile) != "active-focused.jsonl" {
+		t.Fatalf("wrong control plane: addr=%q log=%q", cfg.ControlAddr, cfg.LogFile)
+	}
+	if cfg.FullAuto.Pairs != 8 || cfg.FullAuto.BaselineSamples != 3 {
+		t.Fatalf("wrong sample budget: pairs=%d baseline=%d", cfg.FullAuto.Pairs, cfg.FullAuto.BaselineSamples)
+	}
+	if !cfg.FullAuto.safePOST("/graphql") || cfg.FullAuto.SafePOSTBody != `{"query":"{__typename}"}` {
+		t.Fatalf("safe POST profile missing: %+v", cfg.FullAuto)
+	}
+	if len(cfg.FullAuto.Routes) != 3 {
+		t.Fatalf("focused config has %d routes, want 3", len(cfg.FullAuto.Routes))
+	}
+}
+
+func TestFullAutoSafePOSTBodyOnlyOnAllowedPath(t *testing.T) {
+	d, _, _ := fullAutoTestConfig(t, &fullAutoExec{})
+	d.cfg.FullAuto.Routes = []FullAutoRoute{
+		{Addr: "lab.test:443", Path: "/graphql"},
+		{Addr: "lab.test:443", Path: "/v1/"},
+	}
+	d.cfg.FullAuto.SafePOSTPaths = []string{"/graphql"}
+	d.cfg.FullAuto.SafePOSTBody = `{"query":"{__typename}"}`
+	got := d.fullAutoTargets()
+	if len(got) != 2 {
+		t.Fatalf("targets = %+v", got)
+	}
+	if got[0].SafePOSTBody != `{"query":"{__typename}"}` {
+		t.Fatalf("safe POST body missing on /graphql: %+v", got[0])
+	}
+	if got[1].SafePOSTBody != "" {
+		t.Fatalf("safe POST body leaked to /v1/: %+v", got[1])
 	}
 }
 

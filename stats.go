@@ -34,7 +34,11 @@ func ServeStats(ctx context.Context, addr string, pool *Pool, logger *slog.Logge
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		enc := json.NewEncoder(w)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(pool.Stats())
+		stats := pool.Stats()
+		if uiOpts.TDASummary != nil {
+			stats.TDASummary = uiOpts.TDASummary()
+		}
+		_ = enc.Encode(stats)
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

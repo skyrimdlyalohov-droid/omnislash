@@ -125,6 +125,7 @@ func run() error {
 		Pool:       pool,
 		Scope:      pool.Scope(),
 		ConfigPath: cfg.OmnislashConfig,
+		TDASummary: d.LatestTDA,
 	}
 	ui.CaidoPush = omnislash.NewCaidoPushClient(ui)
 	if cfg.LogFile != "" {

@@ -1,0 +1,764 @@
+#!/usr/bin/env python3
+"""Deterministic, offline-first ingest of Caido request surface into OmniSlash.
+
+Inputs
+  Mode A (default): exported Caido files -- .json, .har, .jsonl (files or dirs).
+  Mode B (--live only): paginated GraphQL read from the LOCAL Caido endpoint with
+    CAIDO_PAT taken from env or runs/.env. No network code is reached in mode A.
+
+Safety contract
+  - runs/active/config.json is opened read-only; scope.allow_hosts is
+    fail-closed (empty/disabled scope allows nothing).
+  - Only host, method, path, status codes and *names* of custom X-* headers are
+    kept. Header values, cookies, authorization, tokens and raw traffic are
+    never written to the output config.
+  - The only file this tool writes is --output (default
+    runs/active/daemon.ingested.json), based on the authorization-safe example
+    template. The live daemon.json is never read or modified.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+from collections import Counter, deque
+from dataclasses import dataclass
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
+from urllib.parse import urlsplit
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_SCOPE = os.path.join(REPO_ROOT, "runs", "active", "config.json")
+DEFAULT_TEMPLATE = os.path.join(REPO_ROOT, "examples", "daemon", "daemon-active-research.json")
+DEFAULT_OUTPUT = os.path.join(REPO_ROOT, "runs", "active", "daemon.ingested.json")
+DEFAULT_ENV_FILE = os.path.join(REPO_ROOT, "runs", ".env")
+PROTECTED_DAEMON_CONFIG = os.path.join(REPO_ROOT, "runs", "active", "daemon.json")
+
+SUPPORTED_SUFFIXES = (".json", ".har", ".jsonl")
+BLOCKED_EXTENSIONS = (
+    ".js", ".css", ".png", ".jpg", ".jpeg", ".gif", ".svg", ".woff", ".woff2",
+    ".ico", ".map", ".mp4", ".webp",
+)
+ANALYTICS_SEGMENTS = frozenset({"pixel", "telemetry", "favicon.ico"})
+CACHE_HEADER_NAMES = frozenset({"x-cache", "cf-cache-status", "age", "via"})
+STACK_HEADER_NAMES = ("server", "via", "x-cache")
+STACK_VALUE_RE = re.compile(r"[^a-z0-9]+")
+STACK_DIGITS_RE = re.compile(r"\d+")
+SENSITIVE_HEADER_HINT = (
+    "cookie", "authorization", "token", "secret", "session", "apikey", "api-key",
+    "csrf", "password", "passwd", "pwd", "bearer",
+)
+METHOD_RE = re.compile(r"^[A-Z]{3,10}$")
+SCHEME_RE = re.compile(r"^[a-z][a-z0-9+.-]*://", re.IGNORECASE)
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
+HASH_RE = re.compile(r"(?<![0-9a-f])[0-9a-f]{16,}(?![0-9a-f])", re.IGNORECASE)
+ID_RE = re.compile(r"(?<![A-Za-z0-9])[0-9]+(?![A-Za-z0-9])")
+PROXY_SERVER_RE = re.compile(r"envoy|nginx", re.IGNORECASE)
+
+HIGH_PATH_RE = re.compile(
+    r"/(?:auth|oauth|sso|login|admin|internal|users?|profiles?)(?:[/.\-]|$)", re.IGNORECASE
+)
+MID_PATH_RE = re.compile(
+    r"/(?:api|v1|v2|graphql|redirect|callback|go|upload)(?:[/.\-]|$)", re.IGNORECASE
+)
+
+LIVE_QUERY = """
+query CaidoIngest($httpql: String!, $first: Int!, $after: String) {
+  requestsByHTTPQL(httpql: $httpql, first: $first, after: $after) {
+    nodes { id host path method statusCode headers raw }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+"""
+LIVE_FALLBACK_QUERY = """
+query CaidoIngestSearch($httpql: String!, $first: Int!, $after: String) {
+  search(httpql: $httpql, first: $first, after: $after) {
+    nodes { id host path method status statusCode headers raw }
+    pageInfo { endCursor hasNextPage }
+  }
+}
+"""
+
+
+class IngestError(RuntimeError):
+    """Fail-closed configuration or input error."""
+
+
+@dataclass(frozen=True)
+class Scope:
+    hosts: frozenset
+    suffixes: Tuple[str, ...]
+
+    def allows(self, host: str) -> bool:
+        h = normalize_host(host)
+        if not h:
+            return False
+        if h in self.hosts:
+            return True
+        return any(h.endswith(suffix) for suffix in self.suffixes)
+
+
+@dataclass(frozen=True)
+class Observation:
+    host: str
+    method: str
+    path: str
+    status: Optional[int]
+    custom_headers: frozenset
+    proxy_header: bool
+    response_stack: frozenset = frozenset()
+
+
+# ---------------------------------------------------------------- scope / paths
+
+
+def normalize_host(raw: Any) -> str:
+    """Reduce host[:port], URL or Host header to a comparable hostname."""
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    value = SCHEME_RE.sub("", value)
+    value = value.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    if "@" in value:
+        value = value.rsplit("@", 1)[1]
+    if value.startswith("["):
+        end = value.find("]")
+        return value[1:end].lower().rstrip(".") if end > 1 else ""
+    if value.count(":") == 1:
+        value = value.split(":", 1)[0]
+    if not value or any(c in value for c in " \t\r\n"):
+        return ""
+    return value.lower().rstrip(".")
+
+
+def sanitize_path(raw: Any) -> str:
+    """Keep only the path: query strings and fragments routinely carry tokens."""
+    value = str(raw or "").strip()
+    if not value:
+        return ""
+    if SCHEME_RE.match(value) or value.startswith("//"):
+        value = urlsplit(value if "://" in value else "https:" + value).path
+    value = value.split("#", 1)[0].split("?", 1)[0]
+    if not value.startswith("/"):
+        value = "/" + value
+    return value
+
+
+def group_path(path: str) -> str:
+    """Collapse numeric IDs, UUIDs and hashes so /users/42 and /users/99 match."""
+    # One shared placeholder keeps /users/42, /users/<uuid> and /users/<hash>
+    # in the same group instead of producing three near-duplicate routes.
+    value = UUID_RE.sub("{id}", path)
+    value = HASH_RE.sub("{id}", value)
+    return ID_RE.sub("{id}", value)
+
+
+def is_noise(method: str, path: str) -> bool:
+    if method == "OPTIONS":
+        return True
+    lowered = path.lower()
+    if lowered in ANALYTICS_SEGMENTS:
+        return True
+    if any(segment in ANALYTICS_SEGMENTS for segment in lowered.split("/")):
+        return True
+    base = lowered.split("?", 1)[0]
+    return base.endswith(BLOCKED_EXTENSIONS)
+
+
+def load_scope(path: str = DEFAULT_SCOPE) -> Scope:
+    """Read scope.allow_hosts read-only. Missing/disabled/empty scope = allow none."""
+    try:
+        with open(path, "r", encoding="utf-8") as handle:
+            cfg = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise IngestError(f"cannot read scope config {path}: {exc}") from exc
+    section = cfg.get("scope")
+    if not isinstance(section, dict) or section.get("enabled") is not True:
+        return Scope(frozenset(), ())
+    hosts: Set[str] = set()
+    suffixes: Set[str] = set()
+    for raw in section.get("allow_hosts") or []:
+        rule = str(raw or "").strip().lower().rstrip(".")
+        if not rule or rule == "*":  # global wildcard is never accepted
+            continue
+        if rule.startswith("*.") and len(rule) > 2 and "*" not in rule[2:]:
+            suffixes.add(rule[1:])  # ".example.com"
+        elif "*" not in rule and "/" not in rule and " " not in rule:
+            hosts.add(rule)
+    return Scope(frozenset(hosts), tuple(sorted(suffixes)))
+
+
+# ------------------------------------------------------------ record extraction
+
+
+def parse_headers(headers: Any) -> Tuple[Set[str], bool]:
+    """Return (custom X-* names, proxy/cache signal). Values are discarded."""
+    custom: Set[str] = set()
+    signal = False
+    if isinstance(headers, dict):
+        pairs = headers.items()
+    elif isinstance(headers, (list, tuple)):
+        pairs = []
+        for item in headers:
+            if isinstance(item, dict):
+                name = item.get("name", item.get("key", ""))
+                pairs.append((name, item.get("value", "")))
+            elif isinstance(item, (tuple, list)) and len(item) == 2:
+                pairs.append((item[0], item[1]))
+            elif isinstance(item, str) and ":" in item:
+                pairs.append(item.split(":", 1))
+    else:
+        pairs = ()
+    for name, value in pairs:
+        low = str(name or "").strip().lower()
+        if not low or low in ("cookie", "set-cookie", "authorization", "proxy-authorization"):
+            continue
+        if low in CACHE_HEADER_NAMES:
+            signal = True
+        elif low == "server" and PROXY_SERVER_RE.search(str(value or "")):
+            signal = True
+        # Cache/balancer headers already earn their own +20 bucket; counting
+        # them again as generic X-* would double-score the same signal.
+        if (
+            low.startswith("x-") and low not in CACHE_HEADER_NAMES
+            and not any(hint in low for hint in SENSITIVE_HEADER_HINT)
+        ):
+            custom.add(low)
+    return custom, signal
+
+
+def parse_stack_headers(headers: Any) -> frozenset:
+    """Sanitized Server/Via/X-Cache values used as backend-stack fingerprints.
+
+    Values are lowercased, digit runs are collapsed and everything is bounded:
+    only the stable stack identity is compared, never a request id or IP.
+    """
+    result: Set[str] = set()
+    if isinstance(headers, dict):
+        pairs = headers.items()
+    elif isinstance(headers, (list, tuple)):
+        pairs = []
+        for item in headers:
+            if isinstance(item, dict):
+                pairs.append((item.get("name", item.get("key", "")), item.get("value", "")))
+            elif isinstance(item, (tuple, list)) and len(item) == 2:
+                pairs.append((item[0], item[1]))
+            elif isinstance(item, str) and ":" in item:
+                pairs.append(item.split(":", 1))
+    else:
+        pairs = ()
+    for name, value in pairs:
+        low = str(name or "").strip().lower()
+        if low not in STACK_HEADER_NAMES:
+            continue
+        normalized = STACK_VALUE_RE.sub("-", str(value or "").lower()).strip("-")
+        normalized = STACK_DIGITS_RE.sub("*", normalized)[:48]
+        if normalized:
+            result.add(f"{low}:{normalized}")
+    return frozenset(result)
+
+
+def parse_raw(raw: Any) -> Tuple[str, str, str, Any]:
+    """Parse a raw HTTP request for method/path/Host/header names; keep no values."""
+    if not isinstance(raw, str) or not raw:
+        return "", "", "", ()
+    lines = raw.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    request_line = lines[0].strip().split()
+    method, path = "", ""
+    if len(request_line) >= 2 and METHOD_RE.match(request_line[0]):
+        method, path = request_line[0], request_line[1]
+    headers: List[Tuple[str, str]] = []
+    for line in lines[1:]:
+        if not line.strip():
+            break
+        if ":" in line:
+            name, value = line.split(":", 1)
+            headers.append((name.strip(), value.strip()))
+    host = next((value for name, value in headers if name.lower() == "host"), "")
+    return method, path, host, tuple(headers)
+
+
+def _first(mapping: Dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        value = mapping.get(key)
+        if value not in (None, "", [], {}):
+            return value
+    return None
+
+
+def normalize_record(item: Any) -> Optional[Observation]:
+    """Reduce one Caido/HAR/unified record to sanitized, scorable fields."""
+    if not isinstance(item, dict):
+        return None
+    request = item.get("request") if isinstance(item.get("request"), dict) else {}
+    response = item.get("response") if isinstance(item.get("response"), dict) else {}
+    source = request or item
+    raw_method, raw_path, raw_host, raw_headers = parse_raw(
+        _first(source, "raw", "raw_request") or _first(item, "raw", "raw_request")
+    )
+    method = str(_first(source, "method", "verb") or raw_method or "GET").upper()
+    if not METHOD_RE.match(method):
+        method = "GET"
+    raw_url = _first(source, "url", "uri") or _first(item, "url", "uri")
+    path = sanitize_path(_first(source, "path") or raw_url or raw_path)
+    host = normalize_host(_first(source, "host", "hostname", "authority") or raw_host)
+    if not host and isinstance(raw_url, str):
+        try:
+            host = normalize_host(urlsplit(raw_url).hostname)
+        except ValueError:
+            host = ""
+    if not host or not path:
+        return None
+    status_raw = _first(response, "statusCode", "status", "code") or _first(
+        item, "statusCode", "status", "code"
+    )
+    try:
+        status = int(status_raw) if status_raw is not None else None
+    except (TypeError, ValueError):
+        status = None
+    custom, signal = parse_headers(_first(source, "headers", "header") or raw_headers)
+    response_headers = _first(response, "headers", "header")
+    response_custom, response_signal = parse_headers(response_headers)
+    custom.update(response_custom)
+    stack = parse_stack_headers(response_headers)
+    return Observation(
+        host, method, path, status, frozenset(custom), signal or response_signal, stack
+    )
+
+
+def iter_records(obj: Any, depth: int = 0) -> Iterator[Dict[str, Any]]:
+    """Walk an arbitrary exported JSON tree and yield plausible request records."""
+    if depth > 12:
+        return
+    if isinstance(obj, dict):
+        if (
+            "request" in obj or "raw" in obj or "raw_request" in obj
+            or ("host" in obj and "path" in obj)
+            or ("method" in obj and ("path" in obj or "url" in obj))
+        ):
+            yield obj
+            return
+        for value in obj.values():
+            yield from iter_records(value, depth + 1)
+    elif isinstance(obj, (list, tuple)):
+        for value in obj:
+            yield from iter_records(value, depth + 1)
+
+
+def iter_paths(paths: Iterable[str]) -> Iterator[Dict[str, Any]]:
+    for path in paths:
+        suffix = os.path.splitext(path)[1].lower()
+        if os.path.isdir(path):
+            for root, _dirs, files in os.walk(path):
+                for name in sorted(files):
+                    if os.path.splitext(name)[1].lower() in SUPPORTED_SUFFIXES:
+                        yield from read_export(os.path.join(root, name))
+            continue
+        if suffix not in SUPPORTED_SUFFIXES:
+            print(f"caido_ingest: skipped unsupported file {path}", file=sys.stderr)
+            continue
+        yield from read_export(path)
+
+
+def read_export(path: str) -> Iterator[Dict[str, Any]]:
+    with open(path, "r", encoding="utf-8", errors="replace") as handle:
+        if path.lower().endswith(".jsonl"):
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    value = json.loads(line)
+                except ValueError:
+                    continue
+                yield from iter_records(value)
+            return
+        try:
+            value = json.load(handle)
+        except ValueError as exc:
+            raise IngestError(f"invalid JSON export {path}: {exc}") from exc
+        yield from iter_records(value)
+
+
+# ------------------------------------------------------------- scoring / dedup
+
+
+def score_route(path: str, statuses: Set[int], headers: Set[str], proxy_header: bool) -> int:
+    score = 0
+    if HIGH_PATH_RE.search(path) or any(code in (401, 403) for code in statuses):
+        score += 40
+    if MID_PATH_RE.search(path):
+        score += 30
+    if proxy_header or any(name in CACHE_HEADER_NAMES for name in headers):
+        score += 20
+    if any(name.startswith("x-") for name in headers):
+        score += 10
+    return min(score, 100)
+
+
+# ------------------------------------------------------- spectral route graph
+#
+# Routes are nodes; edge weight is a deterministic Jaccard similarity of their
+# sanitized profile (header names, status classes, path tokens -- never values).
+# Spectral bisection of the normalised Laplacian L_sym = I - D^-1/2 W D^-1/2
+# puts near-boundary routes (small |Fiedler component|) on the cut between two
+# header/response stacks. Those junctions get +25: they are where different
+# microservices meet and where confused-deputy / cache-key bugs tend to live.
+
+SPECTRAL_MAX_ROUTES = 256
+SPECTRAL_ITERATIONS = 400
+SPECTRAL_MIN_EDGE = 0.12
+
+
+def path_tokens(path: str) -> Set[str]:
+    return {part for part in re.split(r"[^a-z0-9]+", path.lower()) if len(part) >= 2}
+
+
+def route_profile(route: Dict[str, Any]) -> Set[str]:
+    profile: Set[str] = set()
+    for name in route.get("gadget_headers") or []:
+        # The full header-name set (including Server/Via/X-Cache) is part of
+        # the graph profile; values are added separately below.
+        profile.add("h:" + str(name).lower())
+    # Server / Via / X-Cache values fingerprint the backend stack.
+    for value in route.get("response_stack") or []:
+        profile.add("w:" + str(value).lower())
+    for status in route.get("statuses") or []:
+        profile.add(f"s:{int(status) // 100}xx")
+    if not any(feature.startswith("s:") for feature in profile):
+        profile.add("s:0xx")
+    for token in path_tokens(str(route.get("path", ""))):
+        profile.add("p:" + token)
+    return profile
+
+
+def route_similarity(left: Set[str], right: Set[str]) -> float:
+    union = left | right
+    if not union:
+        return 0.0
+    return len(left & right) / len(union)
+
+
+def _graph_connected(weights: List[List[float]]) -> bool:
+    seen = {0}
+    queue = deque([0])
+    while queue:
+        node = queue.popleft()
+        for other, weight in enumerate(weights[node]):
+            if weight > 0 and other not in seen:
+                seen.add(other)
+                queue.append(other)
+    return len(seen) == len(weights)
+
+
+def spectral_boundaries(routes: Sequence[Dict[str, Any]]) -> Tuple[List[int], Set[int], float]:
+    """Return (cluster labels, boundary indices, Fiedler eigenvalue of M).
+
+    M = D^-1/2 W D^-1/2, so its second-largest eigenvector is the Fiedler
+    vector of L_sym. Power iteration is deflated against the constant vector
+    (eigenvalue 1 of a connected graph); no external numpy dependency.
+    """
+    count = len(routes)
+    if count < 3:
+        return [0] * count, set(), 0.0
+
+    profiles = [route_profile(route) for route in routes]
+    weights = [[0.0] * count for _ in range(count)]
+    for i in range(count):
+        weights[i][i] = 1.0
+        for j in range(i + 1, count):
+            score = route_similarity(profiles[i], profiles[j])
+            if score >= SPECTRAL_MIN_EDGE:
+                weights[i][j] = weights[j][i] = score
+    if not _graph_connected(weights):
+        return [0] * count, set(), 0.0
+
+    degree = [sum(row) for row in weights]
+    inv_sqrt = [1.0 / math.sqrt(value) for value in degree]
+    norm = math.sqrt(sum(degree))
+    constant = [math.sqrt(value) / norm for value in degree]
+
+    # Deterministic seed: highest-degree node, projected off the constant vector.
+    seed = max(range(count), key=lambda i: (degree[i], -i))
+    vector = [1.0 if i == seed else 0.0 for i in range(count)]
+    projection = sum(vector[i] * constant[i] for i in range(count))
+    vector = [value - projection * ref for value, ref in zip(vector, constant)]
+    length = math.sqrt(sum(value * value for value in vector))
+    if length < 1e-12:
+        return [0] * count, set(), 0.0
+    vector = [value / length for value in vector]
+
+    eigenvalue = 0.0
+    for _ in range(SPECTRAL_ITERATIONS):
+        product = [
+            sum(weights[i][j] * inv_sqrt[i] * inv_sqrt[j] * vector[j] for j in range(count))
+            for i in range(count)
+        ]
+        projection = sum(product[i] * constant[i] for i in range(count))
+        candidate = [value - projection * ref for value, ref in zip(product, constant)]
+        length = math.sqrt(sum(value * value for value in candidate))
+        if length < 1e-12:
+            break
+        candidate = [value / length for value in candidate]
+        delta = math.sqrt(sum((a - b) ** 2 for a, b in zip(candidate, vector)))
+        vector = candidate
+        if delta < 1e-12:
+            break
+
+    eigenvalue = sum(
+        vector[i] * sum(weights[i][j] * inv_sqrt[i] * inv_sqrt[j] * vector[j] for j in range(count))
+        for i in range(count)
+    )
+    labels = [0 if value >= 0 else 1 for value in vector]
+    distinct_hosts = len({str(route.get("host", "")) for route in routes})
+    if len(set(labels)) < 2 or distinct_hosts < 2:
+        return labels, set(), eigenvalue
+
+    # A junction is a node whose weighted affinity to the *other* side of the
+    # cut is at least as large as its affinity to its own side. In a star-shaped
+    # cut the bridge has the largest |Fiedler| component; using |v| instead of
+    # cross-cluster affinity would mark its leaves, not the bridge itself.
+    boundary: Set[int] = set()
+    for i in range(count):
+        same = 0.0
+        cross = 0.0
+        for j in range(count):
+            if i == j or weights[i][j] <= 0:
+                continue
+            if labels[j] == labels[i]:
+                same += weights[i][j]
+            else:
+                cross += weights[i][j]
+        if cross > 0 and cross >= same:
+            boundary.add(i)
+    return labels, boundary, eigenvalue
+
+
+def ingest_records(records: Iterable[Any], scope: Scope) -> Tuple[List[Dict[str, Any]], Counter]:
+    stats: Counter = Counter()
+    groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
+    for raw in records:
+        obs = normalize_record(raw)
+        if obs is None:
+            stats["malformed"] += 1
+            continue
+        if not scope.allows(obs.host):
+            stats["out_of_scope"] += 1
+            continue
+        if is_noise(obs.method, obs.path):
+            stats["noise"] += 1
+            continue
+        key = (obs.host, group_path(obs.path))
+        group = groups.setdefault(
+        key,
+        {"entries": [], "statuses": set(), "headers": set(), "stack": set(), "proxy": False},
+    )
+        group["entries"].append((obs.method, obs.path))
+        if obs.status is not None:
+            group["statuses"].add(obs.status)
+        group["headers"].update(obs.custom_headers)
+        group["stack"].update(obs.response_stack)
+        group["proxy"] = group["proxy"] or obs.proxy_header
+        stats["accepted"] += 1
+
+    routes: List[Dict[str, Any]] = []
+    for (host, key), group in groups.items():
+        # Deterministic representative: a real GET path first, then lexicographic.
+        method, path = sorted(group["entries"], key=lambda entry: (entry[0] != "GET", entry[1]))[0]
+        headers = set(group["headers"])
+        routes.append({
+            "host": host,
+            "method": method,
+            "path": path,
+            "score": score_route(path, group["statuses"], headers, group["proxy"]),
+            "statuses": sorted(group["statuses"]),
+            "gadget_headers": sorted(headers),
+            "response_stack": sorted(group["stack"]),
+            "group_key": key,
+        })
+    routes.sort(key=lambda route: (-route["score"], route["host"], route["path"]))
+    if len(routes) <= SPECTRAL_MAX_ROUTES:
+        labels, boundary, eigenvalue = spectral_boundaries(routes)
+        for index, route in enumerate(routes):
+            route["cluster"] = labels[index]
+            route["boundary"] = index in boundary
+            if index in boundary:
+                route["score"] = min(100, route["score"] + 25)
+        stats["spectral_clusters"] = len(set(labels))
+        stats["spectral_boundaries"] = len(boundary)
+        stats["spectral_fiedler"] = round(eigenvalue, 6)
+    else:
+        for route in routes:
+            route["cluster"] = -1
+            route["boundary"] = False
+        stats["spectral_skipped"] = len(routes)
+    routes.sort(key=lambda route: (-route["score"], route["host"], route["path"]))
+    stats["unique_routes"] = len(routes)
+    return routes, stats
+
+
+def ingest_paths(paths: Iterable[str], scope: Scope) -> Tuple[List[Dict[str, Any]], Counter]:
+    return ingest_records(iter_paths(paths), scope)
+
+
+# ------------------------------------------------------------- live mode (opt-in)
+
+
+def load_caido_pat(env_file: str = DEFAULT_ENV_FILE) -> str:
+    """CAIDO_PAT from env, else from a simple KEY=VALUE runs/.env file."""
+    pat = os.environ.get("CAIDO_PAT", "").strip()
+    if pat:
+        return pat
+    try:
+        with open(env_file, "r", encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, value = line.split("=", 1)
+                if key.strip() == "CAIDO_PAT":
+                    return value.strip().strip("\"'")
+    except OSError:
+        pass
+    return ""
+
+
+def fetch_live_records(client: Any, httpql: str = "", page_size: int = 100, max_pages: int = 50) -> Iterator[Dict[str, Any]]:
+    """Paginated local GraphQL read. `client` is injectable for offline tests."""
+    after: Optional[str] = None
+    seen_cursors: Set[str] = set()
+    used_fallback = False
+    for _ in range(max(1, max_pages)):
+        variables = {"httpql": httpql, "first": max(1, page_size), "after": after}
+        query = LIVE_FALLBACK_QUERY if used_fallback else LIVE_QUERY
+        try:
+            data = client.graphql(query, variables)
+        except Exception:
+            if used_fallback:
+                raise
+            used_fallback = True
+            continue
+        connection = (
+            data.get("requestsByHTTPQL") or data.get("search") or data.get("requests") or {}
+        )
+        if isinstance(connection, dict):
+            nodes = connection.get("nodes") or []
+            page_info = connection.get("pageInfo") or {}
+        else:
+            nodes = connection if isinstance(connection, list) else []
+            page_info = {}
+        if not nodes and not used_fallback:
+            used_fallback = True
+            continue
+        for node in nodes:
+            if isinstance(node, dict):
+                yield node
+        cursor = page_info.get("endCursor")
+        if not page_info.get("hasNextPage") or not cursor or cursor in seen_cursors:
+            break
+        seen_cursors.add(str(cursor))
+        after = cursor
+
+
+# ------------------------------------------------------------------- output cfg
+
+
+def build_daemon_config(template: str, output: str, routes: Sequence[Dict[str, Any]]) -> str:
+    """Write a fresh runnable config from the safe template; never touch daemon.json."""
+    target = os.path.abspath(output)
+    if target == os.path.abspath(PROTECTED_DAEMON_CONFIG):
+        raise IngestError("refusing to overwrite the live runs/active/daemon.json")
+    try:
+        with open(template, "r", encoding="utf-8") as handle:
+            cfg = json.load(handle)
+    except (OSError, ValueError) as exc:
+        raise IngestError(f"cannot read template {template}: {exc}") from exc
+    full_auto = cfg.setdefault("full_auto", {})
+    full_auto["routes"] = [
+        {"addr": f"{route['host']}:443", "host": route["host"], "path": route["path"]}
+        for route in routes
+    ]
+    discovered = sorted({name for route in routes for name in route["gadget_headers"]})
+    existing = list(full_auto.get("gadget_headers") or [])
+    merged: List[str] = []
+    lowered: Set[str] = set()
+    for name in existing + discovered:
+        key = name.lower()
+        if key not in lowered:
+            lowered.add(key)
+            merged.append(name)
+    full_auto["gadget_headers"] = merged
+    out_dir = os.path.dirname(target) or "."
+    inside_repo = os.path.commonpath([os.path.abspath(out_dir), REPO_ROOT]) == REPO_ROOT
+    transport = os.path.join(REPO_ROOT, "runs", "active", "config.json")
+    pool = os.path.join(REPO_ROOT, "proxies_new.txt")
+    cfg["omnislash_config"] = "config.json" if inside_repo else transport
+    cfg["proxies"] = os.path.relpath(pool, out_dir) if inside_repo else pool
+    cfg["log_file"] = "active-ingested.jsonl"
+    cfg["control_addr"] = "127.0.0.1:7780"  # no clash with the running daemon's 7778
+    parent = os.path.dirname(target)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with open(target, "w", encoding="utf-8") as handle:
+        json.dump(cfg, handle, indent=2, ensure_ascii=False)
+        handle.write("\n")
+    return target
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("-i", "--input", action="append", default=[], help="export .json/.har/.jsonl file or directory (repeatable)")
+    parser.add_argument("--output", default=DEFAULT_OUTPUT, help="new daemon config (default: runs/active/daemon.ingested.json)")
+    parser.add_argument("--scope", default=DEFAULT_SCOPE, help="transport config with scope.allow_hosts (read-only)")
+    parser.add_argument("--template", default=DEFAULT_TEMPLATE, help="authorization-safe template config")
+    parser.add_argument("--max-routes", type=int, default=0, help="0 = keep every unique route")
+    parser.add_argument("--live", action="store_true", help="EXPLICIT opt-in: read requests from local Caido GraphQL")
+    parser.add_argument("--url", default=os.environ.get("CAIDO_URL", "http://127.0.0.1:8080/graphql"))
+    parser.add_argument("--httpql", default="", help="HTTPQL filter for --live")
+    parser.add_argument("--page-size", type=int, default=100)
+    parser.add_argument("--max-pages", type=int, default=50)
+    parser.add_argument("--env-file", default=DEFAULT_ENV_FILE, help="fallback source of CAIDO_PAT")
+    args = parser.parse_args(argv)
+
+    try:
+        scope = load_scope(args.scope)
+        if args.live:
+            pat = load_caido_pat(args.env_file)
+            if not pat:
+                parser.error("--live requires CAIDO_PAT in env or in --env-file (token is never printed)")
+            try:
+                from caido_client import CaidoClient
+            except ImportError:  # imported as osint.caido_ingest from repo root
+                from osint.caido_client import CaidoClient
+            client = CaidoClient(url=args.url, pat=pat)
+            records: Iterable[Any] = fetch_live_records(client, args.httpql, args.page_size, args.max_pages)
+        else:
+            if not args.input:
+                parser.error("offline mode requires --input (or use --live explicitly)")
+            records = iter_paths(args.input)
+        routes, stats = ingest_records(records, scope)
+        if args.max_routes > 0:
+            routes = routes[: args.max_routes]
+        written = build_daemon_config(args.template, args.output, routes)
+    except IngestError as exc:
+        print(f"caido_ingest: {exc}", file=sys.stderr)
+        return 2
+
+    report = {
+        "output": written,
+        "routes": len(routes),
+        "stats": dict(stats),
+        "top_routes": [
+            {"host": r["host"], "path": r["path"], "score": r["score"], "statuses": r["statuses"]}
+            for r in routes[:10]
+        ],
+    }
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

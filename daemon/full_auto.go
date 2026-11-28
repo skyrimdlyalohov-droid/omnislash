@@ -817,7 +817,7 @@ func fullAutoTransportError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, ErrFullAutoTransport) {
+	if errors.Is(err, ErrFullAutoTransport) || errors.Is(err, probe.ErrTransportEmptyResponse) {
 		return true
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrFullAutoScope) ||
@@ -1090,6 +1090,9 @@ func (d *Daemon) fullAutoTargets() []Target {
 			return
 		}
 		seen[key] = true
+		if cfg.safePOST(t.Path) {
+			t.SafePOSTBody = cfg.SafePOSTBody
+		}
 		out = append(out, t)
 	}
 	for _, route := range cfg.Routes {

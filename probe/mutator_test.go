@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -167,6 +168,39 @@ func TestMutatorAndFSMPanicsBecomeEngineFault(t *testing.T) {
 	state, err := safeAnalyze(machine, []byte("HTTP/1.1 200 OK\r\n\r\n"), nil)
 	if state != EngineFault || !errors.Is(err, util.ErrPrecisionLost) {
 		t.Fatalf("fsm panic = (%s, %v), want Engine Fault + ErrPrecisionLost", state, err)
+	}
+}
+
+func TestSafePOSTBodyIsUsedOnlyByPOSTFramingMutations(t *testing.T) {
+	body := `{"query":"{__typename}"}`
+	target := Target{Addr: "lab.test:443", Host: "lab.test", Path: "/graphql", SafePOSTBody: body}
+	m := Mutator{}
+	for _, name := range []string{"cl_te_duplicate", "te_obfuscation"} {
+		raw, _, err := m.Apply(name, target)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire := string(raw)
+		if !strings.Contains(wire, body) {
+			t.Fatalf("%s did not carry the safe body: %q", name, wire)
+		}
+		if !strings.Contains(wire, fmt.Sprintf("Content-Length: %d", len(body))) {
+			t.Fatalf("%s kept a stale Content-Length: %q", name, wire)
+		}
+	}
+	raw, _, err := m.Apply("chunk_extensions", target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), body) || !strings.HasPrefix(string(raw), "GET ") {
+		t.Fatalf("GET-only mutation was turned into a POST: %q", raw)
+	}
+	raw, _, err = m.Apply("cl_te_duplicate", Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), "\r\n\r\n0\r\n\r\n") {
+		t.Fatalf("empty profile did not keep the legacy terminal chunk: %q", raw)
 	}
 }
 

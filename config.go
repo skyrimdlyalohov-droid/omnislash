@@ -101,12 +101,17 @@ func (c *Config) IsOnlineLearningEnabled() bool {
 	return c == nil || c.OnlineLearning == nil || *c.OnlineLearning
 }
 
-// CooldownConfig controls exponential backoff after proxy failures.
+// CooldownConfig controls exponential backoff after proxy failures and the
+// early CUSUM cooldown for a proxy whose latency is drifting upward. The CUSUM
+// fields are optional: zero means use the safe defaults below.
 type CooldownConfig struct {
 	Initial                Duration `json:"initial"`
 	Max                    Duration `json:"max"`
 	Multiplier             float64  `json:"multiplier"`
 	FailuresBeforeCooldown int      `json:"failures_before_cooldown"`
+	CUSUMDelta             Duration `json:"cusum_delta,omitempty"`
+	CUSUMThreshold         Duration `json:"cusum_threshold,omitempty"`
+	CUSUMCooldown          Duration `json:"cusum_cooldown,omitempty"`
 }
 
 // HealthConfig controls periodic proxy probes.
@@ -425,6 +430,9 @@ func DefaultConfig() Config {
 			Max:                    Duration(10 * time.Minute),
 			Multiplier:             2,
 			FailuresBeforeCooldown: 1,
+			CUSUMDelta:             Duration(250 * time.Millisecond),
+			CUSUMThreshold:         Duration(1500 * time.Millisecond),
+			CUSUMCooldown:          Duration(defaultCUSUMCooldown),
 		},
 		Health: HealthConfig{
 			Enabled:      true,
@@ -608,6 +616,15 @@ func (c *Config) normalize() {
 	}
 	if c.Cooldown.FailuresBeforeCooldown == 0 {
 		c.Cooldown.FailuresBeforeCooldown = d.Cooldown.FailuresBeforeCooldown
+	}
+	if c.Cooldown.CUSUMDelta == 0 {
+		c.Cooldown.CUSUMDelta = d.Cooldown.CUSUMDelta
+	}
+	if c.Cooldown.CUSUMThreshold == 0 {
+		c.Cooldown.CUSUMThreshold = d.Cooldown.CUSUMThreshold
+	}
+	if c.Cooldown.CUSUMCooldown == 0 {
+		c.Cooldown.CUSUMCooldown = d.Cooldown.CUSUMCooldown
 	}
 	if c.Health.Interval == 0 {
 		c.Health.Interval = d.Health.Interval
@@ -897,6 +914,15 @@ func (c *Config) Validate() error {
 	}
 	if c.Cooldown.FailuresBeforeCooldown < 1 {
 		add("cooldown.failures_before_cooldown must be >= 1")
+	}
+	if c.Cooldown.CUSUMDelta < 0 {
+		add("cooldown.cusum_delta must be >= 0")
+	}
+	if c.Cooldown.CUSUMThreshold < 0 {
+		add("cooldown.cusum_threshold must be >= 0")
+	}
+	if c.Cooldown.CUSUMCooldown < 0 {
+		add("cooldown.cusum_cooldown must be >= 0")
 	}
 	if c.Health.Interval <= 0 {
 		add("health.interval must be > 0")

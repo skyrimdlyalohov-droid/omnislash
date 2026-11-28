@@ -1,10 +1,137 @@
 package probe
 
 import (
+	"context"
+	"errors"
 	"math"
+	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
+
+// statusZeroFuzzMock returns a normal response for the jitter gate and the
+// first paired clean GET, then simulates a proxy that produced no HTTP reply.
+type statusZeroFuzzMock struct{ cleanPairs atomic.Int32 }
+
+func (m *statusZeroFuzzMock) serve(conn net.Conn) {
+	defer conn.Close()
+	req, err := readGadgetRequest(conn)
+	if err != nil {
+		return
+	}
+	if _, mutated := req.headers["transfer-encoding"]; mutated {
+		writeGadgetResponse(conn, 200, nil, `{"ok":true}`)
+		return
+	}
+	if !strings.Contains(req.path, "_omni_cb=") { // jitter gate
+		writeGadgetResponse(conn, 200, nil, "ok")
+		return
+	}
+	if m.cleanPairs.Add(1) >= 2 {
+		writeGadgetResponse(conn, 0, nil, "")
+		return
+	}
+	writeGadgetResponse(conn, 200, nil, `{"ok":true}`)
+}
+
+// slowMutationFuzzMock adds a parser-like delay only to mutated carriers;
+// the jitter gate and clean GETs stay fast. It models the 150-600ms tail on a
+// small sample without touching the network.
+type slowMutationFuzzMock struct{ mutated atomic.Int32 }
+
+func (m *slowMutationFuzzMock) serve(conn net.Conn) {
+	defer conn.Close()
+	req, err := readGadgetRequest(conn)
+	if err != nil {
+		return
+	}
+	if strings.Contains(req.path, "_omni_cb=") {
+		if _, changed := req.headers["transfer-encoding"]; changed {
+			m.mutated.Add(1)
+			time.Sleep(30 * time.Millisecond)
+		}
+	}
+	writeGadgetResponse(conn, 200, nil, `{"ok":true}`)
+}
+
+func TestRobustTimingStopsEarlyOnParserDelay(t *testing.T) {
+	mock := &slowMutationFuzzMock{}
+	p := &DifferentialFuzzProbe{
+		Mutations:    []string{"chunk_extensions"},
+		Pairs:        8,
+		Hold:         time.Millisecond,
+		JitterMaxIQR: time.Second,
+		Timeout:      2 * time.Second,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: "lab.test:80", Host: "lab.test"},
+		&pipeGadgetSource{mock: mock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var robust bool
+	for _, f := range res.Findings {
+		if f.Kind == "differential_ttfb_robust" {
+			robust = true
+		}
+	}
+	if !robust {
+		t.Fatalf("no robust timing finding: %+v", res.Findings)
+	}
+	if got := mock.mutated.Load(); got < minRobustPairs || got > minRobustPairs+1 {
+		t.Fatalf("sequential test used %d pairs, want %d-%d", got, minRobustPairs, minRobustPairs+1)
+	}
+	if res.TimingDivergence != string(ParserTimingDesync) {
+		t.Fatalf("timing divergence = %q", res.TimingDivergence)
+	}
+}
+
+func TestRobustTimingIgnoresEqualStreams(t *testing.T) {
+	p := &DifferentialFuzzProbe{
+		Mutations:    []string{"chunk_extensions"},
+		Pairs:        4,
+		Hold:         time.Millisecond,
+		JitterMaxIQR: time.Second,
+		Timeout:      time.Second,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: "lab.test:80", Host: "lab.test"},
+		&pipeGadgetSource{mock: &gadgetMock{trigger: "X-Never-Sent"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "differential_ttfb_robust" || f.Kind == string(ParserTimingDesync) {
+			t.Fatalf("equal streams produced a robust timing finding: %+v", f)
+		}
+	}
+}
+
+func TestStatusZeroIsTransportNotNeighborShift(t *testing.T) {
+	p := &DifferentialFuzzProbe{
+		Mutations:    []string{"chunk_extensions"},
+		Pairs:        3,
+		Hold:         time.Millisecond,
+		JitterMaxIQR: time.Second,
+		Timeout:      time.Second,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: "lab.test:80", Host: "lab.test"},
+		&pipeGadgetSource{mock: &statusZeroFuzzMock{}})
+	if !errors.Is(err, ErrTransportEmptyResponse) {
+		t.Fatalf("err = %v, want ErrTransportEmptyResponse", err)
+	}
+	if res == nil {
+		t.Fatal("transport failure must still return its partial result")
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "neighbor_shift" {
+			t.Fatalf("status 0 was classified as neighbor_shift: %+v", f)
+		}
+		if f.Kind == "transport_empty_response" && f.Confidence == ConfidenceHigh {
+			t.Fatalf("transport artifact was marked high confidence: %+v", f)
+		}
+	}
+}
 
 func TestResponseStructuralShiftSuppressesDynamicTokens(t *testing.T) {
 	cases := []struct {

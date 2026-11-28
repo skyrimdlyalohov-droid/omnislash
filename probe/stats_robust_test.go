@@ -1,0 +1,169 @@
+package probe
+
+import (
+	"math"
+	"testing"
+)
+
+func TestHodgesLehmannShiftIgnoresProxyOutliers(t *testing.T) {
+	clean := []float64{100, 100, 100, 100, 100, 10000}
+	mutated := []float64{150, 150, 150, 150, 150}
+	if got := HodgesLehmannShift(clean, mutated); math.Abs(got-50) > 1e-9 {
+		t.Fatalf("Hodges-Lehmann shift = %.3f, want 50 (mean would be corrupted)", got)
+	}
+	if got := HodgesLehmannShift(mutated, clean); math.Abs(got+50) > 1e-9 {
+		t.Fatalf("reverse shift = %.3f, want -50", got)
+	}
+	if got := HodgesLehmannShift(nil, mutated); got != 0 {
+		t.Fatalf("empty side shift = %v, want 0", got)
+	}
+}
+
+func TestWassersteinDecompose(t *testing.T) {
+	identical := WassersteinDecompose([]float64{1, 2, 3}, []float64{1, 2, 3})
+	if math.Abs(identical.W1) > 1e-9 || math.Abs(identical.W2Sq) > 1e-9 {
+		t.Fatalf("identical samples: %+v", identical)
+	}
+
+	shift := WassersteinDecompose([]float64{1, 2, 3}, []float64{4, 5, 6})
+	if math.Abs(shift.W1-3) > 1e-9 || math.Abs(shift.W2Sq-9) > 1e-9 {
+		t.Fatalf("pure location shift: %+v", shift)
+	}
+	if math.Abs(shift.LocationSq-9) > 1e-9 || shift.ShapeSq > 1e-9 {
+		t.Fatalf("location/shape split = %.3f/%.3f, want 9/0", shift.LocationSq, shift.ShapeSq)
+	}
+
+	shape := WassersteinDecompose([]float64{0, 0, 0, 10}, []float64{0, 10, 10, 10})
+	if math.Abs(shape.W1-5) > 1e-9 {
+		t.Fatalf("W1 = %.3f, want 5", shape.W1)
+	}
+	if math.Abs(shape.W2Sq-(shape.LocationSq+shape.ScaleSq+shape.ShapeSq)) > 1e-9 {
+		t.Fatalf("W2 decomposition is not additive: %+v", shape)
+	}
+	if shape.ShapeSq <= 0 || shape.ShapeRatio <= 0 {
+		t.Fatalf("asymmetric queue tail produced no shape component: %+v", shape)
+	}
+	if shape.Rho < -1 || shape.Rho > 1 {
+		t.Fatalf("quantile correlation out of range: %.3f", shape.Rho)
+	}
+}
+
+func TestW2DecomposeDistinguishesProxyJitterFromParserTail(t *testing.T) {
+	proxy := Wasserstein2Decompose(
+		[]float64{98, 99, 100, 100, 101, 102},
+		[]float64{80, 90, 100, 110, 120, 130},
+	)
+	tail := Wasserstein2Decompose(
+		[]float64{99, 100, 100, 101, 100, 99},
+		[]float64{100, 100, 100, 100, 100, 350},
+	)
+	if proxy.Source != "proxy_noise" {
+		t.Fatalf("symmetric jitter spread attributed to %q: %+v", proxy.Source, proxy)
+	}
+	if tail.Source != "backend_tail" {
+		t.Fatalf("250ms parser tail attributed to %q: %+v", tail.Source, tail)
+	}
+	if proxy.ShapeSq > tail.ShapeSq {
+		t.Fatalf("proxy shape %.3f exceeded parser tail shape %.3f", proxy.ShapeSq, tail.ShapeSq)
+	}
+}
+
+func TestEvaluateCombinedShiftCatchesDistributedWeakSignals(t *testing.T) {
+	noise := []float64{1, 0.25, 32, 0.1, 0.1}
+	quiet := [][]float64{{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}}
+	if d, ok := EvaluateCombinedShift(quiet, noise); ok && d > 0 {
+		t.Fatalf("all-zero vectors produced distance %.3f", d)
+	}
+	weak := [][]float64{
+		{2.5, 0.5, 40, 0.2, 0.2},
+		{2.6, 0.5, 40, 0.2, 0.2},
+		{2.5, 0.6, 41, 0.2, 0.2},
+	}
+	d, ok := EvaluateCombinedShift(weak, noise)
+	if !ok || d <= 3 {
+		t.Fatalf("combined weak shifts were not flagged: d=%.3f ok=%v", d, ok)
+	}
+	if _, ok := EvaluateCombinedShift(weak[:2], noise); ok {
+		t.Fatal("fewer than three vectors must not produce a detector verdict")
+	}
+}
+
+func TestMahalanobisDistanceWithRidgeInverse(t *testing.T) {
+	cov := [][]float64{{1, 0.8, 0}, {0.8, 1, 0}, {0, 0, 1}}
+	mu := []float64{0, 0, 0}
+	if d := MahalanobisDistance([]float64{0, 0, 0}, mu, cov, 0.1); d != 0 {
+		t.Fatalf("zero deviation distance = %.3f", d)
+	}
+	single := MahalanobisDistance([]float64{1, 0, 0}, mu, cov, 0.1)
+	if single <= 0 {
+		t.Fatalf("single-axis distance = %.3f", single)
+	}
+	// Positively correlated axes share variance: the same per-axis deviation
+	// is less anomalous along the correlated direction.
+	correlated := MahalanobisDistance([]float64{1, 1, 0}, mu, cov, 0.1)
+	independent := MahalanobisDistance([]float64{1, 0, 1}, mu, cov, 0.1)
+	if correlated >= independent {
+		t.Fatalf("correlated %.3f >= independent %.3f", correlated, independent)
+	}
+	// A singular covariance must be rescued by lambda, not panic or return NaN.
+	singular := [][]float64{{1, 1}, {1, 1}}
+	if d := MahalanobisDistance([]float64{1, -1}, []float64{0, 0}, singular, 0.5); d <= 0 {
+		t.Fatalf("ridge inverse on singular covariance = %.3f", d)
+	}
+	if d := MahalanobisDistance([]float64{1}, mu, cov, 1); d != 0 {
+		t.Fatalf("dimension mismatch should be rejected, got %.3f", d)
+	}
+}
+
+func TestAnytimeValidCSStopsOnlyOnSustainedShift(t *testing.T) {
+	quiet := NewAnytimeValidCS(0.05, 1, 1)
+	for i := 0; i < 4; i++ {
+		if quiet.Observe(0) {
+			t.Fatalf("no-shift sequence stopped at pair %d: %+v", i+1, quiet)
+		}
+	}
+	if quiet.EValue() > quiet.Threshold() {
+		t.Fatalf("no-shift e-value %.3f crossed threshold %.3f", quiet.EValue(), quiet.Threshold())
+	}
+
+	shifted := NewAnytimeValidCS(0.05, 1, 1)
+	if shifted.Observe(2) {
+		t.Fatalf("Ville threshold ln(20) must not be crossed by a single 2ms pair: %+v", shifted)
+	}
+	if !shifted.Observe(2) {
+		t.Fatalf("a sustained 2ms shift with sigma=1ms should cross after two pairs: %+v", shifted)
+	}
+
+	// Escalation must be monotone: once the martingale crosses it never un-crosses.
+	before := shifted.EValue()
+	shifted.Observe(1)
+	if shifted.EValue() < before {
+		t.Fatalf("e-value decreased after another positive observation")
+	}
+}
+
+func TestEvaluateRobustTiming(t *testing.T) {
+	clean := []float64{-1, 1, -1, 1}
+	mutated := []float64{19, 21, 19, 21}
+	stats, ok := EvaluateRobustTiming(clean, mutated, 0.05, 2)
+	if !ok || !stats.Stop {
+		t.Fatalf("sustained 20ms parser delay was not detected: %+v", stats)
+	}
+	if math.Abs(stats.HL-20) > 1e-9 || math.Abs(stats.W1-20) > 1e-9 {
+		t.Fatalf("shift estimates = %.3f/%.3f, want 20/20", stats.HL, stats.W1)
+	}
+	if stats.N != 4 || stats.LogE <= 0 {
+		t.Fatalf("sequential telemetry missing: %+v", stats)
+	}
+	if got := stats.Format(); got == "" {
+		t.Fatal("detail format is empty")
+	}
+
+	quiet, ok := EvaluateRobustTiming(clean, clean, 0.05, 2)
+	if ok || quiet.Stop {
+		t.Fatalf("identical streams must not stop the measurement: %+v", quiet)
+	}
+	if _, ok := EvaluateRobustTiming(nil, mutated, 0.05, 2); ok {
+		t.Fatal("empty clean side must not produce evidence")
+	}
+}
