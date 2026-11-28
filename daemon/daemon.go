@@ -109,6 +109,26 @@ type Daemon struct {
 	// impact is the optional ImpactValidator. The safe pipeline calls it only
 	// when --force-impact was supplied; a finding never escalates on its own.
 	impact ImpactValidator
+
+	// caidoPushMu guards the successful auto-push tabs shown in the final
+	// full-auto summary. It is deliberately independent of the job mutex: a
+	// push may happen while another attempt is being recorded.
+	caidoPushMu sync.Mutex
+	caidoPushes []CaidoPushEvent
+}
+
+// CaidoPushes returns a snapshot of the Replay tabs successfully exported by
+// auto-push during this daemon's lifetime.
+func (d *Daemon) CaidoPushes() []CaidoPushEvent {
+	if d == nil {
+		return nil
+	}
+	d.caidoPushMu.Lock()
+	defer d.caidoPushMu.Unlock()
+	if len(d.caidoPushes) == 0 {
+		return nil
+	}
+	return append([]CaidoPushEvent(nil), d.caidoPushes...)
 }
 
 // New validates cfg and prepares the scheduler. audit may be nil.
@@ -982,12 +1002,53 @@ func jobSucceeded(j *JobConfig, res *probe.Result, err error) bool {
 	return false
 }
 
+// CaidoPushEvent is one successfully exported Replay tab. The daemon keeps a
+// short in-memory list so the operator-facing full-auto summary can show what
+// actually reached Caido without parsing the audit log again.
+type CaidoPushEvent struct {
+	Time time.Time `json:"time"`
+	Host string    `json:"host"`
+	Path string    `json:"path"`
+	Kind string    `json:"kind"`
+	Tab  string    `json:"tab"`
+}
+
+// CaidoReplayTab is the single source of truth for Replay tab names. The Python
+// bridge uses the same form when it creates the Caido session.
+func CaidoReplayTab(host, path, kind string) string {
+	h := strings.TrimSpace(host)
+	if i := strings.Index(h, "://"); i >= 0 {
+		h = h[i+3:]
+	}
+	if parsed, _, err := net.SplitHostPort(h); err == nil {
+		h = parsed
+	}
+	h = strings.TrimSuffix(strings.TrimSpace(h), ".")
+	if h == "" {
+		h = "target"
+	}
+	p := strings.TrimSpace(path)
+	if p == "" {
+		p = "/"
+	} else if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	k := strings.TrimSpace(kind)
+	if k == "" {
+		k = "finding"
+	}
+	return fmt.Sprintf("[OMNISLASH] %s%s - %s", h, p, k)
+}
+
 // Record is one JSONL audit line.
 type Record struct {
 	Time        time.Time         `json:"time"`
 	Job         string            `json:"job"`
 	Attempt     int               `json:"attempt"`
 	Target      string            `json:"target"`
+	Host        string            `json:"host,omitempty"`
+	Path        string            `json:"path,omitempty"`
+	ReplayTab   string            `json:"replay_tab,omitempty"`
 	Probe       string            `json:"probe"`
 	TLS         string            `json:"tls"`
 	Success     bool              `json:"success"`
@@ -1151,6 +1212,14 @@ var autoPushConfirmedKinds = map[string]bool{
 	"neighbor_shift":           true,
 }
 
+// autoPushConfirmedKind accepts every high-confidence gadget_* verdict, not
+// only the historical gadget_reflected name: gadget_stop, cache gadgets and
+// future gadget probes are the same class of confirmed finding.
+func autoPushConfirmedKind(kind string) bool {
+	k := strings.ToLower(strings.TrimSpace(kind))
+	return autoPushConfirmedKinds[k] || strings.HasPrefix(k, "gadget_")
+}
+
 // maybeAutoPushCaido forwards the confirmed finding and its raw Exchange to the
 // existing /api/caido/push client. It is a job-level opt-in so lab runs keep
 // their current silent behaviour.
@@ -1167,7 +1236,7 @@ func (d *Daemon) maybeAutoPushCaido(ctx context.Context, j *JobConfig, res *prob
 	}
 	findings := make([]probe.Finding, 0, len(res.Findings))
 	for _, f := range res.Findings {
-		if !autoPushConfirmedKinds[f.Kind] || f.Confidence != probe.ConfidenceHigh {
+		if !autoPushConfirmedKind(f.Kind) || f.Confidence != probe.ConfidenceHigh {
 			continue
 		}
 		if strings.Contains(strings.ToLower(f.Detail), "unverified") {
@@ -1182,17 +1251,34 @@ func (d *Daemon) maybeAutoPushCaido(ctx context.Context, j *JobConfig, res *prob
 	for _, r := range res.Responses {
 		statuses = append(statuses, r.Status)
 	}
+	host := strings.TrimSpace(j.Target.Host)
+	if host == "" {
+		host = j.Target.Addr
+	}
+	path := strings.TrimSpace(j.Target.Path)
+	if path == "" {
+		path = "/"
+	}
+	// A record can carry several confirmed findings. Pin the tab name only for
+	// the single-finding case; otherwise the bridge derives one tab per kind.
+	replayTab := ""
+	if len(findings) == 1 {
+		replayTab = CaidoReplayTab(host, path, findings[0].Kind)
+	}
 	line, err := json.Marshal(Record{
-		Time:     d.now(),
-		Job:      j.Name,
-		Target:   j.Target.Addr,
-		Probe:    j.Probe,
-		TLS:      j.tlsMode(),
-		Success:  true,
-		Findings: findings,
-		Statuses: statuses,
-		Outcome:  string(OutcomeTargetResponse),
-		Result:   res,
+		Time:      d.now(),
+		Job:       j.Name,
+		Target:    j.Target.Addr,
+		Host:      host,
+		Path:      path,
+		ReplayTab: replayTab,
+		Probe:     j.Probe,
+		TLS:       j.tlsMode(),
+		Success:   true,
+		Findings:  findings,
+		Statuses:  statuses,
+		Outcome:   string(OutcomeTargetResponse),
+		Result:    res,
 	})
 	if err != nil {
 		if d.log != nil {
@@ -1219,6 +1305,23 @@ func (d *Daemon) maybeAutoPushCaido(ctx context.Context, j *JobConfig, res *prob
 	if d.log != nil {
 		d.log.Info("caido auto-push", "job", j.Name, "pushed", pushed, "findings", len(findings))
 	}
+	if pushed <= 0 {
+		return
+	}
+	d.caidoPushMu.Lock()
+	for _, f := range findings {
+		d.caidoPushes = append(d.caidoPushes, CaidoPushEvent{
+			Time: d.now(),
+			Host: host,
+			Path: path,
+			Kind: f.Kind,
+			Tab:  CaidoReplayTab(host, path, f.Kind),
+		})
+	}
+	if len(d.caidoPushes) > 200 {
+		d.caidoPushes = append([]CaidoPushEvent(nil), d.caidoPushes[len(d.caidoPushes)-200:]...)
+	}
+	d.caidoPushMu.Unlock()
 }
 
 func buildProbe(j *JobConfig) (probe.Probe, error) {

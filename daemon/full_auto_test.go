@@ -437,3 +437,78 @@ func TestFullAutoTransportExhaustionIsNotBlocked(t *testing.T) {
 		t.Fatalf("transport failure was recorded as BLOCKED:\n%s", audit.String())
 	}
 }
+
+func TestFullAutoRoutesKeepTheirPaths(t *testing.T) {
+	d, _, _ := fullAutoTestConfig(t, &fullAutoExec{})
+	d.cfg.FullAuto.Targets = []string{"legacy.lab.test:443"}
+	d.cfg.FullAuto.Routes = []FullAutoRoute{
+		{Addr: "lab.test:443", Path: "/api/v1"},
+		{Addr: "lab.test:443", Host: "lab.test", Path: "graphql"},
+		{Addr: "lab.test:443", Path: "/api/v1"}, // dedup
+	}
+	got := d.fullAutoTargets()
+	want := []Target{
+		{Addr: "lab.test:443", Host: "lab.test", Path: "/api/v1"},
+		{Addr: "lab.test:443", Host: "lab.test", Path: "/graphql"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("targets = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("targets[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+}
+
+// TestFullAutoRoutePathIsReconAndAudited proves an API path is not silently
+// replaced by "/" during the baseline pass.
+func TestFullAutoRoutePathIsReconAndAudited(t *testing.T) {
+	exec := &fullAutoExec{}
+	d, audit, _ := fullAutoTestConfig(t, exec)
+	d.cfg.FullAuto.Routes = []FullAutoRoute{{Addr: "lab.test:443", Path: "/api/v1"}}
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/api/v1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Path != "/api/v1" {
+		t.Fatalf("result path = %q, want /api/v1", res.Path)
+	}
+	if !strings.Contains(audit.String(), `"path":"/api/v1"`) {
+		t.Fatalf("route path missing from audit:\n%s", audit.String())
+	}
+	if !strings.Contains(strings.Join(exec.calls(), ","), "fullauto/recon") {
+		t.Fatalf("recon was not run: %v", exec.calls())
+	}
+}
+
+// TestFullAutoContinuesAcrossRoutes keeps the human-verification stop for each
+// finding but does not abandon the remaining authorized API routes.
+func TestFullAutoContinuesAcrossRoutes(t *testing.T) {
+	d, _, impact := fullAutoTestConfig(t, &fullAutoExec{})
+	d.cfg.FullAuto.Routes = []FullAutoRoute{
+		{Addr: "lab.test:443", Path: "/api/v1"},
+		{Addr: "lab.test:443", Path: "/graphql"},
+	}
+	d.cfg.FullAuto.ContinueAfterFinding = true
+
+	results, err := d.RunFullAuto(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("results = %+v, want one verdict per route", results)
+	}
+	for _, res := range results {
+		if res.State != StateAwaitingHumanVerification {
+			t.Fatalf("state = %s, want %s (reason %q)", res.State, StateAwaitingHumanVerification, res.Reason)
+		}
+		if res.Finding == nil || res.Finding.Confidence != probe.ConfidenceHigh {
+			t.Fatalf("finding = %+v, want confirmed high finding", res.Finding)
+		}
+	}
+	if impact.calls != 0 {
+		t.Fatalf("finding reached impact validator without force-impact: %d", impact.calls)
+	}
+}

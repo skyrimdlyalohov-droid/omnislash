@@ -10,9 +10,18 @@
   "online_learning": false,
   "full_auto": {
     "enabled": true,
-    "endpoints": ["/"],
+    "endpoints": [
+      "/"
+    ],
     "tls": "h1",
-    "mutation_candidates": ["chunk_extensions", "boundary_shift"],
+    "mutation_candidates": [
+      "chunk_extensions",
+      "boundary_shift",
+      "ctl_nul",
+      "ctl_vtab",
+      "unpaired_cr",
+      "space_before_colon"
+    ],
     "gadget_mode": "standalone",
     "gadget_headers": [
       "X-Forwarded-Host",
@@ -30,15 +39,88 @@
     "gadget_after_desync": true,
     "auto_caido_push": true,
     "pairs": 5,
-    "transport_retries": 3,
-    "jitter_max_iqr": "250ms",
+    "transport_retries": 2,
+    "jitter_max_iqr": "2s",
     "rate_limit": "1s",
     "waf_cooldown": "5m",
-    "stop_statuses": [429, 503],
-    "block_statuses": [403],
+    "stop_statuses": [
+      429,
+      503
+    ],
+    "block_statuses": [
+      403
+    ],
     "block_threshold": 2,
     "timeout": "8s",
-    "idle": "2s"
+    "idle": "2s",
+    "continue_after_finding": true,
+    "routes": [
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/api/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/v1/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/v2/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/graphql"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/web/1/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/auth/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/login"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/oauth/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/sso/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/go/"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/redirect"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/callback"
+      },
+      {
+        "addr": "replace.with.authorized.example:443",
+        "host": "replace.with.authorized.example",
+        "path": "/static/"
+      }
+    ]
   },
   "jobs": [
     {

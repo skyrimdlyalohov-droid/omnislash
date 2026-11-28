@@ -22,6 +22,7 @@ CONFIRMED_FINDINGS = {
     "smuggle_confirmed",
     "cache_poisoned",
     "gadget_reflected",
+    "gadget_stop",
     "unkeyed_header",
     "h2_tunnel_confirmed",
     "race_confirmed",
@@ -30,6 +31,34 @@ CONFIRMED_FINDINGS = {
     "upgrade_desync_confirmed",
     "neighbor_shift",
 }
+
+
+def is_confirmed_kind(kind: str) -> bool:
+    """Every high-confidence gadget_* verdict is a confirmed cache/header gadget."""
+    kind = str(kind or "").strip().lower()
+    return kind in CONFIRMED_FINDINGS or kind.startswith("gadget_")
+
+
+def replay_host(target: str) -> str:
+    """Strip scheme and port so Replay gets a host, not an addr."""
+    value = str(target or "").strip()
+    if "://" in value:
+        value = value.split("://", 1)[1]
+    value = value.rstrip("/")
+    if value.startswith("["):
+        end = value.find("]")
+        if end >= 0:
+            return value[1:end] or "target"
+    if value.count(":") == 1:
+        value = value.split(":", 1)[0]
+    return value.rstrip(".") or "target"
+
+
+def replay_path(path: str) -> str:
+    value = str(path or "").strip()
+    if not value:
+        return "/"
+    return value if value.startswith("/") else "/" + value
 
 
 def load_jsonl(path: str) -> List[Dict[str, Any]]:
@@ -118,7 +147,7 @@ def confirmed_findings(record: Dict[str, Any]) -> List[Dict[str, Any]]:
         if not isinstance(f, dict):
             continue
         kind = str(f.get("kind", ""))
-        if kind not in CONFIRMED_FINDINGS:
+        if not is_confirmed_kind(kind):
             continue
         if is_unverified(record, f):
             continue
@@ -158,8 +187,17 @@ def build_replay_payload(record: Dict[str, Any], finding: Dict[str, Any]) -> Dic
     raw_hint = ""
     if responses and isinstance(responses[0], dict):
         raw_hint = str(responses[0].get("raw", ""))[:4000]
+    host = replay_host(record.get("host") or record.get("target") or "")
+    path = replay_path(record.get("path"))
+    kind = str(finding.get("kind", "") or "finding")
+    # The daemon computes the same name before handing the record over; keep
+    # the fallback for records that came from the dashboard or an older audit.
+    title = str(record.get("replay_tab") or f"[OMNISLASH] {host}{path} - {kind}")
     return {
-        "title": f"omnislashd:{record.get('job','')}:{finding.get('kind','')}",
+        "title": title,
+        "replay_tab": title,
+        "host": host,
+        "path": path,
         "target": record.get("target"),
         "proxy_label": proxy,
         "proxy_pin_header": "X-Omnislash-Proxy",
@@ -169,6 +207,9 @@ def build_replay_payload(record: Dict[str, Any], finding: Dict[str, Any]) -> Dic
             "job": record.get("job"),
             "probe": record.get("probe"),
             "tls": record.get("tls"),
+            "host": host,
+            "path": path,
+            "replay_tab": title,
             "success": record.get("success"),
             "statuses": record.get("statuses", []),
         },
@@ -192,7 +233,11 @@ def send_to_caido(client: CaidoClient, payload: Dict[str, Any]) -> Dict[str, Any
               }
             }
             """,
-            {"name": payload["title"], "host": str(payload.get("target", "")), "path": "/"},
+            {
+                "name": payload["title"],
+                "host": str(payload.get("host") or replay_host(payload.get("target", ""))),
+                "path": str(payload.get("path") or "/"),
+            },
         ),
         (
             """

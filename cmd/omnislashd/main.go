@@ -196,7 +196,7 @@ func run() error {
 			return err
 		}
 		results, err := d.RunFullAuto(ctx)
-		emitFullAuto(results)
+		emitFullAuto(results, d.CaidoPushes())
 		if err != nil {
 			return err
 		}
@@ -283,10 +283,12 @@ func emit(outcomes []daemon.Outcome) {
 	_ = enc.Encode(out)
 }
 
-// emitFullAuto prints the safe-pipeline verdicts. A result in
+// emitFullAuto prints the machine-readable verdicts on stdout and a compact,
+// significant-events-only table on stderr. A result in
 // AWAITING_HUMAN_VERIFICATION is a stop condition, not an escalation.
-func emitFullAuto(results []daemon.FullAutoResult) {
+func emitFullAuto(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEvent) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(results)
+	fmt.Fprint(os.Stderr, formatFullAutoSummary(results, pushes))
 }

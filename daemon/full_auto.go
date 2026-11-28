@@ -85,6 +85,7 @@ type FullAutoScope interface {
 type FullAutoResult struct {
 	Target   string            `json:"target"`
 	Host     string            `json:"host"`
+	Path     string            `json:"path,omitempty"`
 	State    OrchestratorState `json:"orchestrator_state"`
 	Phase    OrchestratorPhase `json:"fsm_phase,omitempty"`
 	Finding  *probe.Finding    `json:"finding,omitempty"`
@@ -104,6 +105,7 @@ type FullAutoEvent struct {
 	Time              time.Time          `json:"time"`
 	Target            string             `json:"target"`
 	Host              string             `json:"host"`
+	Path              string             `json:"path,omitempty"`
 	OrchestratorState OrchestratorState  `json:"orchestrator_state"`
 	FSMPhase          OrchestratorPhase  `json:"fsm_phase,omitempty"`
 	Probe             string             `json:"probe,omitempty"`
@@ -398,7 +400,7 @@ func (d *Daemon) RunFullAuto(ctx context.Context) ([]FullAutoResult, error) {
 			d.log.Warn("full-auto target stopped", "target", target.Addr, "state", res.State, "error", err)
 		}
 		out = append(out, res)
-		if res.State == StateAwaitingHumanVerification {
+		if res.State == StateAwaitingHumanVerification && !d.cfg.FullAuto.withDefaults().ContinueAfterFinding {
 			break
 		}
 	}
@@ -488,11 +490,29 @@ func (run *fullAutoRun) recon(ctx context.Context) error {
 			return fmt.Errorf("%w: %s", ErrFullAutoHoneypot, d.Reason)
 		}
 	}
-	for _, endpoint := range run.cfg.Endpoints {
-		path := endpoint
-		if path == "" {
-			path = "/"
+	// The route's own path goes first: it becomes the NCD baseline and is the
+	// path every later stage attacks. Global endpoints are additional recon
+	// probes, never a replacement for the route path.
+	paths := make([]string, 0, len(run.cfg.Endpoints)+1)
+	seenPaths := make(map[string]bool, len(run.cfg.Endpoints)+1)
+	addPath := func(p string) {
+		if p == "" {
+			p = "/"
 		}
+		if !strings.HasPrefix(p, "/") {
+			p = "/" + p
+		}
+		if seenPaths[p] {
+			return
+		}
+		seenPaths[p] = true
+		paths = append(paths, p)
+	}
+	addPath(run.target.Path)
+	for _, endpoint := range run.cfg.Endpoints {
+		addPath(endpoint)
+	}
+	for _, path := range paths {
 		if run.cfg.impactPath(path) && !run.cfg.ForceImpact {
 			run.writeEvent(FullAutoEvent{
 				Time: run.d.now(), Target: run.target.Addr, Host: run.host,
@@ -899,6 +919,7 @@ func (run *fullAutoRun) result(state OrchestratorState, reason string) FullAutoR
 	return FullAutoResult{
 		Target:   run.target.Addr,
 		Host:     run.host,
+		Path:     run.target.Path,
 		State:    state,
 		Phase:    phase,
 		Attempts: run.attempts,
@@ -911,6 +932,7 @@ func (run *fullAutoRun) eventFor(state OrchestratorState, probeName string, acti
 		Time:              run.d.now(),
 		Target:            run.target.Addr,
 		Host:              run.host,
+		Path:              run.target.Path,
 		OrchestratorState: state,
 		Probe:             probeName,
 		Attempt:           run.attempts,
@@ -1017,6 +1039,29 @@ func (d *Daemon) fullAutoTargets() []Target {
 		}
 		seen[key] = true
 		out = append(out, t)
+	}
+	for _, route := range cfg.Routes {
+		addr := strings.TrimSpace(route.Addr)
+		if addr == "" {
+			continue
+		}
+		host := strings.TrimSpace(route.Host)
+		if host == "" {
+			host = addr
+			if h, _, err := net.SplitHostPort(addr); err == nil {
+				host = h
+			}
+		}
+		path := strings.TrimSpace(route.Path)
+		if path == "" {
+			path = "/"
+		} else if !strings.HasPrefix(path, "/") {
+			path = "/" + path
+		}
+		add(Target{Addr: addr, Host: host, Path: path})
+	}
+	if len(out) > 0 {
+		return out
 	}
 	for _, raw := range cfg.Targets {
 		raw = strings.TrimSpace(raw)

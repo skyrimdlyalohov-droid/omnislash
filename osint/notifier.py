@@ -45,9 +45,13 @@ def send_telegram(token: str, chat_id: str, text: str, timeout: int = 15) -> Dic
 
 
 def push_caido_replay(client: CaidoClient, finding: Dict[str, Any]) -> Dict[str, Any]:
-    title = finding.get("title") or f"omnislash:{finding.get('kind','finding')}"
     host = str(finding.get("host") or finding.get("target") or "")
     path = str(finding.get("path") or "/")
+    title = (
+        finding.get("replay_tab")
+        or finding.get("title")
+        or f"[OMNISLASH] {host}{path} - {finding.get('kind', 'finding')}"
+    )
     payload = {
         "title": title,
         "host": host,

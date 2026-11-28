@@ -708,6 +708,18 @@ func TestNewCaidoPushClientInstallsDefault(t *testing.T) {
 	}
 }
 
+func TestUIConfirmedKindAcceptsGadgetPrefix(t *testing.T) {
+	for _, kind := range []string{"gadget_reflected", "gadget_stop", "GADGET_CACHE_KEY"} {
+		if !uiConfirmedKind(kind) {
+			t.Fatalf("uiConfirmedKind(%q) = false, want true", kind)
+		}
+	}
+	// The helper classifies names only; confidence is checked by the caller.
+	if !uiConfirmedKind("gadget_no_signal") {
+		t.Fatal("gadget_* prefix must be accepted by the kind classifier")
+	}
+}
+
 func TestUIPoolSummaryCountsTiersWithoutChangingStatsSchema(t *testing.T) {
 	cfg := DefaultConfig()
 	proxy, err := NewProxy("http://127.0.0.1:18081", "http")

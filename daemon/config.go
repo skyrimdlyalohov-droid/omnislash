@@ -66,6 +66,16 @@ type Config struct {
 	Jobs []JobConfig `json:"jobs"`
 }
 
+// FullAutoRoute is one explicitly authorized host/path pair. Unlike the legacy
+// `targets` strings, a route keeps its path through recon, differential-fuzz,
+// smuggling and gadget stages, so heterogeneous API/legacy routes can be
+// tested independently on the same host.
+type FullAutoRoute struct {
+	Addr string `json:"addr"`
+	Host string `json:"host,omitempty"`
+	Path string `json:"path,omitempty"`
+}
+
 // FullAutoConfig is the -full-auto policy. Every default is deliberately
 // conservative: one request per second, GET carriers, a five-minute WAF
 // cooldown and a hard stop before any impact validation.
@@ -73,7 +83,10 @@ type FullAutoConfig struct {
 	Enabled bool `json:"enabled"`
 	// Targets are host:port strings. Empty means "every configured job target".
 	Targets []string `json:"targets,omitempty"`
-	// Endpoints are recon/attack paths. Empty means ["/"].
+	// Routes are explicit host/path targets. When non-empty they replace both
+	// Targets and the job fallback. Every route is still scope-checked.
+	Routes []FullAutoRoute `json:"routes,omitempty"`
+	// Endpoints are additional recon/attack paths. Empty means ["/"].
 	Endpoints []string `json:"endpoints,omitempty"`
 	// TLS is the transport mode for the probe session: h1 (default), h2 or none.
 	TLS string `json:"tls,omitempty"`
@@ -135,9 +148,14 @@ type FullAutoConfig struct {
 	// GadgetAfterDesync keeps the chained stage enabled in addition to the
 	// configured standalone stage. Nil means true.
 	GadgetAfterDesync *bool `json:"gadget_after_desync,omitempty"`
-	// AutoCaidoPush forwards high-confidence gadget findings to the local
-	// Caido bridge without an operator click. It is off by default.
+	// AutoCaidoPush forwards confirmed high-signal findings to the local Caido
+	// bridge without an operator click. It is off by default.
 	AutoCaidoPush bool `json:"auto_caido_push,omitempty"`
+	// ContinueAfterFinding lets the remaining routes run after one confirmed
+	// finding. Each finding still parks its own result at
+	// AWAITING_HUMAN_VERIFICATION and never triggers impact validation; the
+	// default false keeps the historical global stop.
+	ContinueAfterFinding bool `json:"continue_after_finding,omitempty"`
 }
 
 // withDefaults fills the safety policy without mutating the caller's config.
@@ -458,6 +476,18 @@ func (c *Config) Validate() error {
 	}
 	if !probe.GadgetMode(c.FullAuto.GadgetMode).Valid() {
 		return fmt.Errorf("daemon: full_auto.gadget_mode must be chained, standalone or unkeyed-cache")
+	}
+	for i, route := range c.FullAuto.Routes {
+		addr := strings.TrimSpace(route.Addr)
+		if addr == "" {
+			return fmt.Errorf("daemon: full_auto.routes[%d].addr is required", i)
+		}
+		if strings.ContainsAny(addr, "/?#") {
+			return fmt.Errorf("daemon: full_auto.routes[%d].addr must be host:port, put the path in .path", i)
+		}
+		if p := strings.TrimSpace(route.Path); p != "" && !strings.HasPrefix(p, "/") {
+			return fmt.Errorf("daemon: full_auto.routes[%d].path must start with /", i)
+		}
 	}
 	if len(c.Jobs) == 0 {
 		return fmt.Errorf("daemon: at least one job is required")

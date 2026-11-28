@@ -161,6 +161,7 @@ func TestMaybeAutoPushCaidoForwardsRawExchange(t *testing.T) {
 	}
 	on := true
 	job := testJob()
+	job.Target.Path = "/api/v1"
 	job.AutoCaidoPush = &on
 	d.maybeAutoPushCaido(context.Background(), &job, res)
 	if calls != 1 {
@@ -187,6 +188,17 @@ func TestMaybeAutoPushCaidoForwardsRawExchange(t *testing.T) {
 	if !strings.Contains(line, "_omni_cb=abc") {
 		t.Fatalf("raw exchange was not forwarded for replay: %s", line)
 	}
+	if !strings.Contains(line, `"host":"lab.test"`) || !strings.Contains(line, `"path":"/api/v1"`) {
+		t.Fatalf("route host/path were not forwarded for replay: %s", line)
+	}
+	wantTab := "[OMNISLASH] lab.test/api/v1 - gadget_reflected"
+	if !strings.Contains(line, wantTab) {
+		t.Fatalf("replay tab %q missing from pushed record: %s", wantTab, line)
+	}
+	pushes := d.CaidoPushes()
+	if len(pushes) != 1 || pushes[0].Tab != wantTab || pushes[0].Path != "/api/v1" {
+		t.Fatalf("successful pushes = %+v, want tab %q", pushes, wantTab)
+	}
 
 	// Opt-in is per job and only high-confidence confirmed verdicts are sent.
 	off := false
@@ -203,3 +215,31 @@ func TestMaybeAutoPushCaidoForwardsRawExchange(t *testing.T) {
 // FindingTargetRejectedName is spelled out here so the test does not rely on a
 // probe-internal constant being exported across packages.
 const FindingTargetRejectedName = "target_rejected"
+
+func TestAutoPushConfirmedKindsIncludeAllGadgets(t *testing.T) {
+	for _, kind := range []string{"gadget_reflected", "gadget_stop", "gadget_cache_key", "cache_poisoned", "smuggle_confirmed", "desync_confirmed"} {
+		if !autoPushConfirmedKind(kind) {
+			t.Fatalf("confirmed kind %q is not auto-pushable", kind)
+		}
+	}
+	// The kind filter stays broad; confidence is enforced separately by
+	// maybeAutoPushCaido, so low-confidence diagnostics never reach the bridge.
+	if !autoPushConfirmedKind("gadget_no_signal") {
+		t.Fatal("gadget_* prefix must be accepted by the kind filter")
+	}
+}
+
+func TestCaidoReplayTabNormalization(t *testing.T) {
+	tests := []struct {
+		host, path, kind, want string
+	}{
+		{"mt.avito.ru:443", "/graphql", "desync_confirmed", "[OMNISLASH] mt.avito.ru/graphql - desync_confirmed"},
+		{"https://pro32.avito.ru:443/", "api/v1/items", "cache_poisoned", "[OMNISLASH] pro32.avito.ru/api/v1/items - cache_poisoned"},
+		{"", "", "smuggle_confirmed", "[OMNISLASH] target/ - smuggle_confirmed"},
+	}
+	for _, tc := range tests {
+		if got := CaidoReplayTab(tc.host, tc.path, tc.kind); got != tc.want {
+			t.Fatalf("CaidoReplayTab(%q,%q,%q) = %q, want %q", tc.host, tc.path, tc.kind, got, tc.want)
+		}
+	}
+}

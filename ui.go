@@ -657,7 +657,8 @@ var uiConfirmedKinds = map[string]bool{
 }
 
 func uiConfirmedKind(kind string) bool {
-	return uiConfirmedKinds[strings.ToLower(strings.TrimSpace(kind))]
+	k := strings.ToLower(strings.TrimSpace(kind))
+	return uiConfirmedKinds[k] || strings.HasPrefix(k, "gadget_")
 }
 
 func uiUnverified(detail string) bool {
