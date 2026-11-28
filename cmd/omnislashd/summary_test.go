@@ -24,7 +24,7 @@ func TestFormatFullAutoSummaryOnlySignificantEvents(t *testing.T) {
 	pushes := []daemon.CaidoPushEvent{
 		{Time: time.Now(), Host: "mt.avito.ru", Path: "/api/v1", Kind: "cache_poisoned", Tab: "[OMNISLASH] mt.avito.ru/api/v1 - cache_poisoned"},
 	}
-	got := formatFullAutoSummary(results, pushes)
+	got := formatFullAutoSummary(results, pushes, true)
 	for _, want := range []string{
 		"mt.avito.ru:443/api/v1",
 		"cache_poisoned (high)",
@@ -51,15 +51,47 @@ func TestFormatFullAutoSummaryMediumFindingAndOrphanTab(t *testing.T) {
 		Finding: &probe.Finding{Kind: "gadget_stop", Confidence: probe.ConfidenceMedium},
 	}}
 	pushes := []daemon.CaidoPushEvent{{Host: "other.test", Path: "/go/", Kind: "desync_confirmed", Tab: "[OMNISLASH] other.test/go/ - desync_confirmed"}}
-	got := formatFullAutoSummary(results, pushes)
+	got := formatFullAutoSummary(results, pushes, true)
 	if !strings.Contains(got, "gadget_stop (medium)") || !strings.Contains(got, "[OMNISLASH] other.test/go/ - desync_confirmed") {
 		t.Fatalf("summary dropped medium finding or push-only tab:\n%s", got)
 	}
 }
 
 func TestFormatFullAutoSummaryEmpty(t *testing.T) {
-	got := formatFullAutoSummary(nil, nil)
+	got := formatFullAutoSummary(nil, nil, false)
 	if !strings.Contains(got, "no high/medium findings") || !strings.Contains(got, "transport retries filtered") {
 		t.Fatalf("empty summary = %q", got)
+	}
+}
+
+// TestFormatFullAutoSummaryRawExchangeWithoutPAT covers the manual-import path:
+// high/medium evidence must carry byte-exact raw exchanges even when no PAT was
+// available to create Caido Replay tabs.
+func TestFormatFullAutoSummaryRawExchangeWithoutPAT(t *testing.T) {
+	results := []daemon.FullAutoResult{{
+		Target: "mt.avito.ru:443", Host: "mt.avito.ru", Path: "/graphql",
+		State: daemon.StateAwaitingHumanVerification,
+		Evidence: []daemon.FullAutoEvidence{{
+			Probe:    "differential-fuzz",
+			Finding:  probe.Finding{Kind: "gadget_stop", Confidence: probe.ConfidenceMedium},
+			Statuses: []int{200, 403},
+			Exchanges: []probe.Exchange{
+				{Seq: 1, Raw: "GET /graphql HTTP/1.1\r\nHost: mt.avito.ru\r\n\r\n"},
+				{Seq: 2, Raw: "HTTP/1.1 403 Forbidden\r\n\r\n"},
+			},
+		}},
+	}}
+	got := formatFullAutoSummary(results, nil, false)
+	for _, want := range []string{
+		"CAIDO_PAT unset",
+		"gadget_stop (medium)",
+		`raw="GET /graphql HTTP/1.1\r\nHost: mt.avito.ru\r\n\r\n"`,
+		`raw="HTTP/1.1 403 Forbidden\r\n\r\n"`,
+		"[OMNISLASH] mt.avito.ru/graphql - gadget_stop",
+		"raw_exchanges=2",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("summary missing %q:\n%s", want, got)
+		}
 	}
 }

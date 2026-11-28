@@ -290,5 +290,5 @@ func emitFullAuto(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEven
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(results)
-	fmt.Fprint(os.Stderr, formatFullAutoSummary(results, pushes))
+	fmt.Fprint(os.Stderr, formatFullAutoSummary(results, pushes, os.Getenv("CAIDO_PAT") != ""))
 }

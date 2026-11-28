@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -9,10 +10,11 @@ import (
 )
 
 // formatFullAutoSummary renders only significant events: confirmed high/medium
-// findings, status/cache shifts carried in their detail, and the Replay tabs
-// that actually reached Caido. Transport retries, clean endpoints and routine
-// probe chatter stay in the audit log and are not repeated here.
-func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEvent) string {
+// findings, status/cache shifts carried in their detail, the Replay tabs that
+// actually reached Caido, and the byte-exact exchanges needed for manual import
+// when no PAT was available. Transport retries and clean endpoints stay in the
+// audit log and are not repeated here.
+func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEvent, patSet bool) string {
 	type row struct {
 		target string
 		state  string
@@ -31,34 +33,62 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 	}
 
 	rows := make([]row, 0, len(results))
+	rawLines := make([]string, 0, len(results))
 	covered := make(map[string]bool, len(pushes))
+	seenSignal := make(map[string]bool, len(results))
 	findings := 0
-	for _, r := range results {
-		if r.Finding == nil || !significantConfidence(r.Finding.Confidence) {
-			continue
+
+	addSignal := func(r daemon.FullAutoResult, f daemon.FullAutoEvidence) {
+		key := r.Target + "|" + r.Path + "|" + f.Finding.Kind + "|" + f.Finding.Confidence
+		if seenSignal[key] {
+			return
 		}
-		key := r.Host + "|" + r.Path
-		for _, tab := range tabs[key] {
+		seenSignal[key] = true
+		for _, tab := range tabs[r.Host+"|"+r.Path] {
 			covered[tab] = true
-		}
-		signal := r.Finding.Kind + " (" + strings.ToLower(r.Finding.Confidence) + ")"
-		if detail := strings.TrimSpace(r.Finding.Detail); detail != "" {
-			signal += " — " + clipSummary(detail, 72)
 		}
 		target := r.Target
 		if p := r.Path; p != "" && p != "/" {
 			target += p
 		}
-		tab := strings.Join(tabs[key], ", ")
+		signal := f.Finding.Kind + " (" + strings.ToLower(f.Finding.Confidence) + ")"
+		if detail := strings.TrimSpace(f.Finding.Detail); detail != "" {
+			signal += " — " + clipSummary(detail, 72)
+		}
+		tab := strings.Join(tabs[r.Host+"|"+r.Path], ", ")
 		if tab == "" {
 			tab = "-"
 		}
 		rows = append(rows, row{target: target, state: string(r.State), signal: signal, tab: tab})
 		findings++
 	}
+
+	for _, r := range results {
+		if r.Finding != nil && significantConfidence(r.Finding.Confidence) {
+			addSignal(r, daemon.FullAutoEvidence{Finding: *r.Finding})
+		}
+		for _, ev := range r.Evidence {
+			if !significantConfidence(ev.Finding.Confidence) {
+				continue
+			}
+			addSignal(r, ev)
+			tab := daemon.CaidoReplayTab(r.Host, r.Path, ev.Finding.Kind)
+			statuses := fmt.Sprintf("%v", ev.Statuses)
+			if len(ev.Exchanges) == 0 {
+				rawLines = append(rawLines, fmt.Sprintf(
+					"RAW_EXCHANGE target=%s path=%s probe=%s kind=%s conf=%s tab=%s statuses=%s raw=<none>",
+					r.Target, r.Path, ev.Probe, ev.Finding.Kind, strings.ToLower(ev.Finding.Confidence), strconv.Quote(tab), statuses))
+				continue
+			}
+			for _, ex := range ev.Exchanges {
+				rawLines = append(rawLines, fmt.Sprintf(
+					"RAW_EXCHANGE target=%s path=%s probe=%s kind=%s conf=%s tab=%s statuses=%s raw=%s",
+					r.Target, r.Path, ev.Probe, ev.Finding.Kind, strings.ToLower(ev.Finding.Confidence), strconv.Quote(tab), statuses, strconv.Quote(ex.Raw)))
+			}
+		}
+	}
 	// A push can originate from a job that is not in the final result list
 	// (for example a standalone gadget stage on a route that later stopped).
-	// Show those tabs too so the operator can find every Caido session.
 	for _, p := range pushes {
 		if covered[p.Tab] {
 			continue
@@ -73,17 +103,29 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 
 	var b strings.Builder
 	b.WriteString("=== FULL-AUTO SUMMARY (significant events only) ===\n")
-	if len(rows) == 0 {
+	if !patSet {
+		b.WriteString("CAIDO_PAT unset: no Replay tabs created; raw exchanges below are for manual import\n")
+	}
+	if len(rows) == 0 && len(rawLines) == 0 {
 		b.WriteString("no high/medium findings, no Caido tabs; transport retries filtered out\n")
 		return b.String()
 	}
-	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "TARGET\tSTATE\tSIGNIFICANT\tCAIDO REPLAY TAB")
-	for _, r := range rows {
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.target, r.state, r.signal, r.tab)
+	if len(rows) > 0 {
+		w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+		fmt.Fprintln(w, "TARGET\tSTATE\tSIGNIFICANT\tCAIDO REPLAY TAB")
+		for _, r := range rows {
+			fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", r.target, r.state, r.signal, r.tab)
+		}
+		_ = w.Flush()
 	}
-	_ = w.Flush()
-	fmt.Fprintf(&b, "\ntargets=%d findings=%d caido_tabs=%d (transport retries omitted)\n", len(results), findings, len(pushes))
+	if len(rawLines) > 0 {
+		b.WriteString("\nRAW EXCHANGES (byte-exact, import into Caido Replay manually):\n")
+		for _, line := range rawLines {
+			b.WriteString(line + "\n")
+		}
+	}
+	fmt.Fprintf(&b, "\ntargets=%d findings=%d raw_exchanges=%d caido_tabs=%d (transport retries omitted)\n",
+		len(results), findings, len(rawLines), len(pushes))
 	return b.String()
 }
 

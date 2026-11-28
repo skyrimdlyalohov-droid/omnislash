@@ -96,6 +96,18 @@ type FullAutoResult struct {
 	Attempts int               `json:"attempts"`
 	Reason   string            `json:"reason,omitempty"`
 	Error    string            `json:"error,omitempty"`
+	// Evidence keeps every high/medium finding and the byte-exact exchanges
+	// that produced it, so a PAT-less run can still be imported into Caido by
+	// hand. PoC fields above remain the canonical single-exchange artifact.
+	Evidence []FullAutoEvidence `json:"evidence,omitempty"`
+}
+
+// FullAutoEvidence is one significant observation with its raw wire bytes.
+type FullAutoEvidence struct {
+	Probe     string           `json:"probe"`
+	Finding   probe.Finding    `json:"finding"`
+	Statuses  []int            `json:"statuses,omitempty"`
+	Exchanges []probe.Exchange `json:"raw_exchange,omitempty"`
 }
 
 // FullAutoEvent is one JSONL line per safe-pipeline action. The
@@ -420,6 +432,43 @@ type fullAutoRun struct {
 	baselineStatus int
 	baselineSet    bool
 	attempts       int
+	observed       []FullAutoEvidence
+}
+
+// collectEvidence keeps high/medium observations with a bounded copy of their
+// raw exchanges. Low-confidence diagnostics stay in the audit log only.
+func (run *fullAutoRun) collectEvidence(probeName string, res *probe.Result) {
+	if res == nil {
+		return
+	}
+	significant := make([]probe.Finding, 0, len(res.Findings))
+	for _, f := range res.Findings {
+		switch f.Confidence {
+		case probe.ConfidenceHigh, probe.ConfidenceMedium:
+			significant = append(significant, f)
+		}
+	}
+	if len(significant) == 0 {
+		return
+	}
+	exchanges := make([]probe.Exchange, 0, len(res.Exchanges))
+	for _, ex := range res.Exchanges[:min(len(res.Exchanges), 16)] {
+		raw := ex.Raw
+		if len(raw) > 4000 {
+			raw = raw[:4000]
+		}
+		exchanges = append(exchanges, probe.Exchange{Seq: ex.Seq, At: ex.At, Raw: raw, Bytes: ex.Bytes})
+	}
+	statuses := make([]int, 0, len(res.Responses))
+	for _, response := range res.Responses {
+		statuses = append(statuses, response.Status)
+	}
+	for _, f := range significant {
+		run.observed = append(run.observed, FullAutoEvidence{
+			Probe: probeName, Finding: f, Statuses: statuses,
+			Exchanges: append([]probe.Exchange(nil), exchanges...),
+		})
+	}
 }
 
 func (run *fullAutoRun) profile(probeName, variant string) TargetProfile {
@@ -528,6 +577,7 @@ func (run *fullAutoRun) recon(ctx context.Context) error {
 			t.Path = path
 			p := &fullAutoReconProbe{Path: path, Timeout: run.cfg.Timeout.Std()}
 			res, err := run.runOnceReliable(ctx, t, p)
+			run.collectEvidence("recon/"+path, res)
 			run.writeEvent(run.eventFor(StateRecon, "recon", AttackAction{}, res, err))
 			if err != nil {
 				return fmt.Errorf("recon %s: %w", path, err)
@@ -684,6 +734,7 @@ func (run *fullAutoRun) probe(ctx context.Context, name string, p probe.Probe, a
 	success := err == nil && res != nil && len(res.Responses) > 0
 	run.d.recordAttempt(job, action.Attempt, res, err, success, explorationRoll{})
 	run.d.maybeAutoPushCaido(ctx, job, res)
+	run.collectEvidence(name, res)
 	run.writeEvent(run.eventFor(StateAttack, name, action, res, err))
 	if err != nil {
 		return res, err
@@ -924,6 +975,7 @@ func (run *fullAutoRun) result(state OrchestratorState, reason string) FullAutoR
 		Phase:    phase,
 		Attempts: run.attempts,
 		Reason:   reason,
+		Evidence: append([]FullAutoEvidence(nil), run.observed...),
 	}
 }
 
