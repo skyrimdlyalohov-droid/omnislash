@@ -136,7 +136,24 @@ func (p *GadgetProbe) headerCandidates() ([]string, error) {
 		seen[key] = struct{}{}
 		out = append(out, header)
 	}
-	return out, nil
+	return stubbornHeaderNames(out), nil
+}
+
+// stubbornHeaderNames canonicalizes independent candidate headers so that a
+// reordered but equivalent candidate set does not consume extra group tests.
+// Framing/cache-control headers are stubborn barriers and keep their position.
+func stubbornHeaderNames(headers []string) []string {
+	filter := NewStubbornSetFilter("host", "content-length", "transfer-encoding", "cache-control", "connection")
+	actions := make([]StubbornAction, 0, len(headers))
+	for i, header := range headers {
+		actions = append(actions, StubbornAction{Kind: "header", Key: header, Index: i})
+	}
+	canonical := filter.CanonicalActions(actions)
+	out := make([]string, 0, len(canonical))
+	for _, action := range canonical {
+		out = append(out, headers[action.Index])
+	}
+	return out
 }
 
 // fixedConnSource lets Execute (one already dialed conn) use the same search

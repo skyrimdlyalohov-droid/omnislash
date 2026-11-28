@@ -24,11 +24,13 @@ import hashlib
 import json
 import math
 import os
+import random
 import re
 import signal
 import sys
 import threading
 import time
+import zlib
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
@@ -203,6 +205,233 @@ def _host_port(target: str, fallback: str) -> Tuple[str, str]:
 def _ranking_features(example: TrainingExample) -> List[str]:
     prefixes = ("path:", "cl:", "variant:", "mutation:", "probe:", "tls:", "shape:")
     return [key for key in sorted(example.features) if key.startswith(prefixes)]
+
+
+# ---------------------------------------------------------------------------
+# Tensor learning, information reward and stealth budget (Phase 4). All of it
+# is stdlib-only and stays inside this existing worker; no planner/daemon is
+# introduced. The MPS is an open-boundary matrix product state whose virtual
+# bonds carry the non-linear entanglement between ALPN, framing, path and
+# header-gadget features. A bond dimension of 1 collapses to an additive model
+# and cannot represent a hidden three-factor combination; D=4..8 can.
+
+
+def _stable_bucket(value: str, size: int) -> int:
+    return zlib.crc32(str(value).encode("utf-8", "replace")) % max(1, size)
+
+
+def _sigmoid(value: float) -> float:
+    if value >= 0:
+        return 1.0 / (1.0 + math.exp(-min(value, 60.0)))
+    exp = math.exp(max(value, -60.0))
+    return exp / (1.0 + exp)
+
+
+class MPSInteractionModel:
+    """Compact tensor-train classifier over four categorical probe factors."""
+
+    SITES = ("alpn", "framing", "path", "gadget")
+
+    def __init__(self, bond_dim: int = 6, learning_rate: float = 0.05, seed: int = 7) -> None:
+        self.d = max(1, min(8, int(bond_dim)))
+        self.lr = max(0.001, float(learning_rate))
+        self.rng = random.Random(seed)
+        self.cores: List[Dict[str, List[List[float]]]] = []
+        self.bonds = [1] + [self.d] * 3 + [1]
+        for site in range(4):
+            left, right = self.bonds[site], self.bonds[site + 1]
+            self.cores.append({})
+            for _ in range(8):
+                self.cores[site][self._init_key(site)] = [
+                    [self.rng.uniform(-0.5, 0.5) for _ in range(right)] for _ in range(left)
+                ]
+
+    def _init_key(self, site: int) -> str:
+        return "%s:*%d" % (self.SITES[site], len(self.cores[site]))
+
+    def _matrix(self, site: int, category: str) -> List[List[float]]:
+        key = str(category or "*")
+        matrix = self.cores[site].get(key)
+        if matrix is None:
+            # A deterministic small random init breaks the symmetry between
+            # newly seen categories. Zero init would freeze a whole site once
+            # the neighbouring bond vectors also start at zero.
+            seed = zlib.crc32(("%d:%s" % (site, key)).encode("utf-8", "replace"))
+            rng = random.Random(seed)
+            matrix = [
+                [rng.uniform(-0.5, 0.5) for _ in range(self.bonds[site + 1])]
+                for _ in range(self.bonds[site])
+            ]
+            self.cores[site][key] = matrix
+        return matrix
+
+    @staticmethod
+    def categories(features: Dict[str, Any]) -> Tuple[str, str, str, str]:
+        keys = [str(key) for key in (features or {}).keys()]
+
+        def pick(prefixes: Tuple[str, ...]) -> str:
+            for prefix in prefixes:
+                for key in keys:
+                    if key.startswith(prefix):
+                        return key
+            return "*"
+
+        return (
+            pick(("alpn:", "tls:")),
+            pick(("framing:", "mutation:", "variant:")),
+            pick(("path:", "cl:")),
+            pick(("gadget:", "header:", "shape:")),
+        )
+
+    def _left_vector(self, cats: Tuple[str, ...], site: int) -> List[float]:
+        vector = [1.0]
+        for index in range(site):
+            matrix = self._matrix(index, cats[index])
+            nxt = [0.0] * self.bonds[index + 1]
+            for a, value in enumerate(vector):
+                if value == 0.0:
+                    continue
+                for b in range(self.bonds[index + 1]):
+                    nxt[b] += value * matrix[a][b]
+            vector = nxt
+        return vector
+
+    def _right_vector(self, cats: Tuple[str, ...], site: int) -> List[float]:
+        vector = [1.0]
+        for index in range(3, site, -1):
+            matrix = self._matrix(index, cats[index])
+            nxt = [0.0] * self.bonds[index]
+            for b, value in enumerate(vector):
+                if value == 0.0:
+                    continue
+                for a in range(self.bonds[index]):
+                    nxt[a] += value * matrix[a][b]
+            vector = nxt
+        return vector
+
+    def probability(self, features: Dict[str, Any]) -> float:
+        cats = self.categories(features)
+        vector = [1.0]
+        for index, category in enumerate(cats):
+            matrix = self._matrix(index, category)
+            nxt = [0.0] * self.bonds[index + 1]
+            for a, value in enumerate(vector):
+                if value == 0.0:
+                    continue
+                for b in range(self.bonds[index + 1]):
+                    nxt[b] += value * matrix[a][b]
+            vector = nxt
+        return _sigmoid(vector[0])
+
+    def update(self, features: Dict[str, Any], target: float, reward: float = 1.0) -> float:
+        cats = self.categories(features)
+        probability = self.probability(features)
+        error = reward * (max(0.0, min(1.0, target)) - probability)
+        for index, category in enumerate(cats):
+            left = self._left_vector(cats, index)
+            right = self._right_vector(cats, index)
+            matrix = self._matrix(index, category)
+            for a, left_value in enumerate(left):
+                if left_value == 0.0:
+                    continue
+                for b, right_value in enumerate(right):
+                    matrix[a][b] = max(-4.0, min(4.0, matrix[a][b] + self.lr * error * left_value * right_value))
+        return probability
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "bond_dim": self.d,
+            "learning_rate": self.lr,
+            "cores": {self.SITES[i]: self.cores[i] for i in range(4)},
+        }
+
+    @classmethod
+    def from_dict(cls, payload: Optional[Dict[str, Any]]) -> "MPSInteractionModel":
+        model = cls(bond_dim=(payload or {}).get("bond_dim", 6), learning_rate=(payload or {}).get("learning_rate", 0.05))
+        cores = (payload or {}).get("cores") or {}
+        for index, site in enumerate(cls.SITES):
+            saved = cores.get(site) or {}
+            if isinstance(saved, dict) and saved:
+                model.cores[index] = {
+                    str(key): [[float(x) for x in row] for row in matrix] for key, matrix in saved.items()
+                }
+        return model
+
+
+class BALDTracker:
+    """Bayesian active learning by disagreement for the backend hypothesis."""
+
+    @staticmethod
+    def entropy(counts: Dict[str, Any]) -> float:
+        values = [max(0.0, float(value)) for value in (counts or {}).values()]
+        total = sum(values)
+        if total <= 0:
+            return 0.0
+        result = 0.0
+        for value in values:
+            if value <= 0:
+                continue
+            p = value / total
+            result -= p * math.log2(p)
+        return result
+
+    @classmethod
+    def snapshot(cls, counts: Dict[str, Any]) -> Dict[str, float]:
+        return {str(key): max(0.0, float(value)) for key, value in (counts or {}).items()}
+
+    @classmethod
+    def reward(cls, before: Dict[str, Any], after: Dict[str, Any]) -> float:
+        """I(S; O | b, a) = H(b) - E[H(b')] (posterior is observed, so the
+        expectation is the single realised posterior entropy)."""
+        gain = cls.entropy(before) - cls.entropy(after)
+        return gain if math.isfinite(gain) and gain > 0 else 0.0
+
+
+class RenyiBudget:
+    """Rényi-α divergence budget over interval and header-anomaly histograms."""
+
+    def __init__(self, alpha: float = 2.0, threshold: float = 0.5, bins: int = 8) -> None:
+        self.alpha = 1.5 if alpha <= 1 else min(4.0, float(alpha))
+        self.threshold = max(0.05, float(threshold))
+        self.bins = max(2, min(32, int(bins)))
+
+    @staticmethod
+    def histogram(values: List[float], bins: int) -> List[float]:
+        hist = [0.0] * bins
+        finite = [max(0.0, float(v)) for v in values if math.isfinite(float(v))]
+        if not finite:
+            return [1.0 / bins] * bins
+        peak = max(finite) or 1.0
+        for value in finite:
+            index = min(bins - 1, int(value / peak * bins))
+            hist[index] += 1.0
+        total = sum(hist)
+        return [value / total for value in hist]
+
+    def divergence(self, probe: List[float], browser: List[float]) -> float:
+        size = max(len(probe), len(browser))
+        p = list(probe) + [0.0] * (size - len(probe))
+        q = list(browser) + [0.0] * (size - len(browser))
+        total = 0.0
+        for pi, qi in zip(p, q):
+            if pi <= 0:
+                continue
+            if qi <= 0:
+                return 4.0  # clamped infinity: an unseen browser bucket is visible
+            total += (pi / qi) ** (self.alpha - 1) * pi
+        value = math.log2(max(total, 1e-12)) / (self.alpha - 1)
+        return max(0.0, min(4.0, value))
+
+    def aggressiveness(self, divergence: float) -> float:
+        ratio = max(0.0, divergence) / self.threshold
+        if ratio <= 0.5:
+            return 1.0
+        if ratio >= 1.0:
+            return 0.25
+        return max(0.25, 1.0 - 0.75 * (ratio - 0.5) / 0.5)
+
+    def rotate_node(self, divergence: float) -> bool:
+        return divergence >= 0.8 * self.threshold
 
 
 class OnlineLoop:
@@ -470,6 +699,84 @@ class OnlineLoop:
             "response": responses[-1] if responses else {},
         }
 
+    def _phase4_control(
+        self,
+        weights: Dict[str, Any],
+        analysis: Dict[str, Any],
+        rec: Dict[str, Any],
+        strength: float,
+    ) -> float:
+        """Tensor reward, BALD information gain and Rényi stealth budget.
+
+        All state lives in the existing weights file. Verified target responses
+        keep their full evidence strength; tensor/budget feedback only tunes the
+        weak-signal band so unverified events can never become strike evidence.
+        """
+        meta = weights.setdefault("online", {})
+        features = analysis.get("features") or {}
+        tensor = meta.setdefault("tensor", {})
+        model = MPSInteractionModel.from_dict(tensor.get("mps"))
+        target = 1.0 if analysis.get("confirmed") else 0.0
+        reward = 1.0 if target else max(0.25, float(strength))
+        probability = model.update(features, target, reward=reward)
+        tensor["mps"] = model.to_dict()
+        tensor["mps_probability"] = probability
+
+        hypotheses = meta.setdefault("backend_hypotheses", {})
+        before = BALDTracker.snapshot(hypotheses)
+        posterior_key = "%s|%s" % (
+            analysis.get("tech") or "*",
+            ",".join(str(shape) for shape in (analysis.get("shapes") or [])) or "*",
+        )
+        hypotheses[posterior_key] = float(hypotheses.get(posterior_key, 0.0)) + 1.0
+        bald_gain = BALDTracker.reward(before, hypotheses)
+        tensor["bald_reward"] = bald_gain
+
+        budget = RenyiBudget(
+            alpha=float(weights.get("renyi_alpha", 2.0)),
+            threshold=float(weights.get("renyi_threshold", 0.5)),
+            bins=8,
+        )
+        renyi = meta.setdefault("renyi", {})
+        samples = renyi.setdefault("probe_intervals", [])
+        try:
+            interval = float(
+                rec.get("duration_ms")
+                or float(rec.get("duration_ns") or 0.0) / 1_000_000.0
+            )
+        except (TypeError, ValueError):
+            interval = 0.0
+        interval = max(0.0, min(interval, 10_000.0))
+        samples.append(interval)
+        del samples[:-64]
+        interval_p = RenyiBudget.histogram(samples, 8)
+        anomaly_count = len(analysis.get("shapes") or [])
+        anomaly_p = RenyiBudget.histogram([float(anomaly_count)], 8)
+        probe = [0.7 * p + 0.3 * a for p, a in zip(interval_p, anomaly_p)]
+        browser = [0.7 / 8.0 + 0.3 * b for b in (0.55, 0.25, 0.12, 0.05, 0.03, 0.0, 0.0, 0.0)]
+        divergence = budget.divergence(probe, browser)
+        aggressiveness = budget.aggressiveness(divergence)
+        rotate = budget.rotate_node(divergence)
+        renyi["divergence"] = divergence
+        renyi["aggressiveness"] = aggressiveness
+        renyi["rotate_node"] = rotate
+        renyi["last_interval_ms"] = interval
+
+        gain = 1.0 + 0.25 * (probability - 0.5) + 0.25 * bald_gain
+        adjusted = WEAK_SIGNAL_STRENGTH * max(0.5, min(1.5, gain)) * aggressiveness
+        adjusted = max(0.15, min(0.35, adjusted))
+        tensor["control_strength"] = adjusted
+        renyi["tuned_strength"] = adjusted
+        tensor["adaptive"] = bool(weights.get("phase4_adaptive", False))
+        if float(strength) >= 1.0:
+            return 1.0
+        # Evidence strength stays exactly 0.25 unless the operator opts in to
+        # adaptive weak-signal tuning; a tuned weak event is still capped well
+        # below full evidence and can never promote a strike on its own.
+        if tensor["adaptive"]:
+            return adjusted
+        return strength
+
     def process_record(self, rec: Dict[str, Any]) -> Dict[str, Any]:
         analysis = self._analyse(rec)
         weights = load_weights(self.weights_path)
@@ -513,6 +820,7 @@ class OnlineLoop:
             or not analysis["confirmed"]
         ):
             strength = WEAK_SIGNAL_STRENGTH
+        strength = self._phase4_control(weights, analysis, rec, strength)
         result = apply_online_example(
             weights, example, alpha=self.alpha, weight=1.0, strength=strength
         )
@@ -694,6 +1002,16 @@ class OnlineLoop:
             },
             "outcomes": dict(meta.get("outcomes") or {}),
             "fsm_rewards": int(meta.get("fsm_rewards") or 0),
+            "tensor": {
+                "bond_dim": int((meta.get("tensor") or {}).get("mps", {}).get("bond_dim", 6)),
+                "bald_reward": float((meta.get("tensor") or {}).get("bald_reward", 0.0)),
+                "mps_probability": float((meta.get("tensor") or {}).get("mps_probability", 0.5)),
+            },
+            "renyi": {
+                "divergence": float((meta.get("renyi") or {}).get("divergence", 0.0)),
+                "aggressiveness": float((meta.get("renyi") or {}).get("aggressiveness", 1.0)),
+                "rotate_node": bool((meta.get("renyi") or {}).get("rotate_node", False)),
+            },
             "last_error": self._last_error,
             "updated_at": _now(),
         }

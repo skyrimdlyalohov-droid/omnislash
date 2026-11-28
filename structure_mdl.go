@@ -359,3 +359,143 @@ func StructureMDLShift(base, sample []byte, contentType string) float64 {
 	}
 	return mdl
 }
+
+// BDM (Block Decomposition Method) complements flate for short fragments such
+// as response headers and 32..256-byte error bodies, where a dictionary
+// compressor has too little context. Algorithmic complexity is approximated by
+// the shortest run-length/periodic description of every n-bit block; repeated
+// blocks pay only log2(multiplicity), so deterministic codes stay cheap while
+// random tokens/hashes approach their raw bit length.
+var (
+	bdmK8  [1 << 8]float64
+	bdmK12 [1 << 12]float64
+)
+
+func init() {
+	for b := range bdmK8 {
+		bdmK8[b] = blockDescriptionLength(uint64(b), 8)
+	}
+	for b := range bdmK12 {
+		bdmK12[b] = blockDescriptionLength(uint64(b), 12)
+	}
+}
+
+// blockDescriptionLength is the length in bits of the shortest description in
+// a small family: literal, run-length encoding, or a repeated period. This is
+// a computable upper bound on Kolmogorov complexity for these tiny blocks and
+// is enough to separate structured parser codes from random byte strings.
+func blockDescriptionLength(block uint64, width int) float64 {
+	best := float64(width)
+	// The reference machine has a 4-bit literal alphabet for printable HTTP
+	// bytes; arbitrary bytes need the full 8-bit literal. This is an explicit,
+	// domain-fixed code, not a learned dictionary, so the table stays stable.
+	switch width {
+	case 8:
+		best = math.Min(best, byteLiteralCost(byte(block)))
+	case 12:
+		best = math.Min(best, byteLiteralCost(byte(block&0xff))+2)
+	}
+	// Run-length description: log2(width) to encode a run length alphabet plus
+	// one bit and a length per run.
+	runs := 1
+	last := block & 1
+	for i := 1; i < width; i++ {
+		bit := (block >> uint(i)) & 1
+		if bit != last {
+			runs++
+			last = bit
+		}
+	}
+	rle := math.Log2(float64(width)) + float64(runs)*(1+math.Log2(float64(width)/float64(runs)))
+	if rle < best {
+		best = rle
+	}
+	// Periodic description: a shorter prefix repeated width/period times.
+	for period := 1; period*2 <= width; period++ {
+		if width%period != 0 {
+			continue
+		}
+		prefix := block & ((uint64(1) << uint(period)) - 1)
+		repeats := true
+		for shift := period; shift < width; shift += period {
+			if ((block >> uint(shift)) & ((uint64(1) << uint(period)) - 1)) != prefix {
+				repeats = false
+				break
+			}
+		}
+		if repeats {
+			candidate := blockDescriptionLength(prefix, period) + math.Log2(float64(width/period))
+			if candidate < best {
+				best = candidate
+			}
+		}
+	}
+	return best
+}
+
+// BDMScore returns a normalized 0..1 block-decomposition complexity of a short
+// fragment. Higher values mean the bytes look algorithmically random; repeated
+// status codes and parser markers score lower even when flate cannot help.
+func BDMScore(sample []byte) float64 {
+	if len(sample) == 0 {
+		return 0
+	}
+	if len(sample) > 256 {
+		sample = sample[:256]
+	}
+	width := 8
+	if len(sample) >= 32 {
+		width = 12
+	}
+	counts := make(map[uint64]int)
+	blocks := 0
+	if width == 8 {
+		for _, value := range sample {
+			counts[uint64(value)]++
+			blocks++
+		}
+	} else {
+		var accumulator uint64
+		bits := 0
+		for _, value := range sample {
+			accumulator = accumulator<<8 | uint64(value)
+			bits += 8
+			for bits >= width {
+				bits -= width
+				counts[(accumulator>>uint(bits))&0xfff]++
+				blocks++
+			}
+		}
+	}
+	if blocks == 0 {
+		return 0
+	}
+	total := 0.0
+	for block, count := range counts {
+		weight := 0.0
+		if width == 12 {
+			weight = bdmK12[block]
+		} else {
+			weight = bdmK8[block]
+		}
+		total += weight + math.Log2(float64(count)+1)
+	}
+	return clampUnit(total / float64(blocks*width))
+}
+
+// BDMScore applies the block-decomposition estimator to the comparator path.
+// It deliberately uses the raw bytes: headers and micro-bodies have no stable
+// value-free skeleton, which is exactly where conditional flate is weakest.
+func (c *MDLComparator) BDMScore(sample []byte) float64 {
+	if c == nil {
+		return 0
+	}
+	return BDMScore(sample)
+}
+
+func byteLiteralCost(value byte) float64 {
+	if value >= 0x20 && value <= 0x7e {
+		return 4
+	}
+	return 8
+}

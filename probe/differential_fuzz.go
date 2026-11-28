@@ -129,6 +129,9 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	var baselineCleanContentType string
 	pairs := p.pairs()
 	hold := p.hold()
+	// The fitted anti-phase window is applied to later pairs only, so the
+	// first pair keeps the historical timing and the estimator stays causal.
+	phaseOffset := time.Duration(0)
 	timeout := orDuration(p.Timeout, defaultTimeout)
 
 	for i := 0; i < pairs; i++ {
@@ -167,7 +170,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 				continue
 			}
 			_ = setNoDelay(conn, true)
-			ttfb, resp, rerr := readTTFB(ctx, conn, s.req, hold, timeout)
+			ttfb, resp, rerr := readTTFB(ctx, conn, s.req, hold+phaseOffset, timeout)
 			_ = conn.Close() // anti-contamination: fresh conn per hypothesis
 			if rerr != nil && resp == nil {
 				e.addFinding(Finding{Kind: "read_error", Confidence: ConfidenceLow, Detail: fmt.Sprintf("%s: %v", s.kind, rerr)})
@@ -252,6 +255,13 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			if cleanResp != nil && cleanResp.Status != mutResp.Status {
 				e.addFinding(Finding{Kind: "differential_status", Confidence: ConfidenceMedium, Detail: fmt.Sprintf("mutation=%s clean=%d mutated=%d", mutationName, cleanResp.Status, mutResp.Status), Response: mutResp.Seq})
 			}
+			if cleanResp != nil {
+				bdmDelta := omnislash.BDMScore([]byte(mutResp.Body)) - omnislash.BDMScore([]byte(cleanResp.Body))
+				if math.Abs(bdmDelta) > 0.1 {
+					addFindingOnce(e.res, Finding{Kind: "bdm_complexity_shift", Confidence: ConfidenceLow,
+						Detail: fmt.Sprintf("bdm_delta=%.3f mutation=%s", bdmDelta, mutationName)})
+				}
+			}
 		}
 		_ = cleanErr
 		_ = mutErr
@@ -280,6 +290,18 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 					recordRobustTiming(e, stats)
 				}
 				return e.finish(), nil
+			}
+		}
+		// Koopman/DMD phase lock: once four mutated observations exist, the
+		// dominant buffer-reset frequency chooses an anti-phase window for the
+		// next pair's last-byte send. The window is capped to keep the probes
+		// inside the jitter gate's anti-spam budget.
+		if len(mutLatencies) >= 4 {
+			if fit, ok := FitBufferPhase(mutLatencies, hold); ok {
+				phaseOffset = fit.AntiPhaseOffset()
+				if phaseOffset > 10*time.Millisecond {
+					phaseOffset = 10 * time.Millisecond
+				}
 			}
 		}
 	}
@@ -311,6 +333,11 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 					Detail: fmt.Sprintf("granger_f=%.3f", f)})
 			}
 		}
+	}
+	if fit, ok := FitBufferPhase(mutLatencies, hold); ok {
+		addFindingOnce(e.res, Finding{Kind: "koopman_buffer_phase", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("omega=%.1frad/s sigma=%.1f/s anti_phase=%s rank=%d",
+				fit.DominantOmega, fit.DominantSigma, fit.AntiPhaseOffset(), fit.Rank)})
 	}
 	if z, detail, ok := timingDesyncFinding(&cleanSonar, &mutSonar); ok {
 		e.addFinding(Finding{Kind: "differential_ttfb", Confidence: ConfidenceLow, Detail: detail})

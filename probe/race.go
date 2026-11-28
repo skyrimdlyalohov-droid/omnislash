@@ -119,6 +119,7 @@ func (p *RaceProbe) Execute(ctx context.Context, target Target, conn net.Conn) (
 	}
 
 	responses := e.readUntilIdle(orDuration(p.Idle, time.Second))
+
 	success := 0
 	for _, r := range responses {
 		if p.isSuccess(r.Status) {
@@ -129,6 +130,24 @@ func (p *RaceProbe) Execute(ctx context.Context, target Target, conn net.Conn) (
 		// No claim about the endpoint: the operator did not say that a second
 		// success is a violation, so only the raw exchanges are reported.
 		return e.finish(), nil
+	}
+
+	// Max-plus fit: split the burst by parity to approximate two public-proxy
+	// paths and report the microsecond launch offsets that would align their
+	// upstream arrivals. Reporting only keeps the single-write burst invariant
+	// (and its comparable read window) intact.
+	series := make([][]TropicalSample, 2)
+	for i, ex := range e.res.Exchanges {
+		if i >= len(responses) {
+			break
+		}
+		series[i%2] = append(series[i%2], TropicalSample{Launch: ex.At, Arrival: responses[i].At})
+	}
+	schedule := ComputeTropicalRaceOffsets(series, 0)
+	if len(schedule.Offsets) > 0 {
+		addFindingOnce(e.res, Finding{Kind: "tropical_race_offsets", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("collision=%s offsets=%v vertices=%d",
+				schedule.Collision, schedule.Offsets, len(schedule.Vertices[0]))})
 	}
 	if success > 1 {
 		e.addFinding(Finding{
