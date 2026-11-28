@@ -1076,6 +1076,514 @@ class OnlineLoop:
         self.write_status()
 
 
+# ---------------------------------------------------------------------------
+# Counterfactual decision layer (business-logic Phase 4).
+#
+# Everything below is stdlib-only and purely computational: the SCM is a small
+# discrete structural causal model, the Fokker-Planck estimator reads already
+# captured trust/timing series, CFR+ estimates a hidden business rule from
+# already captured observations, and the proof builder only re-packages already
+# captured normal-vs-do exchanges. Nothing here dials or publishes by itself.
+
+MAX_SCM_ENUM = 50000
+MAX_SCM_DOMAIN = 12
+
+
+def _weighted_choice(distribution: Dict[Any, float], rng: random.Random) -> Any:
+    positive = [(value, float(prob)) for value, prob in distribution.items() if prob > 0]
+    total = sum(prob for _, prob in positive)
+    if total <= 0:
+        raise ValueError("empty structural-function distribution")
+    draw = rng.random() * total
+    for value, prob in positive:
+        draw -= prob
+        if draw <= 0:
+            return value
+    return positive[-1][0]
+
+
+def _cartesian(sets: List[Tuple[Any, ...]]) -> List[Tuple[Any, ...]]:
+    result: List[Tuple[Any, ...]] = [()]
+    for values in sets:
+        result = [prefix + (value,) for prefix in result for value in values]
+    return result
+
+
+class StructuralCausalModel:
+    """Discrete SCM with graph surgery for do-calculus.
+
+    ``fn(parents, rng)`` returns either a scalar (deterministic structural
+    function) or a mapping ``outcome -> positive weight``. A domain may be
+    supplied explicitly; otherwise it is inferred by evaluating the function
+    over the inferred parent domains.
+    """
+
+    def __init__(self, seed: int = 7) -> None:
+        self.rng = random.Random(seed)
+        self.parents: Dict[str, Tuple[str, ...]] = {}
+        self.functions: Dict[str, Any] = {}
+        self.domains: Dict[str, Tuple[Any, ...]] = {}
+
+    def add_node(self, name: str, parents: Tuple[str, ...], fn: Any,
+                 domain: Optional[Tuple[Any, ...]] = None) -> "StructuralCausalModel":
+        for parent in parents:
+            if parent not in self.parents:
+                raise ValueError("parent %r must be added before %r" % (parent, name))
+        self.parents[name] = tuple(parents)
+        self.functions[name] = fn
+        if domain is not None:
+            self.domains[name] = tuple(domain)
+        return self
+
+    @property
+    def topological_order(self) -> List[str]:
+        return list(self.parents)
+
+    def _structural(self, node: str, parent_values: Dict[str, Any],
+                    fixed: Optional[Dict[str, Any]]) -> Dict[Any, float]:
+        if fixed and node in fixed:
+            return {fixed[node]: 1.0}
+        raw = self.functions[node](dict(parent_values), self.rng)
+        if isinstance(raw, dict):
+            return {value: float(prob) for value, prob in raw.items()}
+        return {raw: 1.0}
+
+    def _domain(self, node: str,
+                fixed: Optional[Dict[str, Any]]) -> Tuple[Any, ...]:
+        if fixed and node in fixed:
+            return (fixed[node],)
+        if node in self.domains:
+            return self.domains[node]
+        parent_assignments = _cartesian([self._domain(p, fixed) for p in self.parents[node]])
+        values = set()
+        for assignment in parent_assignments:
+            parent_values = dict(zip(self.parents[node], assignment))
+            values.update(self._structural(node, parent_values, fixed))
+        if len(values) > MAX_SCM_DOMAIN:
+            raise ValueError("domain of %r is too large for exact enumeration" % node)
+        ordered = sorted(values, key=str)
+        self.domains[node] = tuple(ordered)
+        return tuple(ordered)
+
+    def sample(self, count: int = 1, *, do: Optional[Dict[str, Any]] = None,
+               observe: Optional[Dict[str, Any]] = None,
+               seed: Optional[int] = None) -> List[Dict[str, Any]]:
+        """Forward sample the truncated factorization under intervention."""
+        rng = random.Random(seed) if seed is not None else self.rng
+        out: List[Dict[str, Any]] = []
+        for _ in range(max(0, int(count))):
+            for _attempt in range(20000):
+                assignment: Dict[str, Any] = {}
+                for node in self.topological_order:
+                    parent_values = {p: assignment[p] for p in self.parents[node]}
+                    assignment[node] = _weighted_choice(
+                        self._structural(node, parent_values, do), rng)
+                if not observe or all(assignment[k] == v for k, v in observe.items()):
+                    out.append(assignment)
+                    break
+            else:
+                raise ValueError("observation has zero probability under the intervention")
+        return out
+
+    def probability(self, event: Dict[str, Any], *,
+                    do: Optional[Dict[str, Any]] = None,
+                    given: Optional[Dict[str, Any]] = None) -> float:
+        """Exact P(event | given, do(...)) by enumeration of the joint."""
+        fixed = {k: v for k, v in (do or {}).items() if k in self.parents}
+        conditions = dict(given or {})
+        conditions.update(fixed)
+        sets = [self._domain(node, fixed) for node in self.topological_order]
+        combinations = 1
+        for values in sets:
+            combinations *= len(values)
+        if combinations > MAX_SCM_ENUM:
+            raise ValueError("SCM too large for exact enumeration")
+        joint = 0.0
+        matching = 0.0
+        for assignment in _cartesian(sets):
+            values = dict(zip(self.topological_order, assignment))
+            if any(values[node] != value for node, value in conditions.items()):
+                continue
+            weight = 1.0
+            for node in self.topological_order:
+                parent_values = {p: values[p] for p in self.parents[node]}
+                weight *= self._structural(node, parent_values, fixed).get(values[node], 0.0)
+            if weight <= 0:
+                continue
+            joint += weight
+            if all(values[node] == value for node, value in event.items()):
+                matching += weight
+        if joint <= 0:
+            return 0.0
+        return min(1.0, max(0.0, matching / joint))
+
+    def ancestors(self, node: str) -> set:
+        seen = set()
+        stack = list(self.parents.get(node, ()))
+        while stack:
+            current = stack.pop()
+            if current in seen:
+                continue
+            seen.add(current)
+            stack.extend(self.parents.get(current, ()))
+        return seen
+
+    def descendants(self, node: str) -> set:
+        seen = set()
+        changed = True
+        while changed:
+            changed = False
+            for candidate, parents in self.parents.items():
+                if candidate in seen or node not in parents:
+                    continue
+                seen.add(candidate)
+                changed = True
+        return seen
+
+    def backdoor_set(self, treatment: str, outcome: str) -> Tuple[str, ...]:
+        """Non-descendant common ancestors of treatment and outcome."""
+        common = self.ancestors(treatment) & self.ancestors(outcome)
+        common -= {treatment, outcome}
+        common -= self.descendants(treatment)
+        return tuple(sorted(common, key=str))
+
+    def backdoor_effect(self, treatment: str, outcome: str,
+                        value1: Any = 1, value0: Any = 0) -> float:
+        """P(Y*|do(X=1)) - P(Y*|do(X=0)) after backdoor adjustment."""
+        outcome_values = self._domain(outcome, None)
+        if not outcome_values:
+            return 0.0
+        target = outcome_values[-1]
+        adjust = self.backdoor_set(treatment, outcome)
+        total = 0.0
+        for combination in _cartesian([self._domain(node, None) for node in adjust]):
+            given = dict(zip(adjust, combination))
+            mass = self.probability(given)  # P(Z=z) under the observational model
+            if mass <= 0:
+                continue
+            p1 = self.probability({outcome: target},
+                                  do={treatment: value1}, given=given)
+            p0 = self.probability({outcome: target},
+                                  do={treatment: value0}, given=given)
+            total += mass * (p1 - p0)
+        return total
+
+
+class FokkerPlanckEstimator:
+    """Drift/diffusion estimator and Kramers escape rate for a trust series."""
+
+    def __init__(self, bins: int = 5) -> None:
+        self.bins = max(2, min(16, int(bins)))
+
+    def estimate(self, series: List[Any], dt: float = 1.0) -> Dict[str, Any]:
+        if dt <= 0:
+            dt = 1.0
+        values: List[float] = []
+        for item in series:
+            if isinstance(item, (tuple, list)) and len(item) >= 2:
+                values.append(float(item[1]))
+            else:
+                values.append(float(item))
+        if len(values) < 3:
+            return {"bins": [], "drift": [], "diffusion": [], "potential": [],
+                    "stationary": [], "barrier": 0.0}
+        low, high = min(values), max(values)
+        width = (high - low) / self.bins or 1.0
+        buckets: Dict[int, List[float]] = {}
+        for index in range(len(values) - 1):
+            center = values[index]
+            slot = min(self.bins - 1, max(0, int((center - low) / width)))
+            buckets.setdefault(slot, []).append((values[index + 1] - center) / dt)
+        centers = [low + width * (slot + 0.5) for slot in range(self.bins)]
+        drift: List[float] = []
+        diffusion: List[float] = []
+        for slot in range(self.bins):
+            steps = buckets.get(slot, [])
+            if not steps:
+                drift.append(0.0)
+                diffusion.append(0.0)
+                continue
+            mean = sum(steps) / len(steps)
+            variance = sum((step - mean) ** 2 for step in steps) / len(steps)
+            drift.append(mean)
+            diffusion.append(variance * dt / 2.0)  # D = Var(dx)/(2 dt)
+        potential: List[float] = []
+        cumulative = 0.0
+        for slot, center in enumerate(centers):
+            if slot > 0:
+                cumulative -= 0.5 * (drift[slot - 1] + drift[slot]) * (center - centers[slot - 1])
+            potential.append(cumulative)
+        mean_diffusion = max(1e-9, sum(diffusion) / self.bins)
+        weights = [math.exp(-min(60.0, max(-60.0, p / mean_diffusion))) for p in potential]
+        total_weight = sum(weights) or 1.0
+        stationary = [weight / total_weight for weight in weights]
+        baseline = min(potential)
+        shifted = [p - baseline for p in potential]
+        return {
+            "bins": centers, "drift": drift, "diffusion": diffusion,
+            "potential": shifted, "stationary": stationary,
+            "barrier": max(shifted) - min(shifted),
+        }
+
+    @staticmethod
+    def kramers_rate(estimate: Dict[str, Any], *,
+                     well_curvature: float = 1.0,
+                     barrier_curvature: float = 1.0) -> float:
+        barrier = float(estimate.get("barrier", 0.0))
+        diffusions = estimate.get("diffusion") or [1.0]
+        diffusion = max(1e-9, sum(float(d) for d in diffusions) / len(diffusions))
+        curvature = math.sqrt(max(1e-9, well_curvature) * max(1e-9, abs(barrier_curvature)))
+        return (curvature / (2.0 * math.pi)) * math.exp(-min(60.0, barrier / diffusion))
+
+
+class CFRPlus:
+    """Counterfactual regression with IPTW and representation balancing.
+
+    The outcome head is a weighted ridge fit; the representation is nudged
+    towards equal group moments (the CFR+ balanced penalty) without letting it
+    collapse to zero. All updates are deterministic.
+    """
+
+    def __init__(self, *, lr: float = 0.05, epochs: int = 220,
+                 balance_weight: float = 0.6, ridge: float = 1e-3,
+                 clip: float = 0.05, seed: int = 7) -> None:
+        self.lr = float(lr)
+        self.epochs = max(1, int(epochs))
+        self.balance_weight = float(balance_weight)
+        self.ridge = float(ridge)
+        self.clip = float(clip)
+        self.seed = int(seed)
+        self.mean: List[float] = []
+        self.scale: List[float] = []
+        self.propensity_weights: List[float] = []
+        self.representation: List[float] = []
+        self.beta: List[float] = []
+        self.training_rows: List[List[float]] = []
+        self.average_effect = 0.0
+
+    @staticmethod
+    def _sigmoid(value: float) -> float:
+        if value >= 0:
+            return 1.0 / (1.0 + math.exp(-min(value, 60.0)))
+        exp = math.exp(max(value, -60.0))
+        return exp / (1.0 + exp)
+
+    def _transform(self, features: List[List[float]]) -> List[List[float]]:
+        return [[(float(value) - self.mean[j]) / self.scale[j] for j, value in enumerate(row)]
+                for row in features]
+
+    def fit(self, features: List[List[float]], treatments: List[int],
+            outcomes: List[float]) -> "CFRPlus":
+        rows = [[float(value) for value in row] for row in features]
+        if not rows or len(rows) != len(treatments) or len(rows) != len(outcomes):
+            raise ValueError("features, treatments and outcomes must align")
+        width = len(rows[0])
+        self.mean = [sum(row[j] for row in rows) / len(rows) for j in range(width)]
+        self.scale = [max(1e-9, math.sqrt(sum((row[j] - self.mean[j]) ** 2 for row in rows) / len(rows)))
+                      for j in range(width)]
+        x = self._transform(rows)
+        t = [1 if value else 0 for value in treatments]
+        y = [float(value) for value in outcomes]
+
+        # Propensity head: logistic regression with bias.
+        w = [0.0] * (width + 1)
+        for _ in range(self.epochs):
+            for xi, ti in zip(x, t):
+                logit = w[0] + sum(w[j + 1] * xi[j] for j in range(width))
+                error = self._sigmoid(logit) - ti
+                w[0] -= self.lr * error
+                for j in range(width):
+                    w[j + 1] -= self.lr * error * xi[j]
+        propensities = []
+        for xi in x:
+            logit = w[0] + sum(w[j + 1] * xi[j] for j in range(width))
+            propensities.append(min(1.0 - self.clip, max(self.clip, self._sigmoid(logit))))
+        self.propensity_weights = [
+            min(5.0, max(0.2, (ti / p) + ((1 - ti) / (1 - p))))
+            for ti, p in zip(t, propensities)
+        ]
+
+        # CFR+ representation: equalize treated/control moments, keep scale.
+        v = [1.0] * width
+        treated = [xi for xi, ti in zip(x, t) if ti == 1]
+        control = [xi for xi, ti in zip(x, t) if ti == 0]
+        if treated and control:
+            mt = [sum(row[j] for row in treated) / len(treated) for j in range(width)]
+            mc = [sum(row[j] for row in control) / len(control) for j in range(width)]
+            diff = [a - b for a, b in zip(mt, mc)]
+            for _ in range(self.epochs):
+                grad = [0.0] * width
+                for j in range(width):
+                    moment = sum(v[k] * (mt[k] - mc[k]) for k in range(width))
+                    grad[j] = 2.0 * self.balance_weight * moment * diff[j] + 0.02 * (v[j] - 1.0)
+                v = [max(0.05, value - self.lr * grad[j]) for j, value in enumerate(v)]
+        self.representation = v
+        phi = [[xi[j] * v[j] for j in range(width)] for xi in x]
+
+        # Weighted ridge outcome head with treatment as its own coefficient.
+        dimension = width + 2
+        matrix = [[0.0] * dimension for _ in range(dimension)]
+        target = [0.0] * dimension
+        for row, ti, yi, weight in zip(phi, t, y, self.propensity_weights):
+            design = [1.0, float(ti)] + row
+            for a in range(dimension):
+                target[a] += weight * design[a] * yi
+                for b in range(dimension):
+                    matrix[a][b] += weight * design[a] * design[b]
+        for index in range(2, dimension):
+            matrix[index][index] += self.ridge
+        self.beta = _solve_spd(matrix, target)
+        self.training_rows = rows
+        self.average_effect = sum(self.predict(row, 1) - self.predict(row, 0)
+                                  for row in rows) / len(rows)
+        return self
+
+    def predict(self, features: List[float], treatment: int) -> float:
+        if not self.beta:
+            return 0.0
+        x = [(float(value) - self.mean[j]) / self.scale[j] for j, value in enumerate(features)]
+        design = [1.0, float(1 if treatment else 0)] + [x[j] * self.representation[j]
+                                                        for j in range(len(x))]
+        return sum(coef * value for coef, value in zip(self.beta, design))
+
+    def estimate_effect(self) -> float:
+        """Average treatment effect over the fitted population."""
+        if not self.training_rows:
+            return 0.0
+        return sum(self.predict(row, 1) - self.predict(row, 0)
+                   for row in self.training_rows) / len(self.training_rows)
+
+
+def _solve_spd(matrix: List[List[float]], target: List[float]) -> List[float]:
+    """Gaussian elimination with partial pivoting for small dense systems."""
+    size = len(target)
+    augmented = [list(row) + [target[i]] for i, row in enumerate(matrix)]
+    for column in range(size):
+        pivot = max(range(column, size), key=lambda row: abs(augmented[row][column]))
+        if abs(augmented[pivot][column]) < 1e-12:
+            continue
+        augmented[column], augmented[pivot] = augmented[pivot], augmented[column]
+        factor = augmented[column][column]
+        for j in range(column, size + 1):
+            augmented[column][j] /= factor
+        for row in range(size):
+            if row == column:
+                continue
+            factor = augmented[row][column]
+            if factor == 0:
+                continue
+            for j in range(column, size + 1):
+                augmented[row][j] -= factor * augmented[column][j]
+    return [augmented[row][size] for row in range(size)]
+
+
+def build_proof_package(pairs: List[Dict[str, Any]], *,
+                        scm: Optional[StructuralCausalModel] = None,
+                        cfr: Optional[CFRPlus] = None,
+                        backdoor: Tuple[str, ...] = (),
+                        dashboard_url: str = "http://127.0.0.1:9090/stats",
+                        note: str = "") -> Dict[str, Any]:
+    """Package paired normal/do exchanges for Caido Replay and the dashboard.
+
+    Each pair has ``object_id``, ``route``, ``normal`` and ``do`` entries; each
+    side carries ``request`` (bytes/str), ``body`` and ``status``. No payload is
+    sent and no request is generated here.
+    """
+    def as_bytes(value: Any) -> bytes:
+        if isinstance(value, bytes):
+            return value
+        if isinstance(value, str):
+            return value.encode("utf-8", "replace")
+        return json.dumps(value, sort_keys=True, default=str).encode("utf-8")
+
+    def skeleton(body: bytes) -> bytes:
+        text = body.decode("utf-8", "replace")
+        text = re.sub(r"\b\d+\b", "#", text)
+        text = re.sub(r"\s+", " ", text)
+        return text.encode("utf-8")
+
+    def conditional_bits(sample: bytes, base: bytes) -> float:
+        self_bits = len(zlib.compress(sample, 9)) * 8
+        if self_bits == 0:
+            return 0.0
+        combined = len(zlib.compress(base + b"\n" + sample, 9)) * 8
+        base_bits = len(zlib.compress(base, 9)) * 8
+        return min(1.0, max(0.0, (combined - base_bits - self_bits) / self_bits))
+
+    def bdm(data: bytes) -> float:
+        width = 4
+        blocks = [data[i:i + width] for i in range(0, len(data), width)]
+        if not blocks:
+            return 0.0
+        counts: Dict[bytes, int] = {}
+        for block in blocks:
+            counts[block] = counts.get(block, 0) + 1
+        entropy = 0.0
+        for count in counts.values():
+            p = count / len(blocks)
+            entropy -= p * math.log2(p)
+        return min(1.0, entropy / (8.0 * width))
+
+    def h1(signals: List[float]) -> float:
+        if len(signals) < 2:
+            return 0.0
+        return sum(abs(signals[i] - signals[i - 1]) for i in range(1, len(signals)))
+
+    entries: List[Dict[str, Any]] = []
+    replay: List[Dict[str, Any]] = []
+    for pair in pairs:
+        normal = pair.get("normal") or {}
+        intervention = pair.get("do") or {}
+        normal_body = as_bytes(normal.get("body", ""))
+        do_body = as_bytes(intervention.get("body", ""))
+        signal = [float(normal.get("signal", len(normal_body))),
+                  float(intervention.get("signal", len(do_body)))]
+        entry = {
+            "object_id": pair.get("object_id", ""),
+            "route": pair.get("route", ""),
+            "mdl_shift": conditional_bits(skeleton(do_body), skeleton(normal_body)),
+            "bdm_diff": bdm(do_body) - bdm(normal_body),
+            "h1": h1(signal),
+            "status": [normal.get("status", 0), intervention.get("status", 0)],
+        }
+        entries.append(entry)
+        for phase, side in (("normal", normal), ("do", intervention)):
+            replay.append({
+                "phase": phase,
+                "route": pair.get("route", ""),
+                "object_id": pair.get("object_id", ""),
+                "request_hex": as_bytes(side.get("request", "")).hex(),
+                "status": side.get("status", 0),
+            })
+
+    counterfactual: Dict[str, Any] = {}
+    if scm is not None and backdoor:
+        counterfactual = {
+            "backdoor": list(backdoor),
+            "effect": scm.backdoor_effect(backdoor[0], backdoor[-1]),
+        }
+    if cfr is not None:
+        counterfactual["cfr_effect"] = cfr.average_effect
+    mean_mdl = sum(e["mdl_shift"] for e in entries) / len(entries) if entries else 0.0
+    mean_h1 = sum(e["h1"] for e in entries) / len(entries) if entries else 0.0
+    verdict = bool(entries) and (mean_mdl > 0.01 or mean_h1 > 0.0)
+    return {
+        "schema": "omnislash.counterfactual-proof/v1",
+        "note": note,
+        "entries": entries,
+        "replay_steps": replay,
+        "counterfactual": counterfactual,
+        "dashboard": {
+            "url": dashboard_url,
+            "schema": "omnislash.counterfactual-proof/v1",
+            "exchanges": len(replay),
+            "mean_mdl_shift": mean_mdl,
+            "mean_h1": mean_h1,
+            "verdict": verdict,
+        },
+    }
+
+
 def main() -> None:  # pragma: no cover - CLI glue
     ap = argparse.ArgumentParser(description="Streaming online feedback loop for OmniSlash")
     ap.add_argument("--audit", required=True, help="daemon JSONL audit log to tail")

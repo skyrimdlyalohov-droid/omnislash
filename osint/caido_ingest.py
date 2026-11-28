@@ -20,6 +20,7 @@ Safety contract
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import math
 import os
@@ -28,7 +29,7 @@ import sys
 from collections import Counter, deque
 from dataclasses import dataclass
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Set, Tuple
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_SCOPE = os.path.join(REPO_ROOT, "runs", "active", "config.json")
@@ -537,6 +538,387 @@ def spectral_boundaries(routes: Sequence[Dict[str, Any]]) -> Tuple[List[int], Se
     return labels, boundary, eigenvalue
 
 
+# ----------------------------------------------- SyGuS token synthesis / taint
+
+MAX_SYNTH_RECORDS = 2000
+MAX_SYNTH_FIELDS = 20000
+MAX_SYNTH_SEQUENCES = 64
+TOKEN_RE = re.compile(r"(?i)(?:bearer\s+)?([A-Za-z0-9._~+/=-]{8,})")
+COOKIE_NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+CLAIM_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{0,31}$")
+
+
+@dataclass(frozen=True)
+class _Field:
+    """One taint node: a field in a response or a later request."""
+
+    route: str
+    side: str
+    field: str
+    value: str
+    index: int
+
+
+@dataclass(frozen=True)
+class _TaintEdge:
+    """A proven data flow source -> sink with the synthesized program."""
+
+    source: _Field
+    sink: _Field
+    ops: Tuple[str, ...]
+    confidence: float
+
+
+def _record_context(raw: Dict[str, Any]) -> Tuple[str, str, Dict[str, Any], Tuple[Tuple[str, str], ...]]:
+    request = raw.get("request") if isinstance(raw.get("request"), dict) else {}
+    source = request or raw
+    raw_method, raw_path, raw_host, raw_headers = parse_raw(
+        _first(source, "raw", "raw_request") or _first(raw, "raw", "raw_request")
+    )
+    del raw_method
+    url = _first(source, "url", "uri") or _first(raw, "url", "uri")
+    raw_value = _first(source, "path") or _first(raw, "path") or url or _first(raw, "url") or raw_path
+    url = url or _first(raw, "url", "uri")
+    host = normalize_host(_first(source, "host", "hostname", "authority") or _first(raw, "host", "hostname", "authority") or raw_host)
+    if not host and isinstance(url, str):
+        try:
+            host = normalize_host(urlsplit(url).hostname)
+        except ValueError:
+            host = ""
+    return host, group_path(sanitize_path(raw_value)) or "/", source, tuple(raw_headers)
+
+
+def _header_items(section: Any) -> List[Tuple[str, str]]:
+    if isinstance(section, dict):
+        return [(str(name), str(value)) for name, value in section.items()]
+    items: List[Tuple[str, str]] = []
+    if isinstance(section, (list, tuple)):
+        for item in section:
+            if isinstance(item, dict):
+                name = _first(item, "name", "key", "header")
+                value = _first(item, "value", "val", "content")
+                if name is not None:
+                    items.append((str(name), str(value or "")))
+            elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                items.append((str(item[0]), str(item[1])))
+    return items
+
+
+def _cookies(text: str) -> Iterator[Tuple[str, str]]:
+    for chunk in str(text or "").split(";"):
+        if "=" not in chunk:
+            continue
+        name, value = chunk.split("=", 1)
+        name = name.strip()
+        value = value.strip()
+        if COOKIE_NAME_RE.match(name) and value:
+            yield name, value
+
+
+def _body_pairs(body: Any, prefix: str = "$", depth: int = 0) -> Iterator[Tuple[str, str]]:
+    if depth > 8:
+        return
+    if isinstance(body, str):
+        try:
+            parsed = json.loads(body)
+        except (TypeError, ValueError):
+            yield prefix, body
+        else:
+            yield from _body_pairs(parsed, prefix, depth + 1)
+    elif isinstance(body, dict):
+        for key in sorted(body, key=str):
+            yield from _body_pairs(body[key], prefix + "." + str(key), depth + 1)
+    elif isinstance(body, (list, tuple)):
+        for index, value in enumerate(body[:20]):
+            yield from _body_pairs(value, prefix + f"[{index}]", depth + 1)
+    elif isinstance(body, (int, float)) and prefix != "$":
+        yield prefix, str(body)
+
+
+def _fields_for_record(
+    raw: Dict[str, Any], index: int, scope: Scope, stats: Counter
+) -> List[_Field]:
+    host, route, source, raw_headers = _record_context(raw)
+    if not scope.allows(host):
+        stats["out_of_scope"] += 1
+        return []
+    fields: List[_Field] = []
+
+    def add(side: str, field: str, value: Any) -> None:
+        if len(fields) >= MAX_SYNTH_FIELDS:
+            stats["field_limit"] += 1
+            return
+        text = value if isinstance(value, str) else str(value)
+        if 4 <= len(text) <= 4096:
+            fields.append(_Field(route, side, field, text, index))
+
+    response = raw.get("response") if isinstance(raw.get("response"), dict) else {}
+
+    for name, value in _header_items(_first(source, "headers", "header") or raw_headers):
+        lowered = name.lower()
+        add("request", f"header:{name}", value)
+        if lowered == "cookie":
+            for cookie, cookie_value in _cookies(value):
+                add("request", f"cookie:{cookie}", cookie_value)
+    request_body = _first(source, "body", "postData", "data", "params")
+    for path, value in _body_pairs(request_body):
+        add("request", f"json_path:{path}", value)
+    raw_value = _first(source, "path") or _first(source, "url") or ""
+    query = urlsplit(str(raw_value)).query if "://" in str(raw_value) else str(raw_value).split("?", 1)[-1] if "?" in str(raw_value) else ""
+    for part in query.split("&"):
+        if "=" in part:
+            name, value = part.split("=", 1)
+            add("request", f"query:{name}", value)
+
+    response_body = _first(response, "body", "content", "payload")
+    if isinstance(response_body, dict):
+        nested = _first(response_body, "text", "raw", "body", "content")
+        pairs = list(_body_pairs(response_body))
+        if nested is not None and all(path == "$" for path, _ in pairs):
+            pairs = list(_body_pairs(nested))
+    else:
+        pairs = list(_body_pairs(response_body))
+    for path, value in pairs:
+        add("response", f"json_path:{path}", value)
+    for name, value in _header_items(_first(response, "headers", "header")):
+        lowered = name.lower()
+        add("response", f"header:{name}", value)
+        if lowered == "set-cookie":
+            for cookie, cookie_value in _cookies(value):
+                add("response", f"cookie:{cookie}", cookie_value)
+    return fields
+
+
+def _target_for(field: str) -> Optional[str]:
+    lowered = field.lower()
+    if "refresh" in lowered and "token" in lowered:
+        return "refresh_token"
+    if "csrf" in lowered or "xsrf" in lowered:
+        return "csrf"
+    if "authorization" in lowered or "bearer" in lowered:
+        return "access_token"
+    if "access" in lowered and "token" in lowered:
+        return "access_token"
+    return None
+
+
+def _safe_literal(value: str) -> Optional[str]:
+    if len(value) > 32:
+        return None
+    lowered = value.lower()
+    if any(hint in lowered for hint in SENSITIVE_HEADER_HINT if hint != "bearer"):
+        return None
+    if len(value) >= 12 and TOKEN_RE.fullmatch(value):
+        return None
+    return value
+
+
+def _derive_concat(source: str, sink: str) -> Tuple[Optional[str], Optional[str]]:
+    if sink == source or not source:
+        return None, None
+    if sink.startswith(source):
+        prefix, suffix = "", sink[len(source):]
+    elif sink.endswith(source):
+        prefix, suffix = sink[:-len(source)], ""
+    else:
+        return None, None
+    safe_prefix = _safe_literal(prefix)
+    safe_suffix = _safe_literal(suffix)
+    if safe_prefix is None or safe_suffix is None:
+        return None, None
+    return safe_prefix, safe_suffix
+
+
+def _jwt_payload(value: str) -> Optional[Dict[str, Any]]:
+    parts = value.split(".")
+    if len(parts) < 2:
+        return None
+    segment = parts[1] + "=" * ((4 - len(parts[1]) % 4) % 4)
+    try:
+        decoded = base64.urlsafe_b64decode(segment.encode("ascii"))
+        payload = json.loads(decoded.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError, TypeError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _apply_op(value: str, op: str) -> Optional[str]:
+    if op == "json_path":
+        return value
+    if op == "regex(token)":
+        match = TOKEN_RE.search(value)
+        return match.group(1) if match else value
+    if op.startswith("cookie(name="):
+        name = op[len("cookie(name="):-1]
+        match = re.search(r"(?:^|;\s*)" + re.escape(name) + r"=([^;]+)", value)
+        return match.group(1).strip() if match else value
+    if op == "base64_decode":
+        padded = value + "=" * ((4 - len(value) % 4) % 4)
+        for decode in (base64.b64decode, base64.urlsafe_b64decode):
+            try:
+                text = decode(padded.encode("ascii")).decode("utf-8")
+            except (ValueError, UnicodeDecodeError, TypeError):
+                continue
+            if text.isprintable():
+                return text
+        return None
+    if op == "base64_encode":
+        return base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii")
+    if op == "url_encode":
+        return quote(value, safe="")
+    if op.startswith("jwt_claim("):
+        payload = _jwt_payload(value)
+        if payload is None:
+            return None
+        claim = payload.get(op[len("jwt_claim("):-1])
+        return None if claim is None else str(claim)
+    if op.startswith("concat("):
+        body = op[len("concat("):-1]
+        prefix = ""
+        suffix = ""
+        for item in body.split(",", 1):
+            if item.startswith("prefix="):
+                prefix = item[len("prefix="):]
+            elif item.startswith("suffix="):
+                suffix = item[len("suffix="):]
+        return prefix + value + suffix
+    return None
+
+
+def _candidate_ops(source_field: str, source: str, sink: str) -> List[Tuple[str, ...]]:
+    base: Tuple[str, ...] = ("json_path",) if source_field.startswith("json_path:") else ()
+    steps: List[str] = []
+
+    def add(op: str) -> None:
+        if op not in steps:
+            steps.append(op)
+
+    add("regex(token)")
+    add("base64_decode")
+    add("base64_encode")
+    add("url_encode")
+    payload = _jwt_payload(source)
+    if payload is not None:
+        for claim in ("sub", "id", "user_id", "email", "role", "scope") + tuple(sorted(payload)):
+            if CLAIM_NAME_RE.match(str(claim)):
+                add(f"jwt_claim({claim})")
+    if "set-cookie" in source_field.lower():
+        for name, _ in _cookies(source):
+            add(f"cookie(name={name})")
+    prefix, suffix = _derive_concat(source, sink)
+    if prefix is not None and suffix is not None:
+        add(f"concat(prefix={prefix},suffix={suffix})")
+
+    sequences: List[Tuple[str, ...]] = []
+
+    def emit(step_seq: Tuple[str, ...]) -> None:
+        full = base + step_seq
+        if full not in sequences and len(sequences) < MAX_SYNTH_SEQUENCES:
+            sequences.append(full)
+
+    emit(())
+    for step in steps:
+        emit((step,))
+    for first in steps:
+        for second in steps:
+            emit((first, second))
+    return sequences
+
+
+def _confidence(target: str, edge: _TaintEdge) -> float:
+    score = 0.45
+    if _target_for(edge.source.field) == target:
+        score += 0.20
+    if _target_for(edge.sink.field) == target:
+        score += 0.20
+    if any(op != "json_path" for op in edge.ops):
+        score += 0.05
+    return round(min(score, 0.95), 3)
+
+
+def synthesize_token_extractors(
+    records: Iterable[Any], scope: Scope
+) -> Tuple[List[Dict[str, Any]], Counter]:
+    """Synthesize declarative token rules from a response -> request taint hypergraph.
+
+    Only field names, routes and safe syntactic scaffolds are emitted; credential
+    values stay in memory for matching and are never written to the rule set.
+    """
+    stats: Counter = Counter()
+    fields: List[_Field] = []
+    for index, raw in enumerate(records):
+        if index >= MAX_SYNTH_RECORDS:
+            stats["record_limit"] += 1
+            break
+        fields.extend(_fields_for_record(raw, index, scope, stats))
+    stats["taint_nodes"] = len(fields)
+
+    rules: Dict[str, Dict[str, Any]] = {}
+    for source in fields:
+        if source.side != "response":
+            continue
+        for sink in fields:
+            if sink.side != "request" or sink.index <= source.index:
+                continue
+            target = _target_for(source.field) or _target_for(sink.field)
+            if target is None:
+                continue
+            stats["candidate_pairs"] += 1
+            programs: List[Tuple[int, int, Tuple[str, ...]]] = []
+            for ops in _candidate_ops(source.field, source.value, sink.value):
+                value: Optional[str] = source.value
+                changes = 0
+                valid = True
+                for op in ops:
+                    nxt = _apply_op(value, op)
+                    if nxt is None:
+                        valid = False
+                        break
+                    if nxt != value:
+                        changes += 1
+                    value = nxt
+                if not valid:
+                    continue
+                matched = value == sink.value
+                if not matched:
+                    left = TOKEN_RE.search(value)
+                    right = TOKEN_RE.search(sink.value)
+                    matched = bool(left and right and left.group(1) == right.group(1))
+                if not matched:
+                    continue
+                if source.value == sink.value and changes > 0:
+                    continue  # the identity program already explains this flow
+                programs.append((len(ops), changes, ops))
+            programs.sort(key=lambda item: (item[0], item[1], item[2]))
+            for _length, _changes, ops in programs[:3]:
+                edge = _TaintEdge(source, sink, ops, 0.0)
+                edge = _TaintEdge(source, sink, ops, _confidence(target, edge))
+                stats["hyperedges"] += 1
+                key = json.dumps([
+                    target, source.route, source.field, sink.route, sink.field, list(ops)
+                ], sort_keys=True)
+                existing = rules.get(key)
+                if existing is None:
+                    rules[key] = {
+                        "target": target,
+                        "source": {"route": source.route, "side": "response", "field": source.field},
+                        "sink": {"route": sink.route, "side": "request", "field": sink.field},
+                        "ops": list(ops),
+                        "confidence": edge.confidence,
+                        "witnesses": 1,
+                    }
+                else:
+                    existing["witnesses"] += 1
+                    existing["confidence"] = max(existing["confidence"], edge.confidence)
+
+    ordered = sorted(
+        rules.values(),
+        key=lambda rule: (-rule["confidence"], rule["target"], rule["source"]["route"], rule["sink"]["route"]),
+    )
+    stats["rules"] = len(ordered)
+    return ordered, stats
+
+
 def ingest_records(records: Iterable[Any], scope: Scope) -> Tuple[List[Dict[str, Any]], Counter]:
     stats: Counter = Counter()
     groups: Dict[Tuple[str, str], Dict[str, Any]] = {}
@@ -739,7 +1121,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if not args.input:
                 parser.error("offline mode requires --input (or use --live explicitly)")
             records = iter_paths(args.input)
-        routes, stats = ingest_records(records, scope)
+        # One-shot generators feed both the route map and the taint synthesizer.
+        materialized = list(records)
+        routes, stats = ingest_records(materialized, scope)
+        extractors, synth_stats = synthesize_token_extractors(materialized, scope)
+        for key, value in synth_stats.items():
+            stats[f"token_synth_{key}"] = value
         if args.max_routes > 0:
             routes = routes[: args.max_routes]
         written = build_daemon_config(args.template, args.output, routes)
@@ -751,6 +1138,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "output": written,
         "routes": len(routes),
         "stats": dict(stats),
+        "token_extractors": extractors,
         "top_routes": [
             {"host": r["host"], "path": r["path"], "score": r["score"], "statuses": r["statuses"]}
             for r in routes[:10]

@@ -7,6 +7,7 @@ in the repository is never touched.
 
 import json
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,13 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from research.online_loop import OnlineLoop
+from research.online_loop import (
+    CFRPlus,
+    FokkerPlanckEstimator,
+    OnlineLoop,
+    StructuralCausalModel,
+    build_proof_package,
+)
 from research.self_learning import (
     ExperienceLearner,
     ParameterInferencer,
@@ -303,6 +310,124 @@ class OnlineLoopTests(unittest.TestCase):
         jobs = _load_json(self.jobs_path)
         self.assertEqual(len(jobs["jobs"]), 1)
         self.assertEqual(len(jobs["jobs"][0]["cross_proxy"]["identities"]), 2)
+
+
+class CounterfactualPhase4Tests(unittest.TestCase):
+    def _confounded_scm(self):
+        return (StructuralCausalModel(3)
+                .add_node("U", (), lambda parents, rng: {0: 0.5, 1: 0.5})
+                .add_node("X", ("U",), lambda parents, rng: {
+                    1: 0.9 if parents["U"] else 0.1,
+                    0: 0.1 if parents["U"] else 0.9,
+                })
+                .add_node("Y", ("U", "X"), lambda parents, rng: {
+                    1: (0.8 if parents["X"] else 0.7) if parents["U"]
+                       else (0.3 if parents["X"] else 0.2),
+                    0: (0.2 if parents["X"] else 0.3) if parents["U"]
+                       else (0.7 if parents["X"] else 0.8),
+                }))
+
+    def test_scm_do_calculus_and_backdoor_adjustment(self):
+        scm = self._confounded_scm()
+        self.assertEqual(scm.topological_order, ["U", "X", "Y"])
+        observed_gap = (scm.probability({"Y": 1}, given={"X": 1})
+                        - scm.probability({"Y": 1}, given={"X": 0}))
+        interventional_gap = (scm.probability({"Y": 1}, do={"X": 1})
+                              - scm.probability({"Y": 1}, do={"X": 0}))
+        self.assertGreater(observed_gap, 0.4)
+        self.assertAlmostEqual(interventional_gap, 0.1, places=6)
+        self.assertEqual(scm.backdoor_set("X", "Y"), ("U",))
+        self.assertAlmostEqual(scm.backdoor_effect("X", "Y"), interventional_gap, places=6)
+
+        samples = scm.sample(300, do={"X": 1}, seed=17)
+        self.assertEqual(len(samples), 300)
+        self.assertTrue(all(sample["X"] == 1 for sample in samples))
+        fraction = sum(sample["Y"] == 1 for sample in samples) / len(samples)
+        self.assertAlmostEqual(fraction, 0.55, delta=0.12)
+
+    def test_fokker_planck_recovers_mean_reverting_drift_and_kramers_barrier(self):
+        rng = random.Random(5)
+        value = 0.0
+        series = []
+        for _ in range(500):
+            series.append(value)
+            value = 0.8 * value + rng.gauss(0, 0.5)
+        estimate = FokkerPlanckEstimator(5).estimate(series)
+        self.assertGreater(estimate["barrier"], 0)
+        self.assertTrue(all(diffusion > 0 for diffusion in estimate["diffusion"]))
+        positive_bins = [i for i, center in enumerate(estimate["bins"]) if center > 0.5]
+        self.assertTrue(positive_bins)
+        self.assertTrue(all(estimate["drift"][i] < 0 for i in positive_bins))
+        low = FokkerPlanckEstimator.kramers_rate({"barrier": 1.0, "diffusion": [0.1]})
+        high = FokkerPlanckEstimator.kramers_rate({"barrier": 3.0, "diffusion": [0.1]})
+        self.assertGreater(low, high)
+
+    def test_cfr_plus_converges_on_hidden_business_rule(self):
+        rng = random.Random(11)
+        features, treatments, outcomes = [], [], []
+        for _ in range(1200):
+            u = 1 if rng.random() < 0.5 else 0
+            x0 = u + rng.gauss(0, 0.3)
+            x1 = u + rng.gauss(0, 0.3)
+            treatment = 1 if rng.random() < (0.85 if u else 0.15) else 0
+            # Hidden rule: true causal effect is exactly 3; the confounder U
+            # biases the naive difference in means by roughly +1.7.
+            outcome = 3 * treatment + 2 * u + 0.4 * x0 + rng.gauss(0, 0.05)
+            features.append([x0, x1])
+            treatments.append(treatment)
+            outcomes.append(outcome)
+        naive = (sum(y for y, t in zip(outcomes, treatments) if t) / sum(treatments)
+                 - sum(y for y, t in zip(outcomes, treatments) if not t)
+                 / (len(treatments) - sum(treatments)))
+        self.assertGreater(naive, 4.0)
+
+        model = CFRPlus(epochs=160).fit(features, treatments, outcomes)
+        effect = model.estimate_effect()
+        self.assertLess(abs(effect - 3.0), 0.5, "CFR+ effect was %.3f" % effect)
+        self.assertLess(abs(model.average_effect - effect), 1e-9)
+
+    def test_proof_package_exports_paired_exchanges_and_dashboard_payload(self):
+        scm = self._confounded_scm()
+        rng = random.Random(11)
+        features, treatments, outcomes = [], [], []
+        for _ in range(300):
+            u = 1 if rng.random() < 0.5 else 0
+            x0 = u + rng.gauss(0, 0.3)
+            treatment = 1 if rng.random() < (0.85 if u else 0.15) else 0
+            features.append([x0])
+            treatments.append(treatment)
+            outcomes.append(3 * treatment + 2 * u)
+        cfr = CFRPlus(epochs=120).fit(features, treatments, outcomes)
+        pairs = [{
+            "object_id": "order-1",
+            "route": "/v1/orders/1",
+            "normal": {
+                "request": b"GET /v1/orders/1 HTTP/1.1\r\nHost: local.test\r\n\r\n",
+                "body": '{"id":"1","status":"draft","role":"user"}',
+                "status": 200,
+                "signal": 1.0,
+            },
+            "do": {
+                "request": b"GET /v1/orders/1 HTTP/1.1\r\nHost: local.test\r\nX-Role: admin\r\n\r\n",
+                "body": '{"id":"1","status":"published","role":"admin","audit":"trace-42"}',
+                "status": 200,
+                "signal": 2.0,
+            },
+        }]
+        proof = build_proof_package(
+            pairs, scm=scm, cfr=cfr, backdoor=("X", "U", "Y"),
+            dashboard_url="http://127.0.0.1:9090/stats", note="synthetic capsule",
+        )
+        self.assertEqual(proof["schema"], "omnislash.counterfactual-proof/v1")
+        self.assertEqual(len(proof["replay_steps"]), 2)
+        self.assertEqual([step["phase"] for step in proof["replay_steps"]], ["normal", "do"])
+        self.assertGreater(proof["entries"][0]["h1"], 0)
+        self.assertGreater(proof["dashboard"]["mean_h1"], 0)
+        self.assertTrue(proof["dashboard"]["verdict"])
+        self.assertEqual(proof["dashboard"]["url"], "http://127.0.0.1:9090/stats")
+        self.assertAlmostEqual(proof["counterfactual"]["effect"], 0.1, places=6)
+        self.assertIn("cfr_effect", proof["counterfactual"])
+        json.dumps(proof)  # dashboard payload must be serializable
 
 
 if __name__ == "__main__":

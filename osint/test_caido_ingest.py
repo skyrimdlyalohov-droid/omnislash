@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline unit tests for osint/caido_ingest.py (no network, no live daemon files)."""
 
+import base64
 import json
 import os
 import sys
@@ -338,6 +339,77 @@ class TestSpectralClustering(unittest.TestCase):
         labels, boundary, _ = ci.spectral_boundaries(routes)
         self.assertEqual(len(labels), 3)
         self.assertEqual(boundary, set())  # no edges -> no cut -> no false bonus
+
+
+class TestTokenSynthesis(unittest.TestCase):
+    def test_sygu_extractors_from_taint_hypergraph(self):
+        scope = ci.Scope(frozenset({"mt.avito.ru"}), ())
+        access = "ACCESS.SECRET.123456"
+        refresh = "REFRESH.SECRET.654321"
+        csrf = "CSRFSECRET42"
+        encoded = base64.b64encode(csrf.encode("ascii")).decode("ascii")
+        records = [
+            {
+                "host": "mt.avito.ru",
+                "method": "POST",
+                "path": "/auth/login",
+                "response": {
+                    "statusCode": 200,
+                    "body": json.dumps({
+                        "data": {
+                            "access_token": access,
+                            "refresh_token": refresh,
+                            "csrf_token": csrf,
+                            "encoded_csrf": encoded,
+                        }
+                    }),
+                    "headers": {"Set-Cookie": f"refresh_token={refresh}; Path=/"},
+                },
+            },
+            {
+                "host": "mt.avito.ru",
+                "method": "GET",
+                "path": "/api/v1/profile",
+                "request": {
+                    "headers": {
+                        "Authorization": f"Bearer {access}",
+                        "X-CSRF-Token": csrf,
+                        "Cookie": f"refresh_token={refresh}",
+                    }
+                },
+            },
+        ]
+
+        rules, stats = ci.synthesize_token_extractors(records, scope)
+        targets = {rule["target"] for rule in rules}
+        self.assertTrue({"access_token", "refresh_token", "csrf"} <= targets)
+        self.assertGreater(stats["hyperedges"], 0)
+        self.assertGreaterEqual(stats["rules"], 3)
+
+        access_rules = [rule for rule in rules if rule["target"] == "access_token"]
+        self.assertTrue(any(
+            "concat(prefix=Bearer ,suffix=)" in rule["ops"] or "regex(token)" in rule["ops"]
+            for rule in access_rules
+        ))
+        refresh_rules = [rule for rule in rules if rule["target"] == "refresh_token"]
+        self.assertTrue(any(any(op.startswith("cookie(name=") for op in rule["ops"]) for rule in refresh_rules))
+        csrf_rules = [rule for rule in rules if rule["target"] == "csrf"]
+        self.assertTrue(any("base64_decode" in rule["ops"] for rule in csrf_rules))
+
+        serialized = json.dumps(rules, ensure_ascii=False)
+        for secret in (access, refresh, csrf, encoded):
+            self.assertNotIn(secret, serialized)
+
+    def test_synthesis_is_fail_closed_for_out_of_scope(self):
+        scope = ci.Scope(frozenset({"mt.avito.ru"}), ())
+        records = [{
+            "host": "evil.test",
+            "path": "/auth/login",
+            "response": {"body": json.dumps({"access_token": "SOMESECRETVALUE123"})},
+        }]
+        rules, stats = ci.synthesize_token_extractors(records, scope)
+        self.assertEqual(rules, [])
+        self.assertEqual(stats["out_of_scope"], 1)
 
 
 if __name__ == "__main__":
