@@ -364,6 +364,7 @@ func TestFullAutoTransportErrorClassification(t *testing.T) {
 	}{
 		{"net timeout", fullAutoTestTimeout{}, true},
 		{"no response", errors.New("full-auto: differential-fuzz returned no response"), true},
+		{"empty response", errors.New("recon: empty response"), true},
 		{"connect timeout", errors.New("read CONNECT status: i/o timeout"), true},
 		{"cancelled", context.Canceled, false},
 		{"honeypot", fmt.Errorf("%w: tarpit", ErrFullAutoHoneypot), false},

@@ -762,8 +762,8 @@ func fullAutoTransportError(err error) bool {
 	for _, needle := range []string{
 		"i/o timeout", "context deadline exceeded", "connection refused",
 		"connection reset", "broken pipe", "unexpected eof", "eof",
-		"connect status", "no response", "dial tcp", "tls handshake",
-		"proxy connect failed",
+		"connect status", "no response", "empty response", "dial tcp",
+		"tls handshake", "proxy connect failed",
 	} {
 		if strings.Contains(msg, needle) {
 			return true
