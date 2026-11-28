@@ -357,6 +357,20 @@ class MPSInteractionModel:
                 }
         return model
 
+    def truncate_pair(self, matrix: List[List[float]]):
+        """Two-site DMRG truncation through the density matrix of this MPS."""
+        return _mps_truncate(matrix, self.d)
+
+    def chain_energy(self, chain: List[int], linear: Dict[Any, float],
+                     quadratic: Dict[Tuple[Any, Any], float]) -> float:
+        """Energy of a categorical chain under a QUBO Hamiltonian."""
+        selections = {(step, action) for step, action in enumerate(chain)}
+        value = sum(weight for key, weight in linear.items() if key in selections)
+        for (left, right), weight in quadratic.items():
+            if left in selections and right in selections:
+                value += weight
+        return value
+
 
 class BALDTracker:
     """Bayesian active learning by disagreement for the backend hypothesis."""
@@ -1074,6 +1088,246 @@ class OnlineLoop:
             while not self.stop_event.is_set() and time.monotonic() < deadline:
                 time.sleep(min(0.05, max(0.0, deadline - time.monotonic())))
         self.write_status()
+
+
+# ---------------------------------------------------------------------------
+# QUBO ground state via two-site DMRG sweeps over the existing MPS engine.
+
+def _symmetric_eigensystem(matrix: List[List[float]], max_iter: int = 80):
+    """Jacobi rotation eigendecomposition for a small symmetric matrix."""
+    size = len(matrix)
+    a = [list(row) for row in matrix]
+    vectors = [[1.0 if i == j else 0.0 for j in range(size)] for i in range(size)]
+    for _ in range(max_iter):
+        p, q, largest = 0, 1, 0.0
+        for i in range(size):
+            for j in range(i + 1, size):
+                if abs(a[i][j]) > largest:
+                    p, q, largest = i, j, abs(a[i][j])
+        if largest < 1e-12:
+            break
+        tau = (a[q][q] - a[p][p]) / (2.0 * a[p][q])
+        sign = 1.0 if tau >= 0 else -1.0
+        tangent = sign / (abs(tau) + math.sqrt(1.0 + tau * tau))
+        cosine = 1.0 / math.sqrt(1.0 + tangent * tangent)
+        sine = tangent * cosine
+        app, aqq, apq = a[p][p], a[q][q], a[p][q]
+        a[p][p] = cosine * cosine * app - 2 * sine * cosine * apq + sine * sine * aqq
+        a[q][q] = sine * sine * app + 2 * sine * cosine * apq + cosine * cosine * aqq
+        a[p][q] = a[q][p] = 0.0
+        for i in range(size):
+            if i in (p, q):
+                continue
+            aip, aiq = a[i][p], a[i][q]
+            a[i][p] = a[p][i] = cosine * aip - sine * aiq
+            a[i][q] = a[q][i] = sine * aip + cosine * aiq
+        for i in range(size):
+            vip, viq = vectors[i][p], vectors[i][q]
+            vectors[i][p] = cosine * vip - sine * viq
+            vectors[i][q] = sine * vip + cosine * viq
+    eigenvalues = [a[i][i] for i in range(size)]
+    eigenvectors = [[vectors[row][col] for row in range(size)] for col in range(size)]
+    return eigenvalues, eigenvectors
+
+
+def _mps_truncate(matrix: List[List[float]], bond_dim: int):
+    """Rank-truncate a two-site matrix via the density matrix (SVD)."""
+    rows, cols = len(matrix), len(matrix[0]) if matrix else 0
+    if rows == 0 or cols == 0:
+        return [], [], []
+    gram = [[sum(matrix[k][i] * matrix[k][j] for k in range(rows)) for j in range(cols)]
+            for i in range(cols)]
+    eigenvalues, eigenvectors = _symmetric_eigensystem(gram)
+    order = sorted(range(cols), key=lambda index: -eigenvalues[index])
+    rank = 0
+    for index in order:
+        if eigenvalues[index] <= 1e-12 or rank >= max(1, min(bond_dim, cols)):
+            break
+        rank += 1
+    if rank == 0:
+        rank = 1
+    left = []
+    singular = []
+    for position in range(rank):
+        index = order[position]
+        vector = [eigenvectors[row][index] for row in range(cols)]
+        norm = math.sqrt(max(1e-12, eigenvalues[index]))
+        left.append([sum(matrix[k][j] * vector[j] for j in range(cols)) / norm
+                     for k in range(rows)])
+        singular.append(norm)
+    right = []
+    for position in range(rank):
+        index = order[position]
+        right.append([eigenvectors[row][index] for row in range(cols)])
+    return left, singular, right
+
+
+class QUBOProblem:
+    """H = sum_i h_i z_i + sum_{i<j} J_ij z_i z_j over one-hot chain steps."""
+
+    def __init__(self, steps: int, dim: int, linear: Dict[Any, float],
+                 quadratic: Dict[Tuple[Any, Any], float]) -> None:
+        self.steps = int(steps)
+        self.dim = int(dim)
+        self.linear = linear
+        self.quadratic = quadratic
+
+    def energy(self, chain: List[int]) -> float:
+        if len(chain) != self.steps:
+            return float("inf")
+        selections = {(step, action) for step, action in enumerate(chain)}
+        value = sum(weight for key, weight in self.linear.items() if key in selections)
+        for (left, right), weight in self.quadratic.items():
+            if left in selections and right in selections:
+                value += weight
+        return value
+
+
+class ChainResult:
+    def __init__(self, steps: List[int], energy: float, optimal_energy: float,
+                 bond_dim: int, sweeps: int, history: List[float]) -> None:
+        self.steps = steps
+        self.energy = energy
+        self.optimal_energy = optimal_energy
+        self.bond_dim = bond_dim
+        self.sweeps = sweeps
+        self.history = history
+        self.verified = abs(energy - optimal_energy) < 1e-9
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {
+            "chain": list(self.steps), "energy": self.energy,
+            "optimal_energy": self.optimal_energy, "bond_dim": self.bond_dim,
+            "sweeps": self.sweeps, "verified": self.verified,
+        }
+
+
+class DMRGChainOptimizer:
+    """Two-site DMRG search for a 5-7 step invariant-violation chain."""
+
+    def __init__(self, *, bond_dim: int = 6, sweeps: int = 2,
+                 beta: float = 1.0, seed: int = 7) -> None:
+        self.bond_dim = max(4, min(8, int(bond_dim)))
+        self.sweeps = max(1, min(8, int(sweeps)))
+        self.beta = float(beta)
+        self.seed = int(seed)
+
+    @staticmethod
+    def build_hidden_qubo(hidden: List[int], *, n_steps: Optional[int] = None,
+                          n_actions: Optional[int] = None, reward: float = 3.0,
+                          exclusion: float = 4.0, adjacency: float = 2.0,
+                          notice: float = 0.2) -> QUBOProblem:
+        steps = n_steps if n_steps is not None else len(hidden)
+        dim = n_actions if n_actions is not None else max(hidden) + 1
+        linear: Dict[Any, float] = {}
+        quadratic: Dict[Tuple[Any, Any], float] = {}
+        for step in range(steps):
+            target = hidden[step % len(hidden)]
+            for action in range(dim):
+                linear[(step, action)] = -reward if action == target else notice
+            for left in range(dim):
+                for right in range(left + 1, dim):
+                    quadratic[((step, left), (step, right))] = exclusion
+        for step in range(steps - 1):
+            left = hidden[step % len(hidden)]
+            right = hidden[(step + 1) % len(hidden)]
+            quadratic[((step, left), (step + 1, right))] = -adjacency
+        return QUBOProblem(steps, dim, linear, quadratic)
+
+    def _pair_matrix(self, problem: QUBOProblem, forward, backward) -> List[List[List[float]]]:
+        dim = problem.dim
+        pairs: Dict[Tuple[Any, Any], float] = problem.quadratic
+        matrices = []
+        for step in range(problem.steps - 1):
+            matrix = [[0.0] * dim for _ in range(dim)]
+            for a in range(dim):
+                for b in range(dim):
+                    interaction = pairs.get(((step, a), (step + 1, b)), 0.0)
+                    future = backward[step + 2][b] if step + 2 < problem.steps else 0.0
+                    matrix[a][b] = forward[step][a] + interaction + \
+                        problem.linear[(step + 1, b)] + future
+            matrices.append(matrix)
+        return matrices
+
+    def solve(self, problem: QUBOProblem) -> ChainResult:
+        if problem.steps == 0 or problem.dim == 0:
+            return ChainResult([], 0.0, 0.0, 0, 0, [])
+        dim = problem.dim
+        forward = [[0.0] * dim for _ in range(problem.steps)]
+        backward = [[0.0] * dim for _ in range(problem.steps + 2)]
+        for step in range(problem.steps):
+            for action in range(dim):
+                if step == 0:
+                    forward[step][action] = problem.linear[(step, action)]
+                    continue
+                best = min(
+                    forward[step - 1][previous] +
+                    problem.quadratic.get(((step - 1, previous), (step, action)), 0.0)
+                    for previous in range(dim)
+                )
+                forward[step][action] = best + problem.linear[(step, action)]
+        for step in range(problem.steps - 1, -1, -1):
+            for action in range(dim):
+                if step == problem.steps - 1:
+                    backward[step][action] = 0.0
+                    continue
+                backward[step][action] = min(
+                    problem.quadratic.get(((step, action), (step + 1, nxt)), 0.0) +
+                    problem.linear[(step + 1, nxt)] + backward[step + 1][nxt]
+                    for nxt in range(dim)
+                )
+        optimal = min(forward[-1])
+        mps = MPSInteractionModel(bond_dim=self.bond_dim, seed=self.seed)
+        history: List[float] = []
+        reconstructed = []
+        rank = 1
+        for _sweep in range(self.sweeps):
+            matrices = self._pair_matrix(problem, forward, backward)
+            reconstructed = []
+            rank = 1
+            for matrix in matrices:
+                minimum = min(value for row in matrix for value in row)
+                amplitudes = [[math.exp(-self.beta * (value - minimum)) for value in row]
+                              for row in matrix]
+                left, singular, right = mps.truncate_pair(amplitudes)
+                rank = max(rank, len(singular))
+                restored = [[sum(left[k][a] * singular[k] * right[k][b]
+                                 for k in range(len(singular)))
+                             for b in range(dim)] for a in range(dim)]
+                reconstructed.append(restored)
+            last = min(range(dim), key=lambda action: forward[-1][action])
+            chain = [0] * problem.steps
+            chain[-1] = last
+            for step in range(problem.steps - 2, -1, -1):
+                matrix = reconstructed[step]
+                # Amplitudes are exp(-beta * energy): the lowest-energy
+                # predecessor is the largest amplitude in the truncated bond.
+                chain[step] = max(range(dim), key=lambda action: matrix[action][chain[step + 1]])
+            history.append(mps.chain_energy(chain, problem.linear, problem.quadratic))
+            if abs(history[-1] - optimal) < 1e-9:
+                break
+        return ChainResult(chain, problem.energy(chain), optimal, rank,
+                           len(history), history)
+
+
+def counterfactual_chain_check(scm: StructuralCausalModel, chain: List[int], *,
+                               outcome: str = "Y", chain_node: str = "Chain",
+                               baseline: Optional[List[int]] = None,
+                               target: Any = 1) -> Dict[str, Any]:
+    """Feed a DMRG chain into the digital twin: P(Y=target | do(Chain))."""
+    value = tuple(chain)
+    intervention = scm.probability({outcome: target}, do={chain_node: value})
+    base_value = tuple(baseline) if baseline is not None else None
+    base_probability = (scm.probability({outcome: target}, do={chain_node: base_value})
+                        if base_value is not None else
+                        scm.probability({outcome: target}))
+    return {
+        "chain": list(chain),
+        "probability": intervention,
+        "baseline": base_probability,
+        "lift": intervention - base_probability,
+        "verified": intervention > base_probability,
+    }
 
 
 # ---------------------------------------------------------------------------

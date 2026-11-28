@@ -118,3 +118,41 @@ func TestLightConeOffsetAndWilsonLoop(t *testing.T) {
 		t.Fatalf("Wilson loop reused an ASN: %v", loop)
 	}
 }
+
+func TestMyersonWarmupPrefixPrecedesLimitIntervention(t *testing.T) {
+	pacer := NewMyersonTrustPacer()
+	solver := LearnOctagon([]NumericObservation{
+		{Values: map[string]float64{"amount": 100}, Status: 200},
+		{Values: map[string]float64{"amount": 101}, Status: 422},
+	})
+	plan := pacer.BeforeOctagon(solver)
+	if len(plan.Actions) == 0 || len(plan.Trajectory) != len(plan.Actions) {
+		t.Fatalf("no warm-up prefix synthesized: %+v", plan)
+	}
+	if !plan.IncentiveCompatible {
+		t.Fatal("warm-up prefix contains an incentive-incompatible action")
+	}
+	for _, action := range plan.Actions {
+		if !HonestAction(action) {
+			t.Fatalf("dishonest warm-up action: %+v", action)
+		}
+	}
+	if plan.FinalTrust < pacer.Model.PeakTrust-0.1 {
+		t.Fatalf("prefix did not climb to peak trust: %f", plan.FinalTrust)
+	}
+	if plan.BlockProbability >= plan.BaseRisk {
+		t.Fatalf("warm-up did not reduce block probability: %f >= %f",
+			plan.BlockProbability, plan.BaseRisk)
+	}
+	for index := 1; index < len(plan.Trajectory); index++ {
+		if plan.Trajectory[index].Trust < plan.Trajectory[index-1].Trust-1e-9 {
+			t.Fatalf("trust trajectory is not monotone: %+v", plan.Trajectory)
+		}
+	}
+
+	race := pacer.BeforeRace([]NodeRTT{{Name: "local", ASN: 1, RTT: time.Millisecond}})
+	saga := pacer.BeforeSaga(SagaPlan{FailureStep: 1, WitnessNode: true})
+	if len(race.Actions) == 0 || len(saga.Actions) == 0 {
+		t.Fatal("race and Saga hooks must also return a warm-up prefix")
+	}
+}

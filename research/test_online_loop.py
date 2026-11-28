@@ -21,10 +21,12 @@ if REPO_ROOT not in sys.path:
 
 from research.online_loop import (
     CFRPlus,
+    DMRGChainOptimizer,
     FokkerPlanckEstimator,
     OnlineLoop,
     StructuralCausalModel,
     build_proof_package,
+    counterfactual_chain_check,
 )
 from research.self_learning import (
     ExperienceLearner,
@@ -428,6 +430,48 @@ class CounterfactualPhase4Tests(unittest.TestCase):
         self.assertAlmostEqual(proof["counterfactual"]["effect"], 0.1, places=6)
         self.assertIn("cfr_effect", proof["counterfactual"])
         json.dumps(proof)  # dashboard payload must be serializable
+
+
+class DMRGQUBOTests(unittest.TestCase):
+    def _digital_twin(self, hidden, baseline):
+        hidden_key = tuple(hidden)
+        base_key = tuple(baseline)
+        return (StructuralCausalModel(5)
+                .add_node("Chain", (), lambda parents, rng: {
+                    hidden_key: 0.25, base_key: 0.75,
+                }, domain=(hidden_key, base_key))
+                .add_node("Y", ("Chain",), lambda parents, rng: {
+                    1: 0.9 if parents["Chain"] == hidden_key else 0.1,
+                    0: 0.1 if parents["Chain"] == hidden_key else 0.9,
+                }))
+
+    def test_dmrg_finds_hidden_five_and_seven_step_chains(self):
+        for hidden in ([0, 2, 4, 1, 3], [0, 2, 4, 1, 3, 0, 2]):
+            problem = DMRGChainOptimizer.build_hidden_qubo(
+                hidden, n_steps=len(hidden), n_actions=5)
+            for bond_dim in (4, 6, 8):
+                result = DMRGChainOptimizer(bond_dim=bond_dim, sweeps=2).solve(problem)
+                self.assertEqual(result.steps, hidden,
+                                 "DMRG missed hidden chain at D=%d: %s" % (
+                                     bond_dim, result.as_dict()))
+                self.assertTrue(result.verified)
+                self.assertLessEqual(result.bond_dim, bond_dim)
+                expected_energy = -3.0 * len(hidden) - 2.0 * (len(hidden) - 1)
+                self.assertAlmostEqual(result.energy, expected_energy, places=6)
+
+    def test_found_chain_is_checked_in_scm_digital_twin(self):
+        hidden = [0, 2, 4, 1, 3]
+        baseline = [0, 1, 2, 3, 4]
+        problem = DMRGChainOptimizer.build_hidden_qubo(hidden)
+        result = DMRGChainOptimizer(bond_dim=4, sweeps=2).solve(problem)
+        scm = self._digital_twin(hidden, baseline)
+        verdict = counterfactual_chain_check(scm, result.steps,
+                                             baseline=baseline)
+        self.assertEqual(verdict["chain"], hidden)
+        self.assertAlmostEqual(verdict["probability"], 0.9, places=6)
+        self.assertAlmostEqual(verdict["baseline"], 0.1, places=6)
+        self.assertGreater(verdict["lift"], 0.7)
+        self.assertTrue(verdict["verified"])
 
 
 if __name__ == "__main__":

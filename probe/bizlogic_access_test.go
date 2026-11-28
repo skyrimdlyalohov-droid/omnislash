@@ -113,3 +113,59 @@ func TestAnalyzeAccessEmitsBlindOracleFinding(t *testing.T) {
 		t.Fatalf("expected BLIND_403 finding, got %+v", findings)
 	}
 }
+
+func TestKripkeJoyalCountermodelDraftToPublished(t *testing.T) {
+	solver := NewKripkeJoyalContextSolver()
+	solver.InferRules([]ContextObservation{
+		{Layer: "editor", Role: "author", Verb: "PATCH", State: "draft", Status: 200},
+		{Layer: "editor", Role: "author", Verb: "PATCH", State: "published", Status: 403},
+		{Layer: "publisher", Role: "author", Verb: "PATCH", State: "published", Status: 403},
+	})
+	solver.AddTransition("draft", "published")
+
+	predicates := solver.Predicates()
+	if len(predicates) < 3 {
+		t.Fatalf("expected contextual predicates for both layers, got %+v", predicates)
+	}
+	draftAllow := false
+	for _, predicate := range predicates {
+		if predicate.Layer == "editor" && predicate.State == "draft" &&
+			predicate.AllowProbability >= 0.5 {
+			draftAllow = true
+		}
+	}
+	if !draftAllow {
+		t.Fatalf("editor predicate should force PATCH in draft: %+v", predicates)
+	}
+
+	countermodels := solver.FindCountermodels()
+	found := false
+	for _, countermodel := range countermodels {
+		if countermodel.From == "draft" && countermodel.To == "published" &&
+			countermodel.LayerA == "editor" && countermodel.LayerB == "publisher" &&
+			countermodel.Score > 0 {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("draft -> published countermodel not found: %+v", countermodels)
+	}
+}
+
+func TestLeraySerreCascadeAcrossThreeLayers(t *testing.T) {
+	layers := []CascadeLayer{
+		{Name: "gateway", Body: []byte(`{"id":"1","role":"user","status":"draft"}`)},
+		{Name: "bff", Body: []byte(`{"id":"1","role":"user","role":"admin","status":"draft"}`)},
+		{Name: "billing", Body: []byte(`{"id":"1","role":"user","role":"admin","status":"published","exec":"role"}`)},
+	}
+	result := (&LeraySerreCascade{}).Compute(layers)
+	if len(result.D2) != 2 || len(result.D3) != 1 {
+		t.Fatalf("expected d2/d3 differentials, got %+v", result)
+	}
+	if !result.Detected || result.Score <= 0.05 {
+		t.Fatalf("cascade divergence not localized: %+v", result)
+	}
+	if len(result.Localized) < 2 {
+		t.Fatalf("cascade should localize at least two layers: %v", result.Localized)
+	}
+}

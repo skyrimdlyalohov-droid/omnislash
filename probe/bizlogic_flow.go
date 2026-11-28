@@ -460,3 +460,172 @@ func WilsonLoop(nodes []NodeRTT) []int {
 	}
 	return nil
 }
+
+// ------------------------------------------------------------ Myerson pacer
+
+// TrustState is the anti-fraud validator's belief after one capsule action.
+type TrustState struct {
+	Trust    float64
+	Gain     float64
+	Decision string
+}
+
+// WarmupAction is a fully legitimate, low-cost action offered to a test
+// capsule. HonestValue is what the validator can verify from the interaction;
+// Cost is the capsule's real effort. Myerson incentive compatibility requires
+// HonestValue >= Cost, so honest behavior is the best response.
+type WarmupAction struct {
+	Name        string
+	Verb        string
+	Route       string
+	HonestValue float64
+	Cost        float64
+	Delay       time.Duration
+}
+
+// AntiFraudModel is the trust mechanism: a bounded log-like update with
+// diminishing returns and a small between-action decay.
+type AntiFraudModel struct {
+	InitialTrust float64
+	TrustGain    float64
+	Decay        float64
+	PeakTrust    float64
+	MaxPrefix    int
+	BlockBase    float64
+}
+
+// WarmupPlan is the synthesized incentive-compatible prefix and its effect.
+type WarmupPlan struct {
+	Kind                string
+	Actions             []WarmupAction
+	Trajectory          []TrustState
+	FinalTrust          float64
+	BlockProbability    float64
+	BaseRisk            float64
+	IncentiveCompatible bool
+}
+
+// MyersonTrustPacer fronts high-risk interventions. It never sends traffic:
+// the caller executes the returned prefix on the already pinned capsule.
+type MyersonTrustPacer struct {
+	Model   AntiFraudModel
+	Actions []WarmupAction
+}
+
+// NewMyersonTrustPacer installs deterministic defaults for a test capsule.
+func NewMyersonTrustPacer() *MyersonTrustPacer {
+	return &MyersonTrustPacer{
+		Model: AntiFraudModel{
+			InitialTrust: 0.20, TrustGain: 0.35, Decay: 0.01,
+			PeakTrust: 0.85, MaxPrefix: 5, BlockBase: 0.40,
+		},
+		Actions: []WarmupAction{
+			{Name: "read-profile", Verb: "GET", Route: "/v1/me", HonestValue: 1.0, Cost: 0.05, Delay: 40 * time.Millisecond},
+			{Name: "list-orders", Verb: "GET", Route: "/v1/orders", HonestValue: 0.95, Cost: 0.05, Delay: 35 * time.Millisecond},
+			{Name: "read-receipt", Verb: "GET", Route: "/v1/receipts/current", HonestValue: 0.90, Cost: 0.04, Delay: 30 * time.Millisecond},
+			{Name: "update-display-name", Verb: "PATCH", Route: "/v1/me", HonestValue: 0.85, Cost: 0.10, Delay: 60 * time.Millisecond},
+			{Name: "check-balance", Verb: "GET", Route: "/v1/balance", HonestValue: 0.80, Cost: 0.03, Delay: 25 * time.Millisecond},
+		},
+	}
+}
+
+// HonestAction reports whether truthful participation is a best response.
+func HonestAction(action WarmupAction) bool {
+	return action.HonestValue >= action.Cost && action.HonestValue > 0
+}
+
+// TrustAfter applies one validator observation to the current belief.
+func (p *MyersonTrustPacer) TrustAfter(trust float64, action WarmupAction) TrustState {
+	model := p.Model
+	gain := model.TrustGain * action.HonestValue * (1 - trust)
+	next := clampUnit(trust + gain - model.Decay)
+	decision := "legitimate"
+	if next < model.InitialTrust {
+		decision = "identity-stable"
+	}
+	return TrustState{Trust: next, Gain: gain, Decision: decision}
+}
+
+// BlockProbability maps trust to the chance that a behavioral validator blocks
+// the intervention. A high-trust capsule approaches the compliant baseline.
+func (p *MyersonTrustPacer) BlockProbability(kind string, trust float64) float64 {
+	base := p.riskFor(kind)
+	initial := p.Model.InitialTrust
+	if initial >= 1 {
+		initial = 0.2
+	}
+	remaining := clampUnit((1 - trust) / (1 - initial))
+	return clampUnit(base * (0.15 + 0.85*remaining))
+}
+
+func (p *MyersonTrustPacer) riskFor(kind string) float64 {
+	switch kind {
+	case "octagon":
+		return 0.35
+	case "race":
+		return 0.45
+	case "saga":
+		return 0.40
+	default:
+		return p.Model.BlockBase
+	}
+}
+
+// PlanPrefix greedily selects incentive-compatible actions until peak trust
+// is reached or the prefix budget is exhausted. Repeated actions earn less,
+// which prevents a spam loop from being presented as legitimate warm-up.
+func (p *MyersonTrustPacer) PlanPrefix(kind string) WarmupPlan {
+	model := p.Model
+	plan := WarmupPlan{
+		Kind: kind, BaseRisk: p.riskFor(kind),
+		BlockProbability:    p.riskFor(kind),
+		IncentiveCompatible: true,
+	}
+	trust := model.InitialTrust
+	uses := make(map[string]int)
+	budget := model.MaxPrefix
+	if budget < 1 {
+		budget = 5
+	}
+	for len(plan.Actions) < budget && trust < model.PeakTrust {
+		best := -1
+		bestUtility := 0.0
+		for index, action := range p.Actions {
+			if !HonestAction(action) {
+				plan.IncentiveCompatible = false
+				continue
+			}
+			repetition := 1.0 / (1.0 + float64(uses[action.Name]))
+			utility := (action.HonestValue - action.Cost) * repetition
+			if utility > bestUtility {
+				best, bestUtility = index, utility
+			}
+		}
+		if best < 0 {
+			break
+		}
+		action := p.Actions[best]
+		state := p.TrustAfter(trust, action)
+		plan.Actions = append(plan.Actions, action)
+		plan.Trajectory = append(plan.Trajectory, state)
+		trust = state.Trust
+		uses[action.Name]++
+	}
+	plan.FinalTrust = trust
+	plan.BlockProbability = p.BlockProbability(kind, trust)
+	return plan
+}
+
+// BeforeOctagon, BeforeRace and BeforeSaga are the three intervention hooks.
+// Each returns the prefix that must be executed before the high-risk probe.
+func (p *MyersonTrustPacer) BeforeOctagon(_ *OctagonLimitSolver) WarmupPlan {
+	return p.PlanPrefix("octagon")
+}
+
+func (p *MyersonTrustPacer) BeforeRace(_ []NodeRTT) WarmupPlan {
+	return p.PlanPrefix("race")
+}
+
+func (p *MyersonTrustPacer) BeforeSaga(_ SagaPlan) WarmupPlan {
+	return p.PlanPrefix("saga")
+}

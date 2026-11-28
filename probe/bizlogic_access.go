@@ -1,6 +1,8 @@
 package probe
 
 import (
+	"bytes"
+	"encoding/json"
 	"math"
 	"sort"
 	"strings"
@@ -424,4 +426,356 @@ func AnalyzeAccess(owner, other AccessCapsule, blocked, projected []CapsuleExcha
 		})
 	}
 	return findings, oracle
+}
+
+// ---------------------------------------------------------------------------
+// Contextual access predicates (Kripke-Joyal) and multi-layer spectral cascade
+// (Leray-Serre). Both consume already captured traffic; neither opens a socket.
+
+// ContextObservation is one observed authorization decision at a known object
+// lifecycle state. The state dimension is what a static Role -> Endpoint table
+// misses: the same role is allowed on a draft and denied after publication.
+type ContextObservation struct {
+	Layer  string
+	Role   string
+	Verb   string
+	State  string
+	Status int
+}
+
+// ContextRule is a modal predicate P_layer(role, verb, state): allowed or
+// denied at one Kripke world. Weight is the number of traffic witnesses.
+type ContextRule struct {
+	Layer   string
+	Role    string
+	Verb    string
+	State   string
+	Allowed bool
+	Weight  float64
+}
+
+type ruleKey struct {
+	layer, role, verb, state string
+	allowed                  bool
+}
+
+// ContextPredicate is the recovered truth value of a predicate at a world.
+type ContextPredicate struct {
+	Layer, Role, Verb, State string
+	AllowProbability         float64
+	Observations             int
+}
+
+// KripkeCountermodel is a state in which one controller forces an action while
+// a downstream controller does not block the transition out of that state.
+type KripkeCountermodel struct {
+	From, To, Role, Verb string
+	LayerA, LayerB       string
+	Detail               string
+	Score                float64
+}
+
+// KripkeJoyalContextSolver stores a finite Kripke frame (worlds + transition
+// relation) with one forcing relation per controller layer.
+type KripkeJoyalContextSolver struct {
+	worlds map[string][]string
+	rules  map[ruleKey]float64
+}
+
+func NewKripkeJoyalContextSolver() *KripkeJoyalContextSolver {
+	return &KripkeJoyalContextSolver{
+		worlds: make(map[string][]string),
+		rules:  make(map[ruleKey]float64),
+	}
+}
+
+func (s *KripkeJoyalContextSolver) AddWorld(name string, transitions ...string) {
+	if s == nil {
+		return
+	}
+	if _, ok := s.worlds[name]; !ok {
+		s.worlds[name] = make([]string, 0, len(transitions))
+	}
+	for _, to := range transitions {
+		if to != "" && !containsState(s.worlds[name], to) {
+			s.worlds[name] = append(s.worlds[name], to)
+		}
+	}
+}
+
+func (s *KripkeJoyalContextSolver) AddTransition(from, to string) { s.AddWorld(from, to) }
+
+// InferRules converts captured status codes into forcing relations. 2xx forces
+// allow, 401/403/404/422 force deny; every other status is ignored.
+func (s *KripkeJoyalContextSolver) InferRules(observations []ContextObservation) {
+	for _, observation := range observations {
+		allowed := false
+		switch {
+		case observation.Status >= 200 && observation.Status < 300:
+			allowed = true
+		case observation.Status == 401, observation.Status == 403,
+			observation.Status == 404, observation.Status == 422:
+		default:
+			continue
+		}
+		s.AddRule(ContextRule{
+			Layer: observation.Layer, Role: observation.Role, Verb: observation.Verb,
+			State: observation.State, Allowed: allowed, Weight: 1,
+		})
+	}
+}
+
+func (s *KripkeJoyalContextSolver) AddRule(rule ContextRule) {
+	if s == nil || rule.Layer == "" || rule.State == "" {
+		return
+	}
+	if rule.Weight <= 0 {
+		rule.Weight = 1
+	}
+	key := ruleKey{rule.Layer, rule.Role, rule.Verb, rule.State, rule.Allowed}
+	s.rules[key] += rule.Weight
+	s.AddWorld(rule.State)
+}
+
+func (s *KripkeJoyalContextSolver) predicate(layer, role, verb, state string) ContextPredicate {
+	predicate := ContextPredicate{Layer: layer, Role: role, Verb: verb, State: state}
+	allow, total := 0.0, 0.0
+	for key, weight := range s.rules {
+		if key.layer != layer || key.role != role || key.verb != verb || key.state != state {
+			continue
+		}
+		predicate.Observations += int(weight)
+		total += weight
+		if key.allowed {
+			allow += weight
+		}
+	}
+	if total > 0 {
+		predicate.AllowProbability = clampUnit(allow / total)
+	}
+	return predicate
+}
+
+// Predicates enumerates every (layer, role, verb, world) pair seen in traffic.
+func (s *KripkeJoyalContextSolver) Predicates() []ContextPredicate {
+	if s == nil {
+		return nil
+	}
+	keys := make([]ruleKey, 0, len(s.rules))
+	for key := range s.rules {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].layer != keys[j].layer {
+			return keys[i].layer < keys[j].layer
+		}
+		if keys[i].state != keys[j].state {
+			return keys[i].state < keys[j].state
+		}
+		if keys[i].role != keys[j].role {
+			return keys[i].role < keys[j].role
+		}
+		if keys[i].verb != keys[j].verb {
+			return keys[i].verb < keys[j].verb
+		}
+		return keys[i].allowed != keys[j].allowed // allowed first
+	})
+	out := make([]ContextPredicate, 0, len(keys))
+	seen := make(map[[4]string]struct{})
+	for _, key := range keys {
+		identity := [4]string{key.layer, key.role, key.verb, key.state}
+		if _, ok := seen[identity]; ok {
+			continue
+		}
+		seen[identity] = struct{}{}
+		out = append(out, s.predicate(key.layer, key.role, key.verb, key.state))
+	}
+	return out
+}
+
+// FindCountermodels walks the transition relation and returns states where an
+// upstream controller forces the action and the downstream controller does not
+// block the transition (the classic Kripke-Joyal countermodel for a static
+// authorization law).
+func (s *KripkeJoyalContextSolver) FindCountermodels() []KripkeCountermodel {
+	if s == nil {
+		return nil
+	}
+	worlds := make([]string, 0, len(s.worlds))
+	for world := range s.worlds {
+		worlds = append(worlds, world)
+	}
+	sort.Strings(worlds)
+	predicates := s.Predicates()
+	layers := make(map[string]struct{})
+	for _, predicate := range predicates {
+		layers[predicate.Layer] = struct{}{}
+	}
+	layerNames := make([]string, 0, len(layers))
+	for layer := range layers {
+		layerNames = append(layerNames, layer)
+	}
+	sort.Strings(layerNames)
+	if len(layerNames) < 2 {
+		return nil
+	}
+	allow := make(map[[4]string]float64)
+	observed := make(map[[4]string]bool)
+	for _, predicate := range predicates {
+		key := [4]string{predicate.Layer, predicate.Role, predicate.Verb, predicate.State}
+		allow[key] = predicate.AllowProbability
+		observed[key] = predicate.Observations > 0
+	}
+	out := make([]KripkeCountermodel, 0)
+	for _, from := range worlds {
+		for _, to := range s.worlds[from] {
+			for a := 0; a < len(layerNames); a++ {
+				for b := 0; b < len(layerNames); b++ {
+					if a == b {
+						continue
+					}
+					for _, predicate := range predicates {
+						keyA := [4]string{layerNames[a], predicate.Role, predicate.Verb, from}
+						keyB := [4]string{layerNames[b], predicate.Role, predicate.Verb, to}
+						if !observed[keyA] || allow[keyA] < 0.5 {
+							continue
+						}
+						deny := 1.0
+						if observed[keyB] {
+							deny = 1.0 - allow[keyB]
+						}
+						if deny < 0.5 {
+							continue
+						}
+						out = append(out, KripkeCountermodel{
+							From: from, To: to, Role: predicate.Role, Verb: predicate.Verb,
+							LayerA: layerNames[a], LayerB: layerNames[b],
+							Detail: layerNames[a] + " forces " + predicate.Verb + " in " + from +
+								", but " + layerNames[b] + " does not lift the transition to " + to,
+							Score: clampUnit(allow[keyA] * deny),
+						})
+					}
+				}
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].From != out[j].From {
+			return out[i].From < out[j].From
+		}
+		if out[i].To != out[j].To {
+			return out[i].To < out[j].To
+		}
+		if out[i].LayerA != out[j].LayerA {
+			return out[i].LayerA < out[j].LayerA
+		}
+		return out[i].Role < out[j].Role
+	})
+	return out
+}
+
+// LeraySerreCascade generalizes the H^1 sheaf detector to a layered service
+// fibration. d2 is the first differential between adjacent layers; d3 is the
+// second-order differential across three layers. A non-zero d3 localizes a
+// parser collision that survives the whole gateway -> billing chain.
+type LeraySerreCascade struct {
+	Threshold float64
+}
+
+type LeraySerreResult struct {
+	D2        []float64
+	D3        []float64
+	Localized []string
+	Score     float64
+	Detected  bool
+}
+
+// Compute consumes the already captured per-layer payloads (CascadeLayer is
+// shared with the flow detector) and evaluates the first two differentials.
+func (c *LeraySerreCascade) Compute(layers []CascadeLayer) LeraySerreResult {
+	result := LeraySerreResult{}
+	if len(layers) < 2 {
+		return result
+	}
+	threshold := c.Threshold
+	if threshold <= 0 {
+		threshold = 0.05
+	}
+	diffs := DetectCascadeDiff(layers)
+	result.D2 = make([]float64, 0, len(diffs))
+	for index, diff := range diffs {
+		value := diff.MDL + diff.JSD + authorizationKeyDisagreement(layers[index+1].Body)
+		result.D2 = append(result.D2, clampUnit(value))
+		if value > threshold {
+			result.Localized = append(result.Localized, layers[index+1].Name)
+		}
+	}
+	result.D3 = make([]float64, 0, len(result.D2))
+	for index := 1; index < len(result.D2); index++ {
+		value := math.Abs(result.D2[index]-result.D2[index-1]) +
+			0.5*authorizationKeyDisagreement(layers[index+1].Body)
+		result.D3 = append(result.D3, clampUnit(value))
+		if value > threshold {
+			name := layers[index+1].Name + "->" + layers[index].Name
+			if !containsState(result.Localized, name) {
+				result.Localized = append(result.Localized, name)
+			}
+		}
+	}
+	for _, value := range result.D2 {
+		result.Score = math.Max(result.Score, value)
+	}
+	for _, value := range result.D3 {
+		result.Score = math.Max(result.Score, value)
+	}
+	result.Detected = len(result.D2) > 0 && len(result.D3) > 0 && result.Score > threshold
+	return result
+}
+
+var cascadeKeys = []string{"role", "admin", "verified", "status"}
+
+// authorizationKeyDisagreement compares first-key-wins and last-key-wins
+// semantics for authorization-relevant duplicate keys in one layer payload.
+func authorizationKeyDisagreement(body []byte) float64 {
+	first, last := firstLastFields(body)
+	for _, name := range cascadeKeys {
+		left, okLeft := first[name]
+		right, okRight := last[name]
+		if okLeft != okRight {
+			return 1
+		}
+		if okLeft && !bytes.Equal(bytes.TrimSpace(left), bytes.TrimSpace(right)) {
+			return 1
+		}
+	}
+	return 0
+}
+
+func firstLastFields(body []byte) (map[string]json.RawMessage, map[string]json.RawMessage) {
+	first := make(map[string]json.RawMessage)
+	last := make(map[string]json.RawMessage)
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	token, err := decoder.Token()
+	if err != nil || token != json.Delim('{') {
+		return first, last
+	}
+	for decoder.More() {
+		keyToken, err := decoder.Token()
+		if err != nil {
+			return first, last
+		}
+		key, ok := keyToken.(string)
+		if !ok {
+			return first, last
+		}
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return first, last
+		}
+		if _, seen := first[key]; !seen {
+			first[key] = value
+		}
+		last[key] = value
+	}
+	return first, last
 }
