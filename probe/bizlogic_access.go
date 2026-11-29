@@ -171,7 +171,7 @@ func AnalyzeDualCapsule(owner, other AccessCapsule, options AccessOptions) []Acc
 			continue
 		}
 		kind := "BOLA"
-		detail := "foreign object returned with the second capsule's own representation"
+		var detail string
 		if !strings.EqualFold(cross.Method, ownerExchange.Method) {
 			kind = "BFLA"
 			detail = "foreign object mutated through a verb absent from the owner capsule"
@@ -376,7 +376,6 @@ func distinctCount(values []int) int {
 // the main REST path, allowed on the projected path for the same object -- is
 // a missing authorization check in the alternative controller.
 func APIFunctorCheck(base, projected []CapsuleExchange, options AccessOptions) []AccessFinding {
-	options = accessOptions(options)
 	findings := make([]AccessFinding, 0)
 	for _, alt := range projected {
 		if exchangeStatus(alt) != 200 || alt.ObjectID == "" {

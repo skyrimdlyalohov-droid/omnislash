@@ -72,19 +72,6 @@ func (d Delta) merged(other Delta) Delta {
 	return out
 }
 
-func dominates(a, b Delta) bool {
-	strict := false
-	for i := range a {
-		if a[i] < b[i] {
-			return false
-		}
-		if a[i] > b[i] {
-			strict = true
-		}
-	}
-	return strict
-}
-
 func peerSlot(peer string) int {
 	sum := sha256.Sum256([]byte(peer))
 	return int(sum[0]) % vectorSlots
@@ -669,16 +656,4 @@ func mealyTransition(state mealyState, event mealyEvent) (mealyState, mealyActio
 		}
 	}
 	return state, actionNone
-}
-
-func bitsTrailingZeros64(value uint64) int {
-	if value == 0 {
-		return 64
-	}
-	count := 0
-	for value&1 == 0 {
-		value >>= 1
-		count++
-	}
-	return count
 }

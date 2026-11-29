@@ -195,18 +195,6 @@ func (f *DeceptionFilter) Enabled() bool { return f != nil && f.cfg.Enabled }
 // is no reason to compress an entire multi-megabyte response on every probe.
 const maxNCDBytes = 8 << 10
 
-// bodySkeleton returns a canonical value-free form of a body sample. The Python
-// analyzer runs as one loopback child process owned by the caller; no os/exec
-// happens here.
-//
-// When semantic_required is true, an unavailable analyzer is a hard error. The
-// caller must fail closed: using raw bytes for NCD in that mode could let a
-// honeypot's dynamic body look like a legitimate response.
-func (f *DeceptionFilter) bodySkeleton(body []byte, contentType string) ([]byte, error) {
-	skeleton, _, err := f.bodySkeletonCanonical(body, contentType)
-	return skeleton, err
-}
-
 // bodySkeletonCanonical also reports whether the result is a real value-free
 // skeleton. The raw-body fallback is still returned for the tarpit heuristic,
 // but it must not be labelled as canonical evidence in an audit record.

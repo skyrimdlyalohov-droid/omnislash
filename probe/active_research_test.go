@@ -22,13 +22,12 @@ func deterministicCanary() *bytes.Reader {
 type cacheReflectionMock struct {
 	trigger string
 
-	mu        sync.Mutex
-	path      string
-	location  string
-	injected  bool
-	requests  int
-	allPaths  []string
-	lastPaths []string
+	mu       sync.Mutex
+	path     string
+	location string
+	injected bool
+	requests int
+	allPaths []string
 }
 
 func (m *cacheReflectionMock) serve(conn net.Conn) {

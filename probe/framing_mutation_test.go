@@ -20,7 +20,7 @@ func TestRareFramingModesAreOptInAndScopeGated(t *testing.T) {
 	base := []byte(mutatorBaseRequest)
 	for _, mode := range rareFramingModes {
 		t.Run(string(mode), func(t *testing.T) {
-			var denied *PayloadMutator = &PayloadMutator{
+			denied := &PayloadMutator{
 				Target: "lab.test:80",
 				Mode:   mode,
 			}
