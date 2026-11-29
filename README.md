@@ -286,14 +286,110 @@ timing-сигнал, но **всё равно** не байт-уровневое
 
 ---
 
-## 4. Быстрый старт
+## 4. Архитектура и математический контур
+
+Три слоя разделены по цене ошибки. То, что меняет байты на проводе, не ждёт
+батчевой статистики. То, что делает выводы, не меняет байты. То, что хранит
+состояние сессии, не блокирует hot path.
+
+### 4.1. Байт-точный стелс-транспорт
+
+| Примитив | Где | Инвариант |
+|---|---|---|
+| `refraction-utls` | `dialer.go`, `session.go`, `obfuscation/tls.go` | `ClientHello` выбирается именем профиля; неизвестный профиль — ошибка конфигурации, а не молчаливый fallback. |
+| `net.Conn` | `probe/` | Проба получает уже установленный сокет; внутри проб нет `net.Dial`, `net/http` и `http.Client`. |
+| `TCP_NODELAY` | `dialer_linux.go`, `dialer_other.go` | Nagle выключается до handshake, поэтому split-write не склеивается ядром. |
+| `SplitRecordWriter` | `obfuscation/record_splitter.go` | Два отдельных `conn.Write` в точке pivot и задержка антифазы из `KoopmanDMD.PhaseDelay()`. |
+| `RingBufferBisector` | `obfuscation/buffer_probe.go` | Бинарный поиск границы буферизации апстрима по компоненте `ShapeSq` W²-разложения. |
+
+Сырой обмен пишется в `Result.Exchanges` и `Result.Responses` до любой
+классификации: verdict всегда слабее доказательства.
+
+### 4.2. Изоляция hot-path от пост-анализа
+
+**Hot path** — один RTT-сэмпл, O(1), без срезов и аллокаций:
+
+- `CUSUMTracker` (`pool_cusum.go`) — односторонний аккумулятор Page–Хинкли
+  против устойчивого дрейфа латентности; мягкий cooldown прокси до таймаута.
+- `HInfFilter` (`pool_cusum.go`) — скалярный дискретный H∞-фильтр, устойчивый
+  к негауссовым выбросам RTT; не обучается на провалах прокси.
+
+Оба работают на каждом ответе и изолированы от батчевых оценок: замер
+`BenchmarkCUSUMAndHInfHotPath` — **16.43 ns/op, 0 B/op, 0 allocs/op**.
+
+**Пост-анализ** — только после того, как сырой обмен сохранён:
+
+| Метод | Где | Что решает |
+|---|---|---|
+| `Wasserstein2Decompose` | `probe/stats_robust.go` | Разложение W²² на location/scale/shape; доминирующий `ScaleSq` = джиттер прокси, большой `ShapeSq` = асимметричный хвост парсера. |
+| `AnytimeValidCS` | `probe/anytime_cs.go` | e-value мартингал и confidence sequence (Ville); ранняя остановка за 3–4 пары при фиксированном заранее σ из jitter-gate. |
+| `TDA` над $\mathbb{F}_2$ | `probe/causality_tda.go`, `tda_summary.go` | Vietoris–Rips по delay-cloud, H¹-персистентность, приведение граничной матрицы над F₂; `TDASummary` уходит в JSONL и `/stats`. |
+| `KoopmanDMD` | `probe/dynamics_tropical.go` | Оценка фазы/антифазы для pacing'а split-write. |
+| `Hadamard / OMP` | `probe/gadget_search.go` | 32 кандидата заголовков за `O(log N)` строк Адамара, разреженное восстановление пары. |
+| `Bell CHSH` | `probe/smuggle_chain.go` | Две изолированные капсулы, `S > 2` с запасом 2σ; чужие маркеры не принимаются. |
+
+Ни один из этих оценщиков не может изменить байты запроса — они только
+аннотируют уже собранное доказательство.
+
+### 4.3. Автономный контур сессий и бизнес-логики
+
+- `session/capsule.go` — δ-CRDT вектор состояния и `singleflight` на
+  одноразовых креденшелах: 50+ воркеров делят один ограниченный CRDT без
+  блокирующей карты, просроченный refresh отклоняется.
+- `probe/bizlogic_access.go` — Kripke–Joyal контрмодели контекстных предикатов
+  и Leray–Serre каскад по слоям сервиса.
+- `probe/bizlogic_flow.go` — octagon abstract domains (`LearnOctagon`) и
+  Myerson trust pacer: интервенции с высоким риском предваряются безопасным префиксом.
+- `obfuscation/egraph_json.go` — E-графы для JSON/GraphQL коллизий.
+- `research/online_loop.py` (stdlib, без сети) — DMRG/QUBO поиск цепочки
+  нарушений и SCM/do-calculus на структурных причинах.
+
+Все перечисленные решатели потребляют уже захваченный трафик и не открывают
+сокетов.
+
+### 4.4. Реальные замеры (коммит `a2cf664`, linux/amd64, i5-12450H)
+
+| Бенчмарк | ns/op | B/op | allocs/op |
+|---|---:|---:|---:|
+| `BenchmarkCUSUMAndHInfHotPath` | 16.43 | 0 | 0 |
+| `BenchmarkBellQueueCorrelator` | 3 768 | 16 | 2 |
+| `BenchmarkWasserstein2Decompose` | 1 440 | 640 | 5 |
+| `BenchmarkKoopmanDMD` | 9 122 | 3 816 | 111 |
+| `BenchmarkHadamardOMP32` | 649 083 | 216 026 | 2 261 |
+| `BenchmarkComputeTDA/points=16` | 668 023 | 304 157 | 975 |
+| `BenchmarkComputeTDA/points=32` | 9 377 469 | 1 084 723 | 7 446 |
+
+Стресс-тесты того же коммита (`probe/math_stress_test.go`,
+`research/test_math_stress.py`):
+
+| Сценарий | Результат |
+|---|---|
+| Bell Monte-Carlo, 3 шума | **FPR = 0.00%** (0/1000 каждый), **TPR = 100%** (100/100) |
+| Čeh poisoning | H0 glue 1000/1000, H1 local divergence 1000/1000, canary refusal 1000/1000 |
+| W2 / TDA / anytime-CS на плохом прокси | W2 `proxy_noise` 500/500, TDA quiet 500/500, CS останов в среднем за 3.00 шага |
+| ASTD D-min CEGIS | PASS |
+
+---
+
+## 5. Быстрый старт: три режима запуска
+
+Все режимы работают только с тем, что вы контролируете. Внешние домены не
+используются без документированного scope и письменного разрешения.
+
+### 5.1. Локальный стенд — loopback, без прокси
 
 ```bash
 cp config.example.json config.json       # сузить scope до своего LAB-ID
 make build                               # bin/omnislash
 make daemon-build                        # bin/omnislashd
+bash lab/run-lab.sh --fallback           # :3000 / :8080, gateway :3128, stats :9090
 bash lab/e2e_smoke_test.sh               # офлайн, только loopback
+./bin/omnislashd -config examples/daemon/daemon.json -once
 ```
+
+`lab/omnislash/config.json` уже фиксирует `scope.allow_hosts = 127.0.0.1`,
+`allow_ports = [3000, 8080]` и `stats.listen = 127.0.0.1:9090`. Пул прокси
+намеренно пуст: `allow_direct: true` разрешает только loopback.
 
 Пример задания для авторизованной лаборатории:
 
@@ -301,8 +397,8 @@ bash lab/e2e_smoke_test.sh               # офлайн, только loopback
 {
   "name": "lab-clte-gpost",
   "target": {
-    "addr": "LAB-ID.web-security-academy.net:443",
-    "host": "LAB-ID.web-security-academy.net",
+    "addr": "127.0.0.1:3000",
+    "host": "127.0.0.1",
     "path": "/"
   },
   "tls": "h1",
@@ -312,18 +408,38 @@ bash lab/e2e_smoke_test.sh               # офлайн, только loopback
 }
 ```
 
+### 5.2. Сфокусированный протокольный скан — один проверенный exit на опыт
+
 ```bash
-./bin/omnislashd -config examples/daemon/daemon.json -once
-./bin/omnislash serve -config config.json -proxies proxies.txt
+./bin/omnislash scrape -config config.json -proxies proxies.txt -write proxies.checked.txt
+./bin/omnislashd -config runs/active/daemon.focused.json -full-auto
+./bin/omnislash serve -config config.json -proxies proxies.checked.txt
 ```
 
-`serve` поднимает loopback gateway (`127.0.0.1:3128`), дашборд и stats
-(`127.0.0.1:9090`), health/scrape-циклы и онлайн-обучение. Без проверенного
-прокси strict-конфигурация отказывает в dial — реальный IP не утекает.
+Admission проверяет CONNECT + TLS + точное число байт туда-обратно; `-full-auto`
+включает верхний FSM, но `Timing_Desync` не продвигает фазу без байт-уровневого
+FE-состояния. `serve` поднимает loopback gateway (`127.0.0.1:3128`), дашборд и
+stats (`127.0.0.1:9090`), health/scrape-циклы и онлайн-обучение. Без
+проверенного прокси strict-конфигурация отказывает в dial — реальный IP не
+утекает.
 
 > Важно: обычный HTTP-режим gateway парсит и пере-сериализует запросы, чтобы
 > видеть статусы. Когда важна байт-точность, используйте CONNECT или напрямую
 > `Dialer` / `Session`.
+
+### 5.3. Авторизованный бизнес-логический аудит — две капсулы + Caido
+
+```bash
+python3 osint/caido_ingest.py -i session.har --output runs/active/daemon.bizlogic.json \
+  --scope config.json --template examples/daemon/daemon-bizlogic.template.json
+export OMNI_TOKEN_A=... OMNI_TOKEN_B=... OMNI_COOKIE_A=... OMNI_COOKIE_B=...
+./bin/omnislashd -config runs/active/daemon.bizlogic.json -once
+```
+
+Секреты подтягиваются только из окружения; в шаблоне остаются плейсхолдеры
+`${OMNI_TOKEN_A}`, `${OMNI_TOKEN_B}`, `${OMNI_COOKIE_A}`, `${OMNI_COOKIE_B}`.
+Изолятор `_omni_cb` добавляется во все капсулы принудительно. Разбор полей и
+гарантий — в [docs/architecture-interview-guide.md](docs/architecture-interview-guide.md).
 
 ### Поверхности
 
@@ -366,7 +482,7 @@ omnislashd -config <daemon.json> [-once] [-job NAME] [-orchestrator] [-playbook 
 
 ---
 
-## 5. Почему это работает
+## 6. Почему это работает
 
 Механизм десинхронизации простой: два HTTP-уровня по-разному трактуют границу
 тела запроса. Один считает `Content-Length`, другой — `Transfer-Encoding`, и
@@ -399,7 +515,7 @@ omnislashd -config <daemon.json> [-once] [-job NAME] [-orchestrator] [-playbook 
 
 ---
 
-## 6. Проверка
+## 7. Проверка
 
 ```bash
 go vet ./...
@@ -427,6 +543,11 @@ git diff --check
 - [examples/daemon/README.md](examples/daemon/README.md) — лабораторные конфигурации.
 - [playbooks/README.md](playbooks/README.md) — происхождение прайоров.
 - [lab/README.md](lab/README.md) — авторизованные локальные лаборатории.
+- [docs/local-loopback-run.md](docs/local-loopback-run.md) — воспроизводимый прогон
+  целиком на `127.0.0.1` с примерами JSONL и `/stats`.
+- [docs/architecture-interview-guide.md](docs/architecture-interview-guide.md) —
+  разбор шести файлов и три задачи для код-ревью/лайвкодинга.
+- [docs/avito-triage.md](docs/avito-triage.md) — ретроспективный триаж архивных прогонов.
 
 MIT; см. [LICENSE](LICENSE). Используйте только на системах, которыми вы
 управляете или на которые имеете письменное разрешение. Если scope не ваш —
