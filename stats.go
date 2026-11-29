@@ -38,6 +38,12 @@ func ServeStats(ctx context.Context, addr string, pool *Pool, logger *slog.Logge
 		if uiOpts.TDASummary != nil {
 			stats.TDASummary = uiOpts.TDASummary()
 		}
+		if uiOpts.MathTelemetry != nil {
+			stats.MathTelemetry = uiOpts.MathTelemetry()
+		}
+		if uiOpts.MathRoutes != nil {
+			stats.MathRoutes = uiOpts.MathRoutes()
+		}
 		_ = enc.Encode(stats)
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {

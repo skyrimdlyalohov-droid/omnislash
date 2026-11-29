@@ -133,6 +133,23 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	// first pair keeps the historical timing and the estimator stays causal.
 	phaseOffset := time.Duration(0)
 	timeout := orDuration(p.Timeout, defaultTimeout)
+	csStopped := false
+	metricNoise := []float64{}
+	// The cross-module audit must observe quiet targets too. Capture the
+	// numeric-only evidence on every return path, including early stops; the
+	// score-only report is promoted by the daemon, never these sample arrays.
+	defer func() {
+		e.res.Math.CleanResiduals = append([]float64(nil), cleanResiduals...)
+		e.res.Math.MutResiduals = append([]float64(nil), mutResiduals...)
+		e.res.Math.MutLatencies = append([]float64(nil), mutLatencies...)
+		e.res.Math.MetricVectors = append([][]float64(nil), metricVectors...)
+		e.res.Math.MetricNoise = append([]float64(nil), metricNoise...)
+		e.res.Math.NoiseMS = noiseMS
+		e.res.Math.SigmaMS = sigmaMS
+		e.res.Math.Hold = hold
+		e.res.Math.CSObservations = cs.N
+		e.res.Math.CSStopped = csStopped || cs.Stop()
+	}()
 
 	for i := 0; i < pairs; i++ {
 		if err := ctx.Err(); err != nil {
@@ -286,6 +303,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			// no-shift verdict (the whole interval inside the zero band).
 			ciStop, signal := cs.ShouldStop(minRobustPairs)
 			if ciStop || eValueStop && len(cleanResiduals) >= minRobustPairs {
+				csStopped = true
 				if stats, ok := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS); ok && (signal || stats.Stop) {
 					recordRobustTiming(e, stats)
 				}
@@ -311,7 +329,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		recordRobustTiming(e, stats)
 	}
 	qualified := robustOK || stats.W2Source == "backend_tail"
-	metricNoise := []float64{noiseMS, 0.25, 64, 0.1, 0.1}
+	metricNoise = []float64{noiseMS, 0.25, 64, 0.1, 0.1}
 	if distance, ok := EvaluateCombinedShift(metricVectors, metricNoise); ok && distance > 3 {
 		qualified = true
 		addFindingOnce(e.res, Finding{Kind: "combined_weak_shift", Confidence: ConfidenceMedium,

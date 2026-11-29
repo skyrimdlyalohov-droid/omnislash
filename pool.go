@@ -577,6 +577,10 @@ type Stats struct {
 	// TDASummary is attached by the /stats handler from the latest Layer-4
 	// candidate; a pointer keeps the JSON shape unchanged when absent.
 	TDASummary *TDASummary `json:"tda_summary,omitempty"`
+	// MathTelemetry and MathRoutes are attached by the /stats handler from the
+	// daemon's score-only, per-route audit. Both are omitted when absent.
+	MathTelemetry *MathTelemetry            `json:"math_telemetry,omitempty"`
+	MathRoutes    map[string]*MathTelemetry `json:"math_routes,omitempty"`
 }
 
 // Stats returns a snapshot of all proxies.

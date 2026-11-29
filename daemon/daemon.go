@@ -86,6 +86,12 @@ type Daemon struct {
 	// latestBizLogic is the last score-only two-capsule audit, exposed on the
 	// daemon's /stats beside the topological x-ray.
 	latestBizLogic *BizLogicAudit
+	// mathMu guards the score-only cross-module audit: latestMath is the last
+	// report and mathRoutes keeps one report per tested route for the stderr
+	// table and /stats. No raw traffic is stored here.
+	mathMu     sync.Mutex
+	latestMath *omnislash.MathTelemetry
+	mathRoutes map[string]*omnislash.MathTelemetry
 	// online is the streaming feedback loop and its hot-reload state. It is
 	// nil when cfg.OnlineLearning is false.
 	online *onlineRuntime
@@ -168,6 +174,7 @@ func New(cfg *Config, exec Executor, logger *slog.Logger, audit io.Writer) (*Dae
 		slots:        make(chan struct{}, conc),
 		states:       make(map[string]*JobState, len(cfg.Jobs)),
 		bizExchanges: make(map[string][]probe.CapsuleExchange, 2),
+		mathRoutes:   make(map[string]*omnislash.MathTelemetry, len(cfg.Jobs)),
 		learning:     NewExperienceStore(""),
 		rollFn:       rand.Float64,
 		shuffleFn:    rand.Shuffle,
@@ -221,6 +228,34 @@ func (d *Daemon) LatestBizLogic() *BizLogicAudit {
 	d.bizMu.Lock()
 	defer d.bizMu.Unlock()
 	return d.latestBizLogic
+}
+
+// LatestMath returns the last score-only cross-module telemetry report.
+func (d *Daemon) LatestMath() *omnislash.MathTelemetry {
+	if d == nil {
+		return nil
+	}
+	d.mathMu.Lock()
+	defer d.mathMu.Unlock()
+	return d.latestMath
+}
+
+// LatestMathRoutes returns a snapshot of the per-route telemetry, safe for
+// /stats and the final stderr table.
+func (d *Daemon) LatestMathRoutes() map[string]*omnislash.MathTelemetry {
+	if d == nil {
+		return nil
+	}
+	d.mathMu.Lock()
+	defer d.mathMu.Unlock()
+	if len(d.mathRoutes) == 0 {
+		return nil
+	}
+	out := make(map[string]*omnislash.MathTelemetry, len(d.mathRoutes))
+	for route, report := range d.mathRoutes {
+		out[route] = report
+	}
+	return out
 }
 
 // SetUI supplies the transport context used by the embedded control UI. It is
@@ -1105,6 +1140,9 @@ type Record struct {
 	// BizLogic carries scores only; raw requests and capsule credentials stay
 	// in the in-memory Result and are never written to the audit line.
 	BizLogic *BizLogicAudit `json:"bizlogic,omitempty"`
+	// MathTelemetry is the compact score-only audit of every math module for
+	// this route. Raw samples stay in Result in memory and are never promoted.
+	MathTelemetry *omnislash.MathTelemetry `json:"math_telemetry,omitempty"`
 }
 
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {
@@ -1184,6 +1222,7 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			rec.Statuses = append(rec.Statuses, r.Status)
 		}
 		rec.BizLogic = d.observeBizLogic(j, res)
+		rec.MathTelemetry = d.observeMath(j, res)
 	}
 	// The orchestrator's sonar sees the same result the audit log records. No
 	// extra dial happens here: latency, NCD and entropy are derived from bytes
@@ -1566,6 +1605,12 @@ func (d *Daemon) serveControl(ctx context.Context) {
 		}
 		if biz := d.LatestBizLogic(); biz != nil {
 			payload["bizlogic"] = biz
+		}
+		if mathReport := d.LatestMath(); mathReport != nil {
+			payload["math_telemetry"] = mathReport
+		}
+		if routes := d.LatestMathRoutes(); len(routes) > 0 {
+			payload["math_routes"] = routes
 		}
 		_ = enc.Encode(payload)
 	})

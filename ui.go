@@ -50,6 +50,10 @@ type UIOptions struct {
 	Experience      func() any
 	// TDASummary supplies the latest topological x-ray to /stats only.
 	TDASummary func() *TDASummary
+	// MathTelemetry and MathRoutes supply the score-only cross-module audit
+	// to /stats; both are optional and never contain raw traffic.
+	MathTelemetry func() *MathTelemetry
+	MathRoutes    func() map[string]*MathTelemetry
 
 	// OnlineOptions names the files shared with research/online_loop.py.
 	// Zero values fall back to WorkDir-relative defaults.

@@ -103,6 +103,9 @@ type Result struct {
 	// TDASummary is the Layer-4 topological x-ray, computed only for candidates
 	// that already passed the sequential or multivariate layers.
 	TDASummary *omnislash.TDASummary `json:"tda_summary,omitempty"`
+	// Math is the numeric-only evidence for the cross-module audit. It is never
+	// serialized: the daemon promotes a score-only MathTelemetry report instead.
+	Math MathEvidence `json:"-"`
 }
 
 // Burst describes how a batch of requests was emitted. A single-packet attack

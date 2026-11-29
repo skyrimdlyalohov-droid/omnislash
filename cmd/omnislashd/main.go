@@ -121,11 +121,13 @@ func run() error {
 		return err
 	}
 	ui := omnislash.UIOptions{
-		Config:     transport,
-		Pool:       pool,
-		Scope:      pool.Scope(),
-		ConfigPath: cfg.OmnislashConfig,
-		TDASummary: d.LatestTDA,
+		Config:        transport,
+		Pool:          pool,
+		Scope:         pool.Scope(),
+		ConfigPath:    cfg.OmnislashConfig,
+		TDASummary:    d.LatestTDA,
+		MathTelemetry: d.LatestMath,
+		MathRoutes:    d.LatestMathRoutes,
 	}
 	ui.CaidoPush = omnislash.NewCaidoPushClient(ui)
 	if cfg.LogFile != "" {
@@ -197,7 +199,7 @@ func run() error {
 			return err
 		}
 		results, err := d.RunFullAuto(ctx)
-		emitFullAuto(results, d.CaidoPushes())
+		emitFullAuto(results, d.CaidoPushes(), d.LatestMath(), d.LatestMathRoutes())
 		if err != nil {
 			return err
 		}
@@ -215,7 +217,7 @@ func run() error {
 		} else {
 			outcomes = d.RunOnce(ctx)
 		}
-		emit(outcomes)
+		emit(outcomes, d.LatestMath(), d.LatestMathRoutes())
 		for _, out := range outcomes {
 			if !out.Success {
 				return fmt.Errorf("job %s did not reach its goal", out.Job)
@@ -249,7 +251,8 @@ func openAudit(path string) (*os.File, func(), error) {
 
 // emit prints a compact view of every outcome. The full evidence is in the
 // audit log; this is the operator-facing summary.
-func emit(outcomes []daemon.Outcome) {
+func emit(outcomes []daemon.Outcome, mathReport *omnislash.MathTelemetry,
+	mathRoutes map[string]*omnislash.MathTelemetry) {
 	type view struct {
 		Job         string            `json:"job"`
 		Success     bool              `json:"success"`
@@ -282,14 +285,17 @@ func emit(outcomes []daemon.Outcome) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(out)
+	fmt.Fprint(os.Stderr, formatMathAuditSummary(mathReport, mathRoutes))
 }
 
 // emitFullAuto prints the machine-readable verdicts on stdout and a compact,
 // significant-events-only table on stderr. A result in
 // AWAITING_HUMAN_VERIFICATION is a stop condition, not an escalation.
-func emitFullAuto(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEvent) {
+func emitFullAuto(results []daemon.FullAutoResult, pushes []daemon.CaidoPushEvent,
+	mathReport *omnislash.MathTelemetry, mathRoutes map[string]*omnislash.MathTelemetry) {
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	_ = enc.Encode(results)
 	fmt.Fprint(os.Stderr, formatFullAutoSummary(results, pushes, os.Getenv("CAIDO_PAT") != ""))
+	fmt.Fprint(os.Stderr, formatMathAuditSummary(mathReport, mathRoutes))
 }

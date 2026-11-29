@@ -7,6 +7,7 @@ import (
 	"strings"
 	"text/tabwriter"
 
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/daemon"
 )
 
@@ -138,6 +139,52 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 	writeInternalDiagnostics(&b, internal)
 	fmt.Fprintf(&b, "\ntargets=%d findings=%d raw_exchanges=%d caido_tabs=%d (transport retries omitted)\n",
 		len(results), findings, len(rawLines), len(pushes))
+	return b.String()
+}
+
+// formatMathAuditSummary renders the score-only telemetry of every tested
+// route. It prints the numeric verdict of each audited module even on quiet
+// targets, so an operator can distinguish "module ran and found nothing" from
+// "module never ran". Only scalar fields are read; no raw traffic is available
+// here and none is printed.
+func formatMathAuditSummary(latest *omnislash.MathTelemetry,
+	routes map[string]*omnislash.MathTelemetry) string {
+	var b strings.Builder
+	b.WriteString("=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\n")
+	if len(routes) == 0 && latest != nil {
+		routes = map[string]*omnislash.MathTelemetry{latest.Route: latest}
+	}
+	if len(routes) == 0 {
+		b.WriteString("no routes audited\n")
+		return b.String()
+	}
+	keys := make([]string, 0, len(routes))
+	for route := range routes {
+		keys = append(keys, route)
+	}
+	sort.Strings(keys)
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "ROUTE\tW2 loc/scale/shape/source\tCS step/stop\tMDL/BDM/JSD\tMAHAL\tTDA b0/b1/pers\tGRANGER\tKOOPMAN ms\tCECH/CHSH\tKRIPKE/LERAY/OCT\tDMRG\tCUSUM/HINF")
+	for _, key := range keys {
+		r := routes[key]
+		if r == nil {
+			continue
+		}
+		fmt.Fprintf(w, "%s\t%.3f/%.3f/%.3f/%s\t%d/%t\t%.3f/%.3f/%.3f\t%.3f\t%d/%d/%.3f\t%.3f\t%.3f\t%s/%.3f\t%d/%.3f/%d\t%.3f\t%.3f/%.3f\n",
+			clipSummary(key, 40),
+			r.W2LocationMS, r.W2ScaleMS, r.W2ShapeScore, r.W2Source,
+			r.AnytimeCSStoppedAtStep, r.AnytimeCSStopped,
+			r.MDLDeltaBits, r.BDMScore, r.JSDTokens,
+			r.MahalanobisD,
+			r.TDABeta0, r.TDABeta1, r.TDAMaxPersistence,
+			r.GrangerFStat,
+			r.KoopmanPeriodMS,
+			r.CECHStatus, r.BellCHSHS,
+			r.KripkeCountermodels, r.LeraySerreDiff, r.OctagonBoundsFound,
+			r.DMRGBestEnergy,
+			r.CUSUMScore, r.HInfBaselineMS)
+	}
+	_ = w.Flush()
 	return b.String()
 }
 

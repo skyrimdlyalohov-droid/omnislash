@@ -1103,8 +1103,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--page-size", type=int, default=100)
     parser.add_argument("--max-pages", type=int, default=50)
     parser.add_argument("--env-file", default=DEFAULT_ENV_FILE, help="fallback source of CAIDO_PAT")
+    parser.add_argument("--expand-routes", action="store_true",
+                        help="expand the map from local JS/HTML/OpenAPI/GraphQL snapshots (offline)")
+    parser.add_argument("--expander-input", action="append", default=[],
+                        help="snapshot for --expand-routes (repeatable; no network)")
+    parser.add_argument("--max-expanded-routes", type=int, default=50,
+                        help="wide config size after spectral ranking (30-50 recommended)")
     args = parser.parse_args(argv)
 
+    expansion: Dict[str, Any] = {}
     try:
         scope = load_scope(args.scope)
         if args.live:
@@ -1129,6 +1136,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             stats[f"token_synth_{key}"] = value
         if args.max_routes > 0:
             routes = routes[: args.max_routes]
+        if args.expand_routes:
+            if not args.expander_input:
+                parser.error("--expand-routes requires at least one --expander-input")
+            try:
+                from route_expander import expand_routes
+            except ImportError:  # imported as osint.caido_ingest from repo root
+                from osint.route_expander import expand_routes
+            routes, expansion = expand_routes(
+                args.expander_input, scope, base_routes=routes, limit=args.max_expanded_routes
+            )
         written = build_daemon_config(args.template, args.output, routes)
     except IngestError as exc:
         print(f"caido_ingest: {exc}", file=sys.stderr)
@@ -1138,6 +1155,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "output": written,
         "routes": len(routes),
         "stats": dict(stats),
+        "route_expansion": expansion,
         "token_extractors": extractors,
         "top_routes": [
             {"host": r["host"], "path": r["path"], "score": r["score"], "statuses": r["statuses"]}

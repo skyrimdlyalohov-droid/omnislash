@@ -160,6 +160,11 @@ func (p *Proxy) observeCUSUM(now time.Time, latency time.Duration) {
 	x := float64(latency.Microseconds()) / 1000.0
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.hinf == nil {
+		noise := math.Max(p.cusumDeltaMS, 1)
+		p.hinf = NewHInfFilter(2, noise/2, noise)
+	}
+	p.hinf.Update(x)
 	if !p.cusumReady {
 		p.cusum = NewCUSUM(x, p.cusumDeltaMS, p.cusumThresholdMS)
 		p.cusumReady = true

@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/daemon"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
@@ -117,5 +118,35 @@ func TestFormatFullAutoSummaryRawExchangeWithoutPAT(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Fatalf("summary missing %q:\n%s", want, got)
 		}
+	}
+}
+
+func TestFormatMathAuditSummaryListsEveryRoute(t *testing.T) {
+	routes := map[string]*omnislash.MathTelemetry{
+		"127.0.0.1/api/v1/orders": {
+			Route: "127.0.0.1/api/v1/orders", W2Source: "location_shift",
+			AnytimeCSStoppedAtStep: 5, CECHStatus: "H1", TDABeta0: 1,
+		},
+		"127.0.0.1/internal/bridge": {
+			Route: "127.0.0.1/internal/bridge", W2Source: "backend_tail",
+		},
+	}
+	got := formatMathAuditSummary(routes["127.0.0.1/api/v1/orders"], routes)
+	for _, want := range []string{
+		"MATH & ALGORITHMIC TELEMETRY SUMMARY",
+		"127.0.0.1/api/v1/orders",
+		"127.0.0.1/internal/bridge",
+		"location_shift", "backend_tail", "H1",
+		"W2 loc/scale/shape/source", "MDL/BDM/JSD", "CECH/CHSH", "DMRG", "CUSUM/HINF",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("math summary missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Index(got, "127.0.0.1/api/v1/orders") > strings.Index(got, "127.0.0.1/internal/bridge") {
+		t.Errorf("routes are not sorted:\n%s", got)
+	}
+	if empty := formatMathAuditSummary(nil, nil); !strings.Contains(empty, "no routes audited") {
+		t.Errorf("empty summary = %q", empty)
 	}
 }

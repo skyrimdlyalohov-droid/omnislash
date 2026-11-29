@@ -59,6 +59,9 @@ type Proxy struct {
 	cusumDeltaMS     float64
 	cusumThresholdMS float64
 	cusumCooldown    time.Duration
+	// hinf is the robust latency baseline published as math_telemetry. It is
+	// read-only telemetry: it never changes proxy admission or cooldown.
+	hinf *HInfFilter
 }
 
 // Proxy tiers. Sniper proxies are reserved for final synchronized series and
@@ -522,6 +525,7 @@ type ProxyStats struct {
 	CUSUMThreshold      float64    `json:"cusum_threshold,omitempty"`
 	CUSUMTrips          int        `json:"cusum_trips,omitempty"`
 	CUSUMFailureScore   float64    `json:"cusum_failure_score,omitempty"`
+	HInfBaselineMS      float64    `json:"hinf_baseline_ms,omitempty"`
 }
 
 func (p *Proxy) stats(now time.Time) ProxyStats {
@@ -551,6 +555,9 @@ func (p *Proxy) stats(now time.Time) ProxyStats {
 		s.CUSUMThreshold = p.cusum.Threshold()
 		s.CUSUMTrips = p.cusum.Trips()
 		s.CUSUMFailureScore = p.cusum.FailureScore()
+	}
+	if p.hinf != nil {
+		s.HInfBaselineMS = p.hinf.Estimate()
 	}
 	if !p.cooldownUntil.IsZero() {
 		t := p.cooldownUntil
