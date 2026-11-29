@@ -79,6 +79,13 @@ type Daemon struct {
 	// latestTDA is the most recent topological x-ray, exposed on /stats only.
 	tdaMu     sync.Mutex
 	latestTDA *omnislash.TDASummary
+	// bizExchanges keeps a bounded tail of captured exchanges per capsule so
+	// the two-capsule algebra can be evaluated without a second dial.
+	bizMu        sync.Mutex
+	bizExchanges map[string][]probe.CapsuleExchange
+	// latestBizLogic is the last score-only two-capsule audit, exposed on the
+	// daemon's /stats beside the topological x-ray.
+	latestBizLogic *BizLogicAudit
 	// online is the streaming feedback loop and its hot-reload state. It is
 	// nil when cfg.OnlineLearning is false.
 	online *onlineRuntime
@@ -153,16 +160,17 @@ func New(cfg *Config, exec Executor, logger *slog.Logger, audit io.Writer) (*Dae
 		conc = 1
 	}
 	d := &Daemon{
-		cfg:       *cfg,
-		exec:      exec,
-		log:       logger,
-		audit:     audit,
-		now:       time.Now,
-		slots:     make(chan struct{}, conc),
-		states:    make(map[string]*JobState, len(cfg.Jobs)),
-		learning:  NewExperienceStore(""),
-		rollFn:    rand.Float64,
-		shuffleFn: rand.Shuffle,
+		cfg:          *cfg,
+		exec:         exec,
+		log:          logger,
+		audit:        audit,
+		now:          time.Now,
+		slots:        make(chan struct{}, conc),
+		states:       make(map[string]*JobState, len(cfg.Jobs)),
+		bizExchanges: make(map[string][]probe.CapsuleExchange, 2),
+		learning:     NewExperienceStore(""),
+		rollFn:       rand.Float64,
+		shuffleFn:    rand.Shuffle,
 	}
 	if cfg.IsLearningEnabled() {
 		d.learning = NewExperienceStore(cfg.LogFile)
@@ -203,6 +211,16 @@ func (d *Daemon) LatestTDA() *omnislash.TDASummary {
 	d.tdaMu.Lock()
 	defer d.tdaMu.Unlock()
 	return d.latestTDA
+}
+
+// LatestBizLogic returns the last score-only two-capsule audit for /stats.
+func (d *Daemon) LatestBizLogic() *BizLogicAudit {
+	if d == nil {
+		return nil
+	}
+	d.bizMu.Lock()
+	defer d.bizMu.Unlock()
+	return d.latestBizLogic
 }
 
 // SetUI supplies the transport context used by the embedded control UI. It is
@@ -1084,6 +1102,9 @@ type Record struct {
 	Result           *probe.Result `json:"result,omitempty"`
 	// TDASummary is promoted from Result for Python audit readers.
 	TDASummary *omnislash.TDASummary `json:"tda_summary,omitempty"`
+	// BizLogic carries scores only; raw requests and capsule credentials stay
+	// in the in-memory Result and are never written to the audit line.
+	BizLogic *BizLogicAudit `json:"bizlogic,omitempty"`
 }
 
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {
@@ -1162,6 +1183,7 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		for _, r := range res.Responses {
 			rec.Statuses = append(rec.Statuses, r.Status)
 		}
+		rec.BizLogic = d.observeBizLogic(j, res)
 	}
 	// The orchestrator's sonar sees the same result the audit log records. No
 	// extra dial happens here: latency, NCD and entropy are derived from bytes
@@ -1455,6 +1477,8 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			Hold:             hold,
 			Timeout:          timeout,
 			NeighborShiftNCD: ncd,
+			RobustAlpha:      j.RobustAlpha,
+			AnomalyShiftMS:   j.AnomalyShiftMS,
 		}, nil
 	case "gadget":
 		headers := append([]string(nil), j.GadgetHeaders...)
@@ -1525,6 +1549,25 @@ func (d *Daemon) serveControl(ctx context.Context) {
 			return
 		}
 		_ = enc.Encode(map[string]any{"enabled": d.cfg.IsLearningEnabled(), "cells": d.learning.Summary()})
+	})
+	// /stats is the evidence-oriented view for the dashboard: job states plus
+	// the latest topological and two-capsule summaries. The transport gateway
+	// keeps its own /stats for pool counters.
+	mux.HandleFunc("/stats", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		enc := json.NewEncoder(w)
+		enc.SetIndent("", "  ")
+		payload := map[string]any{
+			"generated_at": d.now(),
+			"jobs":         d.Status(),
+		}
+		if tda := d.LatestTDA(); tda != nil {
+			payload["tda_summary"] = tda
+		}
+		if biz := d.LatestBizLogic(); biz != nil {
+			payload["bizlogic"] = biz
+		}
+		_ = enc.Encode(payload)
 	})
 
 	// The dashboard shares this control server; legacy JSON routes above stay

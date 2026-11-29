@@ -63,6 +63,10 @@ type Config struct {
 	// pipeline. It is off unless -full-auto or full_auto.enabled is set.
 	FullAuto FullAutoConfig `json:"full_auto,omitempty"`
 
+	// BizLogic declares the two-capsule authorized audit contour. Secrets are
+	// read from the whitelisted OMNI_* environment variables at load time.
+	BizLogic BizLogicConfig `json:"bizlogic,omitempty"`
+
 	Jobs []JobConfig `json:"jobs"`
 }
 
@@ -392,6 +396,11 @@ type JobConfig struct {
 	JitterMaxIQR     omnislash.Duration `json:"jitter_max_iqr"`
 	Hold             omnislash.Duration `json:"hold"`
 	NeighborShiftNCD float64            `json:"neighbor_shift_ncd"`
+	// RobustAlpha is the e-value false-alarm level; AnomalyShiftMS raises the
+	// band that triggers an early sequential stop. Both are optional: the probe
+	// keeps its conservative defaults when they are zero.
+	RobustAlpha    float64 `json:"robust_alpha,omitempty"`
+	AnomalyShiftMS float64 `json:"anomaly_shift_ms,omitempty"`
 
 	// Gadget discovery fields. An empty GadgetMode means chained: the job is
 	// only meaningful after FE_Closed_BE_Waiting. "standalone" and
@@ -430,6 +439,10 @@ func LoadConfig(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("daemon: read config: %w", err)
 	}
+	b, err = expandBizLogicEnv(b)
+	if err != nil {
+		return nil, err
+	}
 	var cfg Config
 	if err := json.Unmarshal(b, &cfg); err != nil {
 		return nil, fmt.Errorf("daemon: parse %s: %w", path, err)
@@ -448,6 +461,9 @@ func LoadConfig(path string) (*Config, error) {
 	cfg.OnlinePaths.StatusPath = resolvePath(base, cfg.OnlinePaths.StatusPath)
 	cfg.OnlinePaths.ControlPath = resolvePath(base, cfg.OnlinePaths.ControlPath)
 	cfg.FullAuto.PoCDir = resolvePath(base, cfg.FullAuto.PoCDir)
+	if err := applyBizLogic(&cfg); err != nil {
+		return nil, err
+	}
 	if err := cfg.Validate(); err != nil {
 		return nil, err
 	}

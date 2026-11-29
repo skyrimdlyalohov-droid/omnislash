@@ -1,0 +1,72 @@
+{
+  "omnislash_config": "config.lab.json",
+  "proxies": "",
+  "log_file": "",
+  "poll_interval": "2s",
+  "concurrency": 1,
+  "exit_on_success": false,
+  "control_addr": "127.0.0.1:7783",
+  "learning_enabled": false,
+  "online_learning": false,
+  "bizlogic": {
+    "enabled": true,
+    "isolator": "4e7b0d92a1f6c835",
+    "capsules": [
+      {
+        "id": "user_a",
+        "token_env": "OMNI_TOKEN_A",
+        "cookie_env": "OMNI_COOKIE_A",
+        "headers": {
+          "Authorization": "Bearer ${OMNI_TOKEN_A}",
+          "Cookie": "${OMNI_COOKIE_A}"
+        }
+      },
+      {
+        "id": "user_b",
+        "token_env": "OMNI_TOKEN_B",
+        "cookie_env": "OMNI_COOKIE_B",
+        "headers": {
+          "Authorization": "Bearer ${OMNI_TOKEN_B}",
+          "Cookie": "${OMNI_COOKIE_B}"
+        }
+      }
+    ],
+    "features": {
+      "kripke_joyal": true,
+      "leray_serre": true,
+      "octagon": true,
+      "egraph_json": true,
+      "myerson_pacer": true,
+      "dmrg_qubo": true,
+      "scm": true
+    }
+  },
+  "jobs": [
+    {
+      "name": "user_a",
+      "enabled": true,
+      "target": { "addr": "127.0.0.1:3000", "host": "127.0.0.1", "path": "/" },
+      "tls": "h1",
+      "probe": "gadget",
+      "gadget_mode": "standalone",
+      "gadget_headers": ["X-Forwarded-Host", "X-Original-URL"],
+      "attempts": 1,
+      "interval": "30s",
+      "timeout": "8s",
+      "idle": "2s"
+    },
+    {
+      "name": "user_b",
+      "enabled": true,
+      "target": { "addr": "127.0.0.1:8080", "host": "127.0.0.1", "path": "/" },
+      "tls": "h1",
+      "probe": "gadget",
+      "gadget_mode": "standalone",
+      "gadget_headers": ["X-Forwarded-Host", "X-Original-URL"],
+      "attempts": 1,
+      "interval": "30s",
+      "timeout": "8s",
+      "idle": "2s"
+    }
+  ]
+}
