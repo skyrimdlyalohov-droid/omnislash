@@ -107,17 +107,16 @@ func (d *Daemon) observeBizLogic(job *JobConfig, res *probe.Result) *BizLogicAud
 	if audit.PairCount == 0 {
 		return audit
 	}
-	for i := 0; i < audit.PairCount; i++ {
-		score, mdl, jsd, shape := probe.CommutativityDefect(owner[i], other[i])
-		audit.Commutativity = &BizLogicCommutativity{
-			ObjectID: owner[i].ObjectID,
-			Route:    owner[i].Route,
-			Score:    score,
-			MDL:      mdl,
-			JSD:      jsd,
-			W2Shape:  shape,
-		}
-		break
+	// Both capsule tails are ordered by capture time, so index 0 is the same
+	// logical object in each identity and gives the most recent comparison.
+	score, mdl, jsd, shape := probe.CommutativityDefect(owner[0], other[0])
+	audit.Commutativity = &BizLogicCommutativity{
+		ObjectID: owner[0].ObjectID,
+		Route:    owner[0].Route,
+		Score:    score,
+		MDL:      mdl,
+		JSD:      jsd,
+		W2Shape:  shape,
 	}
 	if d.cfg.BizLogic.Features.KripkeJoyal || d.cfg.BizLogic.Features.Octagon {
 		for _, finding := range probe.AnalyzeDualCapsule(
