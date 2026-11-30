@@ -29,6 +29,13 @@ type Executor interface {
 	Run(ctx context.Context, target probe.Target, p probe.Probe, tlsMode string) (*probe.Result, error)
 }
 
+// transportRetrier is implemented by an Executor that already rotates and
+// retries proxy-only transport failures internally. Full-auto consults it so
+// one failure cannot be multiplied by two stacked retry loops.
+type transportRetrier interface {
+	RetriesTransport() bool
+}
+
 // proxyWaiter is implemented by the production RunnerSet. It lets the daemon
 // wait for the health checker instead of failing when every exit is cooling
 // down. Test executors may omit it.
@@ -1211,7 +1218,10 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			rec.Outcome = string(OutcomeEngineFault)
 		}
 		rec.Findings = res.Findings
-		rec.Result = res
+		// The audit line is the only copy that leaves the process. Redact
+		// capsule credentials here; the in-memory Result keeps the real bytes
+		// for solvers, PoC files and the explicit local Caido push.
+		rec.Result = d.redactResult(res)
 		if res.TDASummary != nil {
 			rec.TDASummary = res.TDASummary
 			d.tdaMu.Lock()
@@ -1548,6 +1558,52 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			SuccessContains: j.SuccessContains,
 			Timeout:         timeout,
 		}, nil
+	case "wcd-path-delimiter":
+		return &probe.WCDPathDelimiterProbe{
+			Delimiters:  append([]string(nil), j.WCDDelimiters...),
+			Verify:      j.WCDVerify,
+			Threshold:   j.WCDThreshold,
+			MaxRequests: j.Count,
+			OOB:         j.OOB,
+			Timeout:     timeout,
+		}, nil
+	case "error-schema-miner":
+		return &probe.SchemaMinerProbe{
+			Seeds:       append([]string(nil), j.SchemaSeeds...),
+			Method:      j.Method,
+			MaxFields:   j.SchemaMaxFields,
+			MaxRequests: j.SchemaMaxRequests,
+			OOB:         j.OOB,
+			Timeout:     timeout,
+		}, nil
+	case "idor-entropy-diff":
+		return &probe.IDOREntropyProbe{
+			ObjectID:   j.IDORObjectID,
+			MassFields: append([]string(nil), j.IDORMassFields...),
+			AllowWrite: j.IDORAllowWrite,
+			OOB:        j.OOB,
+			Method:     j.Method,
+			Body:       j.Body,
+			MaxPairs:   j.IDORMaxPairs,
+			Threshold:  j.IDORThreshold,
+			Timeout:    timeout,
+		}, nil
+	case "h2-binary-smuggle":
+		return &probe.H2BinarySmuggleProbe{
+			Modes:           append([]string(nil), j.H2BinaryModes...),
+			Authority:       j.Authority,
+			Path:            j.Path,
+			Scheme:          j.Scheme,
+			DeclaredLength:  j.DeclaredLength,
+			SmuggledBody:    j.SmuggledBody,
+			PseudoTarget:    j.H2BinaryPseudoTarget,
+			Tag:             j.H2BinaryTag,
+			OOB:             j.OOB,
+			SuccessContains: j.SuccessContains,
+			Attempts:        j.attempts(),
+			Timeout:         timeout,
+			Idle:            idle,
+		}, nil
 	default:
 		return nil, fmt.Errorf("daemon: unsupported probe %q", j.Probe)
 	}
@@ -1668,6 +1724,11 @@ type RunnerSet struct {
 func NewRunnerSet(d *omnislash.Dialer) *RunnerSet {
 	return &RunnerSet{None: probe.NewRunner(d), H1: probe.NewRunner(d), H2: probe.NewRunner(d), dialer: d}
 }
+
+// RetriesTransport marks the production executor as the owner of transport
+// retries. Runner already rotates to a fresh healthy proxy on proxy-only
+// failures; full-auto must not stack a second retry loop on top of it.
+func (s *RunnerSet) RetriesTransport() bool { return s != nil }
 
 // WaitForProxy implements the daemon's graceful-degradation hook.
 func (s *RunnerSet) WaitForProxy(ctx context.Context) error {

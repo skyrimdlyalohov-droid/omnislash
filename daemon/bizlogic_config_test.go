@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,6 +128,74 @@ func TestBizLogicTemplateLoadsWithEnvironment(t *testing.T) {
 	}
 }
 
+func TestCapsuleForJobMapsSeamSuffixes(t *testing.T) {
+	cases := map[string]string{
+		"user_a":              "user_a",
+		"user_b":              "user_b",
+		"user_a.v1_login":     "user_a",
+		"user_b.graphql":      "user_b",
+		"user_a.sso-redirect": "user_a",
+		"standalone-gadget":   "",
+		"user_c.v1":           "",
+		"user_a.":             "",
+		"user_a.bad name":     "",
+	}
+	for name, want := range cases {
+		if got := capsuleForJob(name); got != want {
+			t.Errorf("capsuleForJob(%q) = %q, want %q", name, got, want)
+		}
+	}
+}
+
+func TestBizLogicSuffixedJobsGetIsolator(t *testing.T) {
+	t.Setenv("OMNI_TOKEN_A", "token-a")
+	t.Setenv("OMNI_COOKIE_A", "cookie-a")
+	t.Setenv("OMNI_TOKEN_B", "token-b")
+	t.Setenv("OMNI_COOKIE_B", "cookie-b")
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(bizLogicJSON(`{}`)), &raw); err != nil {
+		t.Fatal(err)
+	}
+	base := raw["jobs"].([]any)[0].(map[string]any)
+	jobs := []any{}
+	for _, seam := range []struct{ name, path string }{
+		{"user_a.v1_login", "/api/v1/users/login"},
+		{"user_b.v1_login", "/api/v1/users/login"},
+		{"user_a.graphql", "/graphql/users"},
+		{"user_b.graphql", "/graphql/users"},
+	} {
+		job := map[string]any{}
+		for k, v := range base {
+			job[k] = v
+		}
+		job["name"] = seam.name
+		job["target"] = map[string]any{
+			"addr": "127.0.0.1:3000", "host": "127.0.0.1", "path": seam.path,
+		}
+		jobs = append(jobs, job)
+	}
+	raw["jobs"] = jobs
+	body, err := json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := LoadConfig(writeBizLogicConfig(t, string(body)))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if len(cfg.Jobs) != 4 {
+		t.Fatalf("jobs = %d, want 4", len(cfg.Jobs))
+	}
+	for i := range cfg.Jobs {
+		if capsuleForJob(cfg.Jobs[i].Name) == "" {
+			t.Fatalf("job %q lost its capsule mapping", cfg.Jobs[i].Name)
+		}
+		if !strings.Contains(cfg.Jobs[i].Target.Path, "_omni_cb=4e7b0d92a1f6c835") {
+			t.Fatalf("job %q path lacks forced isolator: %q", cfg.Jobs[i].Name, cfg.Jobs[i].Target.Path)
+		}
+	}
+}
+
 func TestBizLogicConfigIsDisabledByDefault(t *testing.T) {
 	path := writeBizLogicConfig(t, strings.Replace(bizLogicJSON(`{}`), `"enabled": true`, `"enabled": false`, 1))
 	cfg, err := LoadConfig(path)
@@ -140,5 +209,25 @@ func TestBizLogicConfigIsDisabledByDefault(t *testing.T) {
 		if strings.Contains(cfg.Jobs[i].Target.Path, "_omni_cb=4e7b0d92a1f6c835") {
 			t.Fatalf("disabled contour must not rewrite job %q", cfg.Jobs[i].Name)
 		}
+	}
+}
+
+func TestBizLogicConfigExpandsOOBHostPlaceholder(t *testing.T) {
+	t.Setenv("OMNI_TOKEN_A", "token-a")
+	t.Setenv("OMNI_COOKIE_A", "cookie-a")
+	t.Setenv("OMNI_TOKEN_B", "token-b")
+	t.Setenv("OMNI_COOKIE_B", "cookie-b")
+	t.Setenv("OMNI_OOB_HOST", "oob.example.test")
+
+	headers := `{"X-Collision":"${OMNI_OOB_HOST}"}`
+	cfg, err := LoadConfig(writeBizLogicConfig(t, bizLogicJSON(headers)))
+	if err != nil {
+		t.Fatalf("LoadConfig: %v", err)
+	}
+	if got := cfg.BizLogic.Capsules[0].Headers["X-Collision"]; got != "oob.example.test" {
+		t.Fatalf("OOB placeholder not expanded: %q", got)
+	}
+	if !allowedBizLogicPlaceholders["OMNI_OOB_HOST"] || allowedBizLogicEnv["OMNI_OOB_HOST"] {
+		t.Fatal("OOB host must expand but must not be usable as a capsule token source")
 	}
 }

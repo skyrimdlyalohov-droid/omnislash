@@ -457,7 +457,8 @@ func TestFullAutoRoutesKeepTheirPaths(t *testing.T) {
 		t.Fatalf("targets = %+v, want %+v", got, want)
 	}
 	for i := range want {
-		if got[i] != want[i] {
+		if got[i].Addr != want[i].Addr || got[i].Host != want[i].Host ||
+			got[i].Path != want[i].Path || len(got[i].Headers) != 0 {
 			t.Fatalf("targets[%d] = %+v, want %+v", i, got[i], want[i])
 		}
 	}

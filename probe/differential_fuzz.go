@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"strings"
 	"time"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
+	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 )
 
 // DifferentialFuzzProbe performs paired clean/mutated measurements with
@@ -135,6 +137,8 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	timeout := orDuration(p.Timeout, defaultTimeout)
 	csStopped := false
 	metricNoise := []float64{}
+	var lastCleanReq, lastMutReq []byte
+	var lastMutationName string
 	// The cross-module audit must observe quiet targets too. Capture the
 	// numeric-only evidence on every return path, including early stops; the
 	// score-only report is promoted by the daemon, never these sample arrays.
@@ -163,6 +167,9 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			continue
 		}
 		cleanReq := buildCleanRequest(target)
+		lastCleanReq = append(lastCleanReq[:0], cleanReq...)
+		lastMutReq = append(lastMutReq[:0], mutReq...)
+		lastMutationName = mutationName
 
 		cleanFirst := PairOrder()
 		type sample struct {
@@ -334,6 +341,14 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		qualified = true
 		addFindingOnce(e.res, Finding{Kind: "combined_weak_shift", Confidence: ConfidenceMedium,
 			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5", distance)})
+		if len(lastMutReq) > 0 {
+			e.res.RawPair = &RawPair{
+				Clean:    string(lastCleanReq),
+				Mutated:  string(lastMutReq),
+				Minimal:  string(minimalDifferentialRequest(lastMutReq)),
+				Mutation: lastMutationName,
+			}
+		}
 	}
 	// Layer 4 is expensive: run it only for candidates that survived Layers 2/3.
 	if qualified && len(mutLatencies) >= 4 {
@@ -437,8 +452,31 @@ func responseStructuralShift(base []byte, baseContentType string, sample *Respon
 
 func buildCleanRequest(target Target) []byte {
 	p := AppendCacheBuster(target.RequestPath())
-	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", p, target.HostHeader())
+	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", p, target.HostHeader(), targetHeaderBlock(target))
 	return []byte(req)
+}
+
+// minimalDifferentialRequest runs the same AST-ddmin pass the smuggle chain
+// uses, but keeps the framing ambiguity that produced the shift instead of a
+// generic marker. The result is what a human pastes into Caido Replay.
+func minimalDifferentialRequest(raw []byte) []byte {
+	ast := obfuscation.ParseRequestAST(raw)
+	if len(ast.Headers) == 0 && len(ast.FramingMeta) == 0 {
+		return raw
+	}
+	preserves := func(candidate obfuscation.RequestAST) bool {
+		rendered := strings.ToLower(string(candidate.Render()))
+		return strings.Contains(rendered, "transfer-encoding:") ||
+			obfuscation.HasFramingConflict(candidate)
+	}
+	if !preserves(ast) {
+		return raw
+	}
+	minimal := obfuscation.MinimizeASTPayload(ast, preserves).Render()
+	if len(minimal) == 0 {
+		return raw
+	}
+	return minimal
 }
 
 // Ensure interfaces.

@@ -146,6 +146,7 @@ func (p *GadgetProbe) executeSingle(ctx context.Context, target Target, conn net
 		rawhttp.Header{Key: "User-Agent", Value: "omnislash-probe/1"},
 		rawhttp.Header{Key: "Connection", Value: "keep-alive"},
 	)
+	headers = appendTargetHeaders(headers, target)
 	headers = append(headers, p.Gadget.Headers...)
 	payload, err := render(requestSpec{Method: method, Path: path, Headers: headers, Body: p.Gadget.Body})
 	if err != nil {

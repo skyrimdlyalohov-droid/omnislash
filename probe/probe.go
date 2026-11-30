@@ -52,6 +52,11 @@ type Target struct {
 	Addr string
 	Host string
 	Path string
+	// Headers are identity headers injected into every request a probe builds
+	// from this target (for example the two authorized bizlogic capsules). They
+	// are never written to the JSONL audit or stderr; RedactResult strips their
+	// values before serialization.
+	Headers []Header
 	// SafePOSTBody is a pre-approved, read-only body used only by POST framing
 	// mutations on paths explicitly listed in safe_post_paths. Empty keeps the
 	// historical terminal chunk ("0\r\n\r\n") for backward compatibility.
@@ -106,6 +111,20 @@ type Result struct {
 	// Math is the numeric-only evidence for the cross-module audit. It is never
 	// serialized: the daemon promotes a score-only MathTelemetry report instead.
 	Math MathEvidence `json:"-"`
+	// RawPair is the replayable clean/mutated pair plus the AST-ddmin minimal
+	// request for a multivariate shift. It is only populated when the detector
+	// actually fires, so a quiet target does not grow the audit line.
+	RawPair *RawPair `json:"raw_pair,omitempty"`
+}
+
+// RawPair is the evidence a human needs to confirm a multivariate parser or
+// cache shift in Caido Replay: the control request, the mutated request that
+// moved the metrics, and the smallest request that preserves the ambiguity.
+type RawPair struct {
+	Clean    string `json:"clean"`
+	Mutated  string `json:"mutated"`
+	Minimal  string `json:"minimal"`
+	Mutation string `json:"mutation,omitempty"`
 }
 
 // Burst describes how a batch of requests was emitted. A single-packet attack

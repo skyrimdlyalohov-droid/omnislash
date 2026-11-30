@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -46,11 +47,27 @@ type BizLogicConfig struct {
 }
 
 var (
-	bizLogicEnvVar = regexp.MustCompile(`\$\{(OMNI_(?:TOKEN|COOKIE)_(?:A|B))\}`)
+	bizLogicEnvVar = regexp.MustCompile(`\$\{(OMNI_(?:TOKEN|COOKIE)_(?:A|B)|OMNI_OOB_HOST)\}`)
 	bizLogicAnyVar = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
 	bizLogicHex16  = regexp.MustCompile(`^[0-9a-f]{16}$`)
+	// A job may carry a seam suffix (user_a.v1_login) so a single config can
+	// pair both capsules on several routes while job names stay unique.
+	bizLogicJobName = regexp.MustCompile(`^user_([ab])(?:\.[a-z0-9][a-z0-9_-]{0,31})?$`)
 )
 
+// capsuleForJob maps both a bare capsule name and a suffixed seam name to the
+// capsule that owns the job. Names outside the two-capsule contour return "".
+func capsuleForJob(name string) string {
+	match := bizLogicJobName.FindStringSubmatch(strings.TrimSpace(name))
+	if match == nil {
+		return ""
+	}
+	return "user_" + match[1]
+}
+
+// allowedBizLogicEnv names only the four capsule secrets. A collision domain
+// may appear in a header template but must never be mistaken for a capsule
+// token source, so it is whitelisted for expansion only.
 var allowedBizLogicEnv = map[string]bool{
 	"OMNI_TOKEN_A":  true,
 	"OMNI_TOKEN_B":  true,
@@ -58,8 +75,17 @@ var allowedBizLogicEnv = map[string]bool{
 	"OMNI_COOKIE_B": true,
 }
 
-// expandBizLogicEnv replaces only the four whitelisted OMNI_* variables in the
-// raw config JSON. Values are JSON-escaped before substitution, so a token
+var allowedBizLogicPlaceholders = map[string]bool{
+	"OMNI_TOKEN_A":  true,
+	"OMNI_TOKEN_B":  true,
+	"OMNI_COOKIE_A": true,
+	"OMNI_COOKIE_B": true,
+	"OMNI_OOB_HOST": true,
+}
+
+// expandBizLogicEnv replaces only the whitelisted OMNI_* variables in the raw
+// config JSON: four capsule secrets plus the optional OOB collision host.
+// Values are JSON-escaped before substitution, so a token
 // containing quotes or backslashes cannot break the document. Unknown names
 // and missing values are hard errors: a template must never be run with
 // literal placeholders or with an unrelated environment variable.
@@ -68,7 +94,7 @@ func expandBizLogicEnv(raw []byte) ([]byte, error) {
 	out := bizLogicEnvVar.ReplaceAllFunc(raw, func(m []byte) []byte {
 		name := string(m[2 : len(m)-1])
 		value := os.Getenv(name)
-		if !allowedBizLogicEnv[name] {
+		if !allowedBizLogicPlaceholders[name] {
 			if problem == "" {
 				problem = fmt.Sprintf("unsupported environment placeholder %s", name)
 			}
@@ -86,7 +112,7 @@ func expandBizLogicEnv(raw []byte) ([]byte, error) {
 	if problem == "" {
 		for _, m := range bizLogicAnyVar.FindAll(raw, -1) {
 			name := string(m[2 : len(m)-1])
-			if !allowedBizLogicEnv[name] {
+			if !allowedBizLogicPlaceholders[name] {
 				problem = fmt.Sprintf("unsupported environment placeholder %s", name)
 				break
 			}
@@ -131,6 +157,12 @@ func applyBizLogic(cfg *Config) error {
 			if strings.Contains(value, "${") {
 				return fmt.Errorf("daemon: capsule %q: unresolved placeholder in header %q", capsule.ID, name)
 			}
+			if !validCapsuleHeaderName(name) {
+				return fmt.Errorf("daemon: capsule %q: invalid header name %q", capsule.ID, name)
+			}
+			if strings.ContainsAny(value, "\r\n") {
+				return fmt.Errorf("daemon: capsule %q: header %q contains a line break", capsule.ID, name)
+			}
 		}
 	}
 	if len(seen) != 2 {
@@ -143,13 +175,57 @@ func applyBizLogic(cfg *Config) error {
 	}
 	for i := range cfg.Jobs {
 		job := &cfg.Jobs[i]
-		if !seen[job.Name] {
+		if capsuleForJob(job.Name) == "" {
 			continue
 		}
 		job.Target.Path = forceCacheBuster(job.Target.Path, bc.Isolator)
 		if job.Path != "" {
 			job.Path = forceCacheBuster(job.Path, bc.Isolator)
 		}
+		job.Target.Headers = capsuleHeaderList(bc, capsuleForJob(job.Name))
+	}
+	return nil
+}
+
+// validCapsuleHeaderName rejects names that could split the header block or
+// smuggle a second request into an authorized capsule.
+func validCapsuleHeaderName(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '-', r == '_', r == '.', r == '!', r == '#', r == '$', r == '%',
+			r == '&', r == '\'', r == '*', r == '+', r == '^', r == '`', r == '|', r == '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// capsuleHeaderList converts the map into an ordered []probe.Header. Order is
+// deterministic so the exact request bytes are reproducible across runs.
+func capsuleHeaderList(bc *BizLogicConfig, id string) []probe.Header {
+	if bc == nil || id == "" {
+		return nil
+	}
+	for _, capsule := range bc.Capsules {
+		if capsule.ID != id {
+			continue
+		}
+		keys := make([]string, 0, len(capsule.Headers))
+		for key := range capsule.Headers {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		out := make([]probe.Header, 0, len(keys))
+		for _, key := range keys {
+			out = append(out, probe.Header{Key: key, Value: capsule.Headers[key]})
+		}
+		return out
 	}
 	return nil
 }

@@ -93,6 +93,8 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 			{Key: "Connection", Value: "keep-alive"},
 		},
 	}
+	spec.Headers = appendTargetHeaders(spec.Headers, target)
+	injected := targetHeaderBlock(target)
 	mut := Mutation{Name: name, Category: "unknown"}
 
 	switch name {
@@ -109,17 +111,17 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 	case "space_before_colon":
 		// Render manually to preserve "Header : value"
 		mut = Mutation{Name: name, Category: "separator", Description: "space before colon"}
-		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent : omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", spec.Path, target.HostHeader())
+		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent : omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", spec.Path, target.HostHeader(), injected)
 		return []byte(raw), mut, nil
 	case "cl_te_duplicate":
 		mut = Mutation{Name: name, Category: "framing", Description: "CL/TE duplicate"}
 		body := safePOSTBody(target)
-		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), len(body), body)
+		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: identity\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, len(body), body)
 		return []byte(raw), mut, nil
 	case "te_obfuscation":
 		mut = Mutation{Name: name, Category: "framing", Description: "TE obfuscation"}
 		body := safePOSTBody(target)
-		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: xchunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), len(body), body)
+		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nContent-Length: %d\r\nTransfer-Encoding: xchunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, len(body), body)
 		return []byte(raw), mut, nil
 	case "chunk_extensions":
 		// GET keeps the differential pair read-only. The chunk extension is the
@@ -127,14 +129,14 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 		// disagree about where the request body ends.
 		mut = Mutation{Name: name, Category: "framing", Description: "GET body with a chunk extension"}
 		body := "1;omnislash=1\r\nX\r\n0\r\n\r\n"
-		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), body)
+		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, body)
 		return []byte(raw), mut, nil
 	case "boundary_shift":
 		// A leading CRLF before the terminal chunk shifts the parser boundary
 		// without changing the method or adding a state-changing request.
 		mut = Mutation{Name: name, Category: "framing", Description: "chunk boundary shifted by a leading CRLF"}
 		body := "\r\n0\r\n\r\n"
-		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), body)
+		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, body)
 		return []byte(raw), mut, nil
 	default:
 		return nil, mut, fmt.Errorf("unknown mutation %q", name)
@@ -143,7 +145,7 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 	b, err := render(spec)
 	if err != nil {
 		// fallback: build manually for control chars that rawhttp may normalize
-		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nX-Omni-Probe: value%sx\r\nAccept: */*\r\nConnection: close\r\n\r\n", spec.Path, target.HostHeader(), mutationControl(name))
+		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nX-Omni-Probe: value%sx\r\nAccept: */*\r\nConnection: close\r\n\r\n", spec.Path, target.HostHeader(), injected, mutationControl(name))
 		return []byte(raw), mut, nil
 	}
 	return b, mut, nil

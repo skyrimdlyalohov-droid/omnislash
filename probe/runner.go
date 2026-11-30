@@ -150,8 +150,13 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 		out    *Result
 		runErr error
 	)
+	var excluded []*omnislash.Proxy
 	for attempt := 0; attempt <= retries; attempt++ {
-		out, runErr = r.runOnce(ctx, target, p)
+		var used *omnislash.Proxy
+		out, used, runErr = r.runOnce(ctx, target, p, excluded)
+		if used != nil {
+			excluded = append(excluded, used)
+		}
 		// A fingerprint that cannot negotiate h2 is a local precondition
 		// failure. Drop the baseline response so it cannot be mistaken for a
 		// verdict, then retry on a fresh session with the next fingerprint.
@@ -187,18 +192,20 @@ func isRetryableProxyFailure(res *Result, err error) bool {
 	return omnislash.IsProxyTransportError(err)
 }
 
-func (r *Runner) runOnce(ctx context.Context, target Target, p Probe) (*Result, error) {
+func (r *Runner) runOnce(ctx context.Context, target Target, p Probe, exclude []*omnislash.Proxy) (*Result, *omnislash.Proxy, error) {
 	sink := &payloadSink{}
 	ctx = withPayloadSink(ctx, sink)
 
 	var out *Result
+	var used *omnislash.Proxy
 	err := util.SafeCallDynamic(sink.snapshot, func() error {
 		var runErr error
 		if mp, ok := p.(MultiConnProbe); ok {
-			session, err := r.newSession(target)
+			session, err := r.newSession(target, exclude)
 			if err != nil {
 				return err
 			}
+			used = session.Proxy()
 			defer session.Close()
 			src := &sessionSource{
 				session: session,
@@ -216,10 +223,14 @@ func (r *Runner) runOnce(ctx context.Context, target Target, p Probe) (*Result, 
 			}
 			return runErr
 		}
-		session, conn, err := r.dial(ctx, target)
+		session, conn, err := r.dial(ctx, target, exclude)
 		if err != nil {
+			if session != nil {
+				used = session.Proxy()
+			}
 			return err
 		}
+		used = session.Proxy()
 		defer session.Close()
 		guarded := r.guardConn(conn, isRaceProbe(p))
 		defer guarded.Close()
@@ -232,7 +243,7 @@ func (r *Runner) runOnce(ctx context.Context, target Target, p Probe) (*Result, 
 		}
 		return runErr
 	})
-	return out, err
+	return out, used, err
 }
 
 // Rotate runs one probe per fresh session, so every probe uses a different exit
@@ -278,7 +289,7 @@ func (r *Runner) Fanout(ctx context.Context, target Target, p Probe, n, concurre
 	return out
 }
 
-func (r *Runner) newSession(target Target) (*omnislash.Session, error) {
+func (r *Runner) newSession(target Target, exclude []*omnislash.Proxy) (*omnislash.Session, error) {
 	if r == nil || r.Dialer == nil {
 		return nil, errors.New("probe: runner has no dialer")
 	}
@@ -289,22 +300,32 @@ func (r *Runner) newSession(target Target) (*omnislash.Session, error) {
 	if ttl <= 0 {
 		ttl = 2 * time.Minute
 	}
-	session, err := r.Dialer.NewSession(ttl)
+	var (
+		session *omnislash.Session
+		err     error
+	)
+	if len(exclude) == 0 {
+		session, err = r.Dialer.NewSession(ttl)
+	} else {
+		session, err = r.Dialer.NewSessionExcluding(ttl, exclude)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("probe: create session: %w", err)
 	}
 	return session, nil
 }
 
-func (r *Runner) dial(ctx context.Context, target Target) (*omnislash.Session, net.Conn, error) {
-	session, err := r.newSession(target)
+func (r *Runner) dial(ctx context.Context, target Target, exclude []*omnislash.Proxy) (*omnislash.Session, net.Conn, error) {
+	session, err := r.newSession(target, exclude)
 	if err != nil {
 		return nil, nil, err
 	}
 	conn, err := r.dialSession(ctx, session, target)
 	if err != nil {
 		session.Close()
-		return nil, nil, err
+		// Return the session even on failure so the caller can exclude the
+		// proxy that produced the transport error from the next attempt.
+		return session, nil, err
 	}
 	return session, conn, nil
 }

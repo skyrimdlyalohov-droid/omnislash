@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
+	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -75,9 +76,10 @@ type Config struct {
 // smuggling and gadget stages, so heterogeneous API/legacy routes can be
 // tested independently on the same host.
 type FullAutoRoute struct {
-	Addr string `json:"addr"`
-	Host string `json:"host,omitempty"`
-	Path string `json:"path,omitempty"`
+	Addr    string         `json:"addr"`
+	Host    string         `json:"host,omitempty"`
+	Path    string         `json:"path,omitempty"`
+	Headers []probe.Header `json:"headers,omitempty"`
 }
 
 // FullAutoConfig is the -full-auto policy. Every default is deliberately
@@ -335,6 +337,10 @@ type TargetConfig struct {
 	Addr string `json:"addr"`
 	Host string `json:"host"`
 	Path string `json:"path"`
+	// Headers are injected into every request built from this target. The
+	// bizlogic loader fills them from the authorized capsule; they are never
+	// written to the audit log.
+	Headers []probe.Header `json:"headers,omitempty"`
 }
 
 // JobConfig declares one automated probe.
@@ -419,6 +425,33 @@ type JobConfig struct {
 
 	// Upgrade-desync fields.
 	UpgradeType string `json:"upgrade_type"` // websocket, grpc, h2c
+
+	// New single-account mechanics. All of them use Target.Headers as the only
+	// identity; OOB adds the OMNI_OOB_HOST collision headers when enabled.
+	OOB bool `json:"oob,omitempty"`
+
+	// WCD path-delimiter discovery. Verify defaults to true.
+	WCDDelimiters []string `json:"wcd_delimiters,omitempty"`
+	WCDVerify     *bool    `json:"wcd_verify,omitempty"`
+	WCDThreshold  float64  `json:"wcd_threshold,omitempty"`
+
+	// Error-driven schema miner.
+	SchemaSeeds       []string `json:"schema_seeds,omitempty"`
+	SchemaMaxFields   int      `json:"schema_max_fields,omitempty"`
+	SchemaMaxRequests int      `json:"schema_max_requests,omitempty"`
+
+	// Single-account IDOR / mass-assignment entropy diff.
+	IDORObjectID   string   `json:"idor_object_id,omitempty"`
+	IDORAllowWrite bool     `json:"idor_allow_write,omitempty"`
+	IDORMassFields []string `json:"idor_mass_fields,omitempty"`
+	IDORMaxPairs   int      `json:"idor_max_pairs,omitempty"`
+	IDORThreshold  float64  `json:"idor_threshold,omitempty"`
+
+	// Binary H2 smuggling generator. Modes default to all families and reuse
+	// authority, scheme, declared_length, smuggled_body and success_contains.
+	H2BinaryModes        []string `json:"h2_binary_modes,omitempty"`
+	H2BinaryPseudoTarget string   `json:"h2_binary_pseudo_target,omitempty"`
+	H2BinaryTag          string   `json:"h2_binary_tag,omitempty"`
 
 	// Attempts is the number of probe runs inside one scheduled execution.
 	Attempts int `json:"attempts"`
@@ -532,9 +565,14 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("daemon: job %q: tls must be h1, h2 or none", j.Name)
 		}
 		switch j.Probe {
-		case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel", "differential-fuzz", "gadget", "raw-replay", "upgrade-desync":
+		case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel",
+			"differential-fuzz", "gadget", "raw-replay", "upgrade-desync",
+			"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle":
 		default:
 			return fmt.Errorf("daemon: job %q: unsupported probe %q", j.Name, j.Probe)
+		}
+		if err := validateProbeOptions(j); err != nil {
+			return fmt.Errorf("daemon: job %q: %w", j.Name, err)
 		}
 		if j.Probe == "gadget" && !probe.GadgetMode(j.GadgetMode).Valid() {
 			return fmt.Errorf("daemon: job %q: invalid gadget_mode %q", j.Name, j.GadgetMode)
@@ -559,6 +597,70 @@ func (c *Config) Validate() error {
 		}
 	}
 	return nil
+}
+
+// validateProbeOptions checks the new single-account mechanics without dialing.
+// It is shared by file configs and online-installed jobs so an invalid binary
+// mode or an OOB job without a collision domain cannot reach a transport.
+func validateProbeOptions(j *JobConfig) error {
+	if j.OOB && probe.OOBHost() == "" {
+		return fmt.Errorf("oob requires a valid %s environment variable", probe.OOBHostEnv)
+	}
+	for _, seed := range j.SchemaSeeds {
+		if !validProbeFieldName(seed) {
+			return fmt.Errorf("invalid schema seed %q", seed)
+		}
+	}
+	for _, field := range j.IDORMassFields {
+		if !validProbeFieldName(field) {
+			return fmt.Errorf("invalid idor mass field %q", field)
+		}
+	}
+	switch j.Probe {
+	case "wcd-path-delimiter":
+		for _, delimiter := range j.WCDDelimiters {
+			if delimiter == "" || strings.ContainsAny(delimiter, "\r\n\t ") {
+				return fmt.Errorf("invalid wcd delimiter %q", delimiter)
+			}
+		}
+	case "idor-entropy-diff":
+		if strings.TrimSpace(j.IDORObjectID) == "" {
+			return fmt.Errorf("idor_object_id is required")
+		}
+	case "h2-binary-smuggle":
+		if j.tlsMode() != "h2" {
+			return fmt.Errorf("h2-binary-smuggle requires tls=h2")
+		}
+		for _, mode := range j.H2BinaryModes {
+			if !obfuscation.IsH2SmuggleMode(mode) {
+				return fmt.Errorf("invalid h2 binary mode %q", mode)
+			}
+		}
+		switch strings.ToLower(strings.TrimSpace(j.H2BinaryPseudoTarget)) {
+		case "", "path", "authority":
+		default:
+			return fmt.Errorf("invalid h2 binary pseudo target %q", j.H2BinaryPseudoTarget)
+		}
+	}
+	return nil
+}
+
+// validProbeFieldName keeps generated query/JSON keys inside a strict, replayable
+// alphabet. The same key is used in a deterministic request, so whitespace and
+// URL delimiters would make the audit bytes ambiguous.
+func validProbeFieldName(value string) bool {
+	if value == "" || len(value) > 64 {
+		return false
+	}
+	for i, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '_', r == '-', r == '.', i > 0 && r == ':':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // IsEnabled reports whether the job should run. Jobs are enabled by default.
@@ -618,5 +720,10 @@ func (j *JobConfig) target() (target Target, err error) {
 	if path == "" {
 		path = j.Target.Path
 	}
-	return Target{Addr: j.Target.Addr, Host: j.Target.Host, Path: path}, nil
+	return Target{
+		Addr:    j.Target.Addr,
+		Host:    j.Target.Host,
+		Path:    path,
+		Headers: append([]probe.Header(nil), j.Target.Headers...),
+	}, nil
 }

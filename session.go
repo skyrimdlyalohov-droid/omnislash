@@ -44,6 +44,20 @@ type Session struct {
 // pins direct egress instead. That is still one egress for the whole session:
 // the direct path is never a mid-session fallback after a proxy failure.
 func (d *Dialer) NewSession(ttl time.Duration) (*Session, error) {
+	return d.newSession(ttl, nil)
+}
+
+// NewSessionExcluding pins one proxy for ttl but never selects a node already
+// known to have failed this experiment. Retries use it after a transport
+// failure so the next attempt lands on a different, healthy exit instead of
+// burning every attempt on the same degraded proxy. When no measured proxy is
+// left it falls back to the normal strategy; an exhausted pool is still an
+// error unless direct egress is explicitly allowed.
+func (d *Dialer) NewSessionExcluding(ttl time.Duration, exclude []*Proxy) (*Session, error) {
+	return d.newSession(ttl, exclude)
+}
+
+func (d *Dialer) newSession(ttl time.Duration, exclude []*Proxy) (*Session, error) {
 	if d == nil || d.pool == nil {
 		return nil, fmt.Errorf("omnislash: nil dialer or pool")
 	}
@@ -53,7 +67,26 @@ func (d *Dialer) NewSession(ttl time.Duration) (*Session, error) {
 	if d.pool.closed.Load() {
 		return nil, ErrPoolClosed
 	}
-	pr, err := d.pool.pick(nil, "")
+	var pr *Proxy
+	var err error
+	if len(exclude) == 0 {
+		pr, err = d.pool.pick(nil, "")
+	} else {
+		blocked := make(map[*Proxy]struct{}, len(exclude))
+		for _, node := range exclude {
+			if node != nil {
+				blocked[node] = struct{}{}
+			}
+		}
+		// Fastest healthy node first: latency-aware selection is the whole
+		// point of rotating after "no response", not another random draw.
+		pr = d.pool.pickLatencyAware(d.pool.snapshot(), d.pool.now(), blocked)
+		if pr != nil {
+			pr.uses.Add(1)
+		} else {
+			pr, err = d.pool.pick(blocked, "")
+		}
+	}
 	if err != nil {
 		if !d.pool.cfg.AllowDirect {
 			return nil, fmt.Errorf("omnislash: create session: %w", err)

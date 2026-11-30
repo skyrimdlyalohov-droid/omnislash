@@ -74,8 +74,8 @@ func (d *Daemon) observeBizLogic(job *JobConfig, res *probe.Result) *BizLogicAud
 	if d == nil || job == nil || !d.cfg.BizLogic.Enabled {
 		return nil
 	}
-	id := strings.TrimSpace(job.Name)
-	if id != "user_a" && id != "user_b" {
+	id := capsuleForJob(job.Name)
+	if id == "" {
 		return nil
 	}
 	audit := &BizLogicAudit{

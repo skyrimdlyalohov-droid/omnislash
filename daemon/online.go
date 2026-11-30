@@ -431,11 +431,12 @@ func validateOnlineJob(job *JobConfig) error {
 	}
 	switch job.Probe {
 	case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel",
-		"differential-fuzz", "raw-replay", "upgrade-desync":
+		"differential-fuzz", "raw-replay", "upgrade-desync",
+		"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle":
 	default:
 		return fmt.Errorf("unsupported probe %q", job.Probe)
 	}
-	return nil
+	return validateProbeOptions(job)
 }
 
 func (r *onlineRuntime) snapshot() any {

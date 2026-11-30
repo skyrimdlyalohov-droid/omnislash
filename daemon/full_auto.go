@@ -108,6 +108,9 @@ type FullAutoEvidence struct {
 	Finding   probe.Finding    `json:"finding"`
 	Statuses  []int            `json:"statuses,omitempty"`
 	Exchanges []probe.Exchange `json:"raw_exchange,omitempty"`
+	// RawPair is the clean/mutated/minimal triple for a multivariate shift.
+	// It is the artifact a human pastes into Caido Replay.
+	RawPair *probe.RawPair `json:"raw_pair,omitempty"`
 }
 
 // FullAutoEvent is one JSONL line per safe-pipeline action. The
@@ -453,22 +456,44 @@ func (run *fullAutoRun) collectEvidence(probeName string, res *probe.Result) {
 	}
 	exchanges := make([]probe.Exchange, 0, len(res.Exchanges))
 	for _, ex := range res.Exchanges[:min(len(res.Exchanges), 16)] {
-		raw := ex.Raw
+		raw := run.d.redactText(ex.Raw)
 		if len(raw) > 4000 {
 			raw = raw[:4000]
 		}
 		exchanges = append(exchanges, probe.Exchange{Seq: ex.Seq, At: ex.At, Raw: raw, Bytes: ex.Bytes})
+	}
+	var pair *probe.RawPair
+	if res.RawPair != nil {
+		copied := probe.RawPair{
+			Clean:    run.d.redactText(res.RawPair.Clean),
+			Mutated:  run.d.redactText(res.RawPair.Mutated),
+			Minimal:  run.d.redactText(res.RawPair.Minimal),
+			Mutation: res.RawPair.Mutation,
+		}
+		copied.Clean = truncateEvidence(copied.Clean, 8000)
+		copied.Mutated = truncateEvidence(copied.Mutated, 8000)
+		copied.Minimal = truncateEvidence(copied.Minimal, 8000)
+		pair = &copied
 	}
 	statuses := make([]int, 0, len(res.Responses))
 	for _, response := range res.Responses {
 		statuses = append(statuses, response.Status)
 	}
 	for _, f := range significant {
+		f.Detail = run.d.redactText(f.Detail)
 		run.observed = append(run.observed, FullAutoEvidence{
 			Probe: probeName, Finding: f, Statuses: statuses,
 			Exchanges: append([]probe.Exchange(nil), exchanges...),
+			RawPair:   pair,
 		})
 	}
+}
+
+func truncateEvidence(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return text[:limit]
 }
 
 func (run *fullAutoRun) profile(probeName, variant string) TargetProfile {
@@ -752,7 +777,10 @@ func (run *fullAutoRun) probe(ctx context.Context, name string, p probe.Probe, a
 
 func (run *fullAutoRun) finishFinding(ctx context.Context, finding probe.Finding, res *probe.Result, action AttackAction) (FullAutoResult, error) {
 	poc := fullAutoPOC(res, action.Probe)
-	pocB64 := base64.StdEncoding.EncodeToString(poc)
+	// The PoC file stays byte-exact (0600, local) so Replay reproduces the
+	// finding. Everything that enters JSONL or a returned struct is redacted.
+	redactedPOC := run.d.redactBytes(poc)
+	pocB64 := base64.StdEncoding.EncodeToString(redactedPOC)
 	pocPath, pocErr := run.d.writeFullAutoPOC(run.host, poc)
 	run.d.orchestrator.AwaitHumanVerification(run.host, "confirmed "+finding.Kind+"; waiting for human verification", finding)
 
@@ -760,10 +788,10 @@ func (run *fullAutoRun) finishFinding(ctx context.Context, finding probe.Finding
 	ev.Reason = "confirmed " + finding.Kind + "; impact validation is blocked until a human reviews the PoC"
 	ev.POCB64 = pocB64
 	ev.POCPath = pocPath
-	if utf8.Valid(poc) {
-		ev.POCRaw = string(poc)
+	if utf8.Valid(redactedPOC) {
+		ev.POCRaw = string(redactedPOC)
 	} else {
-		ev.POCHex = hex.EncodeToString(poc)
+		ev.POCHex = hex.EncodeToString(redactedPOC)
 	}
 	if pocErr != nil {
 		ev.Reason += "; poc write failed: " + pocErr.Error()
@@ -875,6 +903,14 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p pr
 		if !fullAutoTransportError(err) {
 			return res, err
 		}
+		// The production RunnerSet already rotates through a fresh healthy
+		// proxy for a proxy-only transport failure. Retrying it here as well
+		// multiplied the total attempt count (full_auto retries x Runner
+		// retries) without changing the exit that failed. Test executors that
+		// do not implement transportRetrier keep the historical retry path.
+		if _, ok := run.d.exec.(transportRetrier); ok && omnislash.IsProxyTransportError(err) {
+			return res, err
+		}
 		if run.d.log != nil && attempt < retries {
 			run.d.log.Warn("full-auto transport failure, retrying on pooled proxy",
 				"probe", p.Name(), "attempt", attempt+1, "error", err)
@@ -887,7 +923,7 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p pr
 func (run *fullAutoRun) job(name string, action AttackAction) *JobConfig {
 	j := &JobConfig{
 		Name:         "full-auto/" + name,
-		Target:       TargetConfig{Addr: run.target.Addr, Host: run.target.Host, Path: run.target.Path},
+		Target:       TargetConfig{Addr: run.target.Addr, Host: run.target.Host, Path: run.target.Path, Headers: append([]probe.Header(nil), run.target.Headers...)},
 		Probe:        name,
 		TLS:          run.cfg.TLS,
 		Variant:      action.Variant,
@@ -1113,7 +1149,7 @@ func (d *Daemon) fullAutoTargets() []Target {
 		} else if !strings.HasPrefix(path, "/") {
 			path = "/" + path
 		}
-		add(Target{Addr: addr, Host: host, Path: path})
+		add(Target{Addr: addr, Host: host, Path: path, Headers: append([]probe.Header(nil), route.Headers...)})
 	}
 	if len(out) > 0 {
 		return out
@@ -1141,7 +1177,7 @@ func (d *Daemon) fullAutoTargets() []Target {
 		if path == "" {
 			path = "/"
 		}
-		add(Target{Addr: j.Target.Addr, Host: j.Target.Host, Path: path})
+		add(Target{Addr: j.Target.Addr, Host: j.Target.Host, Path: path, Headers: append([]probe.Header(nil), j.Target.Headers...)})
 	}
 	return out
 }
@@ -1290,7 +1326,7 @@ func (p *fullAutoReconProbe) Execute(ctx context.Context, target probe.Target, c
 		deadline = ctxDeadline
 	}
 	_ = conn.SetDeadline(deadline)
-	raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-fullauto/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, target.HostHeader())
+	raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-fullauto/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, target.HostHeader(), target.HeaderBlock())
 	start := time.Now()
 	if _, err := conn.Write([]byte(raw)); err != nil {
 		return nil, err
