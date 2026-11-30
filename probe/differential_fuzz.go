@@ -340,7 +340,8 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	if distance, ok := EvaluateCombinedShift(metricVectors, metricNoise); ok && distance > 3 {
 		qualified = true
 		addFindingOnce(e.res, Finding{Kind: "combined_weak_shift", Confidence: ConfidenceMedium,
-			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5", distance)})
+			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5", distance),
+			Score:  CombinedShiftScore(distance)})
 		if len(lastMutReq) > 0 {
 			e.res.RawPair = &RawPair{
 				Clean:    string(lastCleanReq),

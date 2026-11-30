@@ -274,6 +274,16 @@ type RobustTimingStats struct {
 	Stop       bool
 }
 
+// CombinedShiftScore maps a Mahalanobis distance to a normalized [0,1]
+// evidence score. The detector's rejection threshold (3) maps to exactly 0.5,
+// so a 0.5 export gate fires only on at-threshold or stronger shifts.
+func CombinedShiftScore(distance float64) float64 {
+	if distance <= 0 || math.IsNaN(distance) {
+		return 0
+	}
+	return distance / (distance + 3)
+}
+
 // EvaluateCombinedShift scores 5D response metric vectors against the
 // pre-registered in-control covariance (a diagonal noise model supplied by the
 // caller, with a ridge term applied inside MahalanobisDistance). It is the

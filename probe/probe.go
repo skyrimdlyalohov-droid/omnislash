@@ -190,6 +190,10 @@ type Finding struct {
 	Confidence string `json:"confidence"` // low, medium, high
 	Detail     string `json:"detail"`
 	Response   int    `json:"response_seq,omitempty"`
+	// Score is the normalized evidence strength in [0,1] for detectors that
+	// produce a numeric statistic. It lets the daemon export only findings that
+	// crossed the operator's evidence gate without re-parsing the detail text.
+	Score float64 `json:"score,omitempty"`
 }
 
 // Confidence levels.

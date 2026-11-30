@@ -758,6 +758,7 @@ func (run *fullAutoRun) probe(ctx context.Context, name string, p probe.Probe, a
 	job := run.job(name, action)
 	success := err == nil && res != nil && len(res.Responses) > 0
 	run.d.recordAttempt(job, action.Attempt, res, err, success, explorationRoll{})
+	run.d.maybeExportPoC(job, res)
 	run.d.maybeAutoPushCaido(ctx, job, res)
 	run.collectEvidence(name, res)
 	run.writeEvent(run.eventFor(StateAttack, name, action, res, err))

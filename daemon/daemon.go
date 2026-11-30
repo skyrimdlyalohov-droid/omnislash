@@ -112,6 +112,11 @@ type Daemon struct {
 	// depending on the global random source.
 	rollFn    func() float64
 	shuffleFn func(n int, swap func(i, j int))
+	// dnsCache and lookupIP back the best-effort startup prefetch. lookupIP is
+	// injectable so the parallel warm-up can be tested offline.
+	dnsMu    sync.Mutex
+	dnsCache map[string]dnsCacheEntry
+	lookupIP func(context.Context, string, string) ([]net.IP, error)
 
 	slots  chan struct{}
 	wg     sync.WaitGroup
@@ -185,6 +190,8 @@ func New(cfg *Config, exec Executor, logger *slog.Logger, audit io.Writer) (*Dae
 		learning:     NewExperienceStore(""),
 		rollFn:       rand.Float64,
 		shuffleFn:    rand.Shuffle,
+		dnsCache:     make(map[string]dnsCacheEntry),
+		lookupIP:     net.DefaultResolver.LookupIP,
 	}
 	if cfg.IsLearningEnabled() {
 		d.learning = NewExperienceStore(cfg.LogFile)
@@ -505,6 +512,29 @@ func (d *Daemon) RunJob(ctx context.Context, name string) (Outcome, error) {
 		return d.execute(ctx, j), nil
 	}
 	return Outcome{}, fmt.Errorf("daemon: unknown job %q", name)
+}
+
+// RunJobPrefix executes every configured job whose name starts with prefix, in
+// declaration order and strictly one at a time. It is the -job-prefix batch mode
+// used for a family of single-thread probes (wcd-, h2bin-, ...). An explicit
+// prefix invocation honours the operator's selection even when a job is marked
+// disabled in the scheduler; -once remains the path that respects Enabled.
+func (d *Daemon) RunJobPrefix(ctx context.Context, prefix string) ([]Outcome, error) {
+	if strings.TrimSpace(prefix) == "" {
+		return nil, errors.New("daemon: job prefix is empty")
+	}
+	out := make([]Outcome, 0, len(d.cfg.Jobs))
+	for i := range d.cfg.Jobs {
+		j := &d.cfg.Jobs[i]
+		if !strings.HasPrefix(j.Name, prefix) {
+			continue
+		}
+		out = append(out, d.execute(ctx, j))
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("daemon: no jobs match prefix %q", prefix)
+	}
+	return out, nil
 }
 
 // RunAdHoc executes one dashboard-originated probe on a scope-checked target.
@@ -831,6 +861,7 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
 		success := jobSucceeded(&attemptJob, res, err)
 		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
+		d.maybeExportPoC(&attemptJob, res)
 		d.maybeAutoPushCaido(ctx, &attemptJob, res)
 		last, lastErr = res, err
 		if success {

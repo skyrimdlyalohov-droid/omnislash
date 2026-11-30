@@ -30,6 +30,10 @@ type Config struct {
 	Proxies string `json:"proxies"`
 	// LogFile receives one JSON object per attempt. Empty logs to stderr only.
 	LogFile string `json:"log_file"`
+	// PoCDir receives the byte-exact .http files exported for significant
+	// findings. Empty means a poc/ directory next to log_file (relative paths
+	// are resolved against this config's directory).
+	PoCDir string `json:"poc_dir,omitempty"`
 	// PollInterval is how often the scheduler looks for due jobs.
 	PollInterval omnislash.Duration `json:"poll_interval"`
 	// Concurrency bounds simultaneously running jobs.
@@ -484,6 +488,15 @@ func LoadConfig(path string) (*Config, error) {
 	cfg.OmnislashConfig = resolvePath(base, cfg.OmnislashConfig)
 	cfg.Proxies = resolvePath(base, cfg.Proxies)
 	cfg.LogFile = resolvePath(base, cfg.LogFile)
+	if strings.TrimSpace(cfg.PoCDir) == "" {
+		if cfg.LogFile != "" {
+			cfg.PoCDir = filepath.Join(filepath.Dir(cfg.LogFile), "poc")
+		} else {
+			cfg.PoCDir = resolvePath(base, "poc")
+		}
+	} else {
+		cfg.PoCDir = resolvePath(base, cfg.PoCDir)
+	}
 	for i, src := range cfg.LearningSources {
 		cfg.LearningSources[i] = resolvePath(base, src)
 	}
@@ -508,6 +521,23 @@ func resolvePath(base, p string) string {
 		return p
 	}
 	return filepath.Join(base, p)
+}
+
+// pocDir is the export directory used when a Config is built in code instead
+// of through LoadConfig (tests, dashboard-installed jobs).
+func (c *Config) pocDir() string {
+	if c == nil {
+		return "poc"
+	}
+	if dir := strings.TrimSpace(c.PoCDir); dir != "" {
+		return dir
+	}
+	if c.LogFile != "" {
+		return filepath.Join(filepath.Dir(c.LogFile), "poc")
+	}
+	// A config built in code without either field has no export location; the
+	// file loader always fills PoCDir before the daemon starts.
+	return ""
 }
 
 // Validate checks the parts of the daemon config that do not need the network.

@@ -44,6 +44,7 @@ func run() error {
 		configPath    = flag.String("config", "", "daemon config file")
 		once          = flag.Bool("once", false, "run every job once and exit")
 		jobName       = flag.String("job", "", "run only this job once and exit")
+		jobPrefix     = flag.String("job-prefix", "", "run all jobs whose names start with this prefix, sequentially, then exit")
 		logLevel      = flag.String("log-level", "info", "debug|info|warn|error")
 		versionOut    = flag.Bool("version", false, "print version")
 		onlineFlag    = flag.String("online-learning", "", "override config online_learning (true|false)")
@@ -64,8 +65,17 @@ func run() error {
 	if *configPath == "" {
 		return errors.New("omnislashd: -config is required")
 	}
-	if *fullAuto && (*jobName != "" || *once) {
-		return errors.New("omnislashd: -full-auto cannot be combined with -job or -once")
+	if *fullAuto && (*jobName != "" || *once || *jobPrefix != "") {
+		return errors.New("omnislashd: -full-auto cannot be combined with -job, -job-prefix or -once")
+	}
+	oneShot := 0
+	for _, set := range []bool{*jobName != "", *jobPrefix != "", *once} {
+		if set {
+			oneShot++
+		}
+	}
+	if oneShot > 1 {
+		return errors.New("omnislashd: choose exactly one of -job, -job-prefix or -once")
 	}
 	if *forceImpact && !*fullAuto {
 		return errors.New("omnislashd: -force-impact requires -full-auto")
@@ -150,6 +160,14 @@ func run() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// Resolve the run's unique hosts before the first job gets a context. A
+	// cold resolver used to consume the probe's own timeout and cancel four
+	// routes before any bytes were written. SOCKS5-only pools skip this step:
+	// their proxy resolves names remotely.
+	prefetch := d.PrefetchDNS(ctx, transport, proxies, ui.Scope)
+	logger.Info("DNS prefetch finished", "hosts", prefetch.Hosts, "warmed", prefetch.Warmed,
+		"failed", len(prefetch.Failed), "skipped", prefetch.Skipped)
+
 	// Warm the exit pool before any heavy probe. Without this sweep a stale
 	// proxy file turns the first gadget/differential job into an i/o timeout
 	// instead of a target response, and the run never reaches the targets.
@@ -202,6 +220,21 @@ func run() error {
 		emitFullAuto(results, d.CaidoPushes(), d.LatestMath(), d.LatestMathRoutes())
 		if err != nil {
 			return err
+		}
+		return nil
+	}
+
+	if *jobPrefix != "" {
+		outcomes, err := d.RunJobPrefix(ctx, *jobPrefix)
+		if err != nil {
+			return err
+		}
+		emit(outcomes, d.LatestMath(), d.LatestMathRoutes())
+		fmt.Fprint(os.Stderr, formatJobPrefixSummary(outcomes))
+		for _, out := range outcomes {
+			if !out.Success {
+				return fmt.Errorf("job %s did not reach its goal", out.Job)
+			}
 		}
 		return nil
 	}

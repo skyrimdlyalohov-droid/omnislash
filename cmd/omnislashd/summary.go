@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/daemon"
@@ -140,6 +141,59 @@ func formatFullAutoSummary(results []daemon.FullAutoResult, pushes []daemon.Caid
 	fmt.Fprintf(&b, "\ntargets=%d findings=%d raw_exchanges=%d caido_tabs=%d (transport retries omitted)\n",
 		len(results), findings, len(rawLines), len(pushes))
 	return b.String()
+}
+
+// formatJobPrefixSummary renders the operator-facing table for a -job-prefix
+// series. Every selected job gets exactly one row; the machine-readable audit
+// remains on stdout through emit.
+func formatJobPrefixSummary(outcomes []daemon.Outcome) string {
+	var b strings.Builder
+	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "JOB\tRESULT\tFINDINGS\tSTATUSES\tDURATION\tERROR")
+	for _, o := range outcomes {
+		result := "no-goal"
+		if o.Success {
+			result = "ok"
+		}
+		findings := "-"
+		statuses := "-"
+		duration := "-"
+		errText := "-"
+		if r := o.Result; r != nil {
+			if len(r.Findings) > 0 {
+				parts := make([]string, 0, len(r.Findings))
+				for _, f := range r.Findings {
+					parts = append(parts, f.Kind+" ("+f.Confidence+")")
+				}
+				findings = strings.Join(parts, ", ")
+			}
+			if len(r.Responses) > 0 {
+				parts := make([]string, 0, len(r.Responses))
+				for _, resp := range r.Responses {
+					parts = append(parts, strconv.Itoa(resp.Status))
+				}
+				statuses = strings.Join(parts, ",")
+			}
+			duration = (time.Duration(r.Duration) / time.Millisecond).String()
+		}
+		if o.Err != nil {
+			errText = clipSummary(o.Err.Error(), 64)
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", o.Job, result, clipSummary(findings, 72), clipSummary(statuses, 48), duration, errText)
+	}
+	_ = w.Flush()
+	fmt.Fprintf(&b, "jobs=%d succeeded=%d\n", len(outcomes), countSucceeded(outcomes))
+	return b.String()
+}
+
+func countSucceeded(outcomes []daemon.Outcome) int {
+	n := 0
+	for _, o := range outcomes {
+		if o.Success {
+			n++
+		}
+	}
+	return n
 }
 
 // formatMathAuditSummary renders the score-only telemetry of every tested
