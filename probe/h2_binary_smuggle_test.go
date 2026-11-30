@@ -3,9 +3,11 @@ package probe
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"io"
 	"net"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -243,3 +245,131 @@ type dummyAddr string
 
 func (d dummyAddr) Network() string { return "tcp" }
 func (d dummyAddr) String() string  { return string(d) }
+
+type tlsStateConn struct {
+	net.Conn
+	state tls.ConnectionState
+}
+
+func (c *tlsStateConn) ConnectionState() tls.ConnectionState { return c.state }
+
+type alpnRotateSource struct {
+	bad   int
+	dials atomic.Int32
+	recs  atomic.Int32
+	rots  atomic.Int32
+}
+
+func (s *alpnRotateSource) RecordFailure(error) { s.recs.Add(1) }
+func (s *alpnRotateSource) Rotate(context.Context, error) error {
+	s.rots.Add(1)
+	return nil
+}
+
+func (s *alpnRotateSource) Dial(context.Context) (net.Conn, error) {
+	n := int(s.dials.Add(1))
+	client, server := net.Pipe()
+	alpn := "h2"
+	if n <= s.bad {
+		alpn = ""
+		go func() {
+			defer server.Close()
+			_, _ = io.Copy(io.Discard, server)
+		}()
+	} else {
+		go func() {
+			defer server.Close()
+			frR := http2.NewFramer(nil, server)
+			frR.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
+			frW := http2.NewFramer(server, nil)
+			preface := make([]byte, len(http2.ClientPreface))
+			if _, err := io.ReadFull(server, preface); err != nil {
+				return
+			}
+			writes := make(chan func(), 32)
+			go func() {
+				for fn := range writes {
+					fn()
+				}
+			}()
+			writes <- func() {
+				_ = frW.WriteSettings()
+				_ = frW.WriteSettingsAck()
+			}
+			for {
+				f, err := frR.ReadFrame()
+				if err != nil {
+					close(writes)
+					return
+				}
+				switch f := f.(type) {
+				case *http2.SettingsFrame:
+					if !f.IsAck() {
+						writes <- func() { _ = frW.WriteSettingsAck() }
+					}
+				case *http2.MetaHeadersFrame:
+					streamID := f.StreamID
+					writes <- func() {
+						var hb bytes.Buffer
+						enc := hpack.NewEncoder(&hb)
+						_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: "400"})
+						_ = enc.WriteField(hpack.HeaderField{Name: "content-type", Value: "text/plain"})
+						_ = frW.WriteHeaders(http2.HeadersFrameParam{
+							StreamID:      streamID,
+							BlockFragment: hb.Bytes(),
+							EndHeaders:    true,
+							EndStream:     true,
+						})
+					}
+				case *http2.HeadersFrame:
+					streamID := f.StreamID
+					writes <- func() {
+						var hb bytes.Buffer
+						enc := hpack.NewEncoder(&hb)
+						_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: "400"})
+						_ = frW.WriteHeaders(http2.HeadersFrameParam{
+							StreamID:      streamID,
+							BlockFragment: hb.Bytes(),
+							EndHeaders:    true,
+							EndStream:     true,
+						})
+					}
+				}
+			}
+		}()
+	}
+	return &tlsStateConn{Conn: client, state: tls.ConnectionState{NegotiatedProtocol: alpn, HandshakeComplete: true}}, nil
+}
+
+func TestH2BinarySmuggleProbeRotatesOnALPNMismatch(t *testing.T) {
+	src := &alpnRotateSource{bad: 2}
+	p := &H2BinarySmuggleProbe{
+		Modes:        []string{"h2.cl"},
+		Authority:    "lab.test",
+		Path:         "/admin",
+		Idle:         50 * time.Millisecond,
+		SmuggledBody: "GET /admin HTTP/1.1\r\nHost: lab.test\r\n\r\n",
+	}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: "lab.test:443", Host: "lab.test", Path: "/admin"}, src)
+	if err != nil {
+		t.Fatalf("ExecuteMulti: %v", err)
+	}
+	if src.recs.Load() < 2 {
+		t.Fatalf("RecordFailure calls = %d, want >= 2", src.recs.Load())
+	}
+	if src.rots.Load() < 2 {
+		t.Fatalf("Rotate calls = %d, want >= 2", src.rots.Load())
+	}
+	if src.dials.Load() < 3 {
+		t.Fatalf("Dial calls = %d, want >= 3", src.dials.Load())
+	}
+	if res == nil {
+		t.Fatal("nil result")
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "engine_fault" {
+			t.Fatalf("unexpected engine_fault: %+v", res.Findings)
+		}
+	}
+}

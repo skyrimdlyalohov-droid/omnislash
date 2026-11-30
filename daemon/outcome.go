@@ -76,26 +76,51 @@ var rejectBodyMarkers = []string{
 	"method not allowed", "unsupported content-length", "parser reject",
 }
 
+func hasValidHTTPResponse(res *probe.Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, r := range res.Responses {
+		if r.Status > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 // classifyOutcome labels one attempt. A result without any parsed response is
 // a proxy/transport failure even when an error string is absent: there is no
 // target response to learn from, only an absent observation.
 func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
+	hasResp := hasValidHTTPResponse(res)
 	// A recovered panic or a mandatory semantic failure is an engine fault,
 	// even if a partial response was parsed before the fault. It must never
 	// become WAF or target evidence.
-	if errors.Is(err, omnislash.ErrPrecisionLost) || errors.Is(err, omnislash.ErrDeceptionUncertain) ||
-		errors.Is(err, probe.ErrNoH2ALPN) {
+	if errors.Is(err, omnislash.ErrPrecisionLost) || errors.Is(err, omnislash.ErrDeceptionUncertain) {
+		return OutcomeEngineFault
+	}
+	if errors.Is(err, probe.ErrNoH2ALPN) {
+		if hasResp {
+			return classifyTargetResponse(res)
+		}
 		return OutcomeEngineFault
 	}
 	// EOF, resets, CONNECT failures and timeouts happened before the target
-	// answered. They are proxy failures even if a caller attached a partial
-	// result, and must stay out of the learning path.
+	// answered. They are proxy failures when no target response was observed.
+	// A dead-proxy retry failure must not override a valid target response.
 	if omnislash.IsProxyTransportError(err) || errors.Is(err, probe.ErrTransportEmptyResponse) {
+		if hasResp {
+			return classifyTargetResponse(res)
+		}
 		return OutcomeProxyFailed
 	}
-	if res == nil || len(res.Responses) == 0 {
+	if !hasResp {
 		return OutcomeProxyFailed
 	}
+	return classifyTargetResponse(res)
+}
+
+func classifyTargetResponse(res *probe.Result) OutcomeLabel {
 	for _, r := range res.Responses {
 		if wafBlocked(r) {
 			return OutcomeWAFBlocked

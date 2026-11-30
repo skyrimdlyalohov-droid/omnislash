@@ -86,10 +86,10 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 	}
 	state, ok := connectionState(conn)
 	if !ok {
-		return nil, fmt.Errorf("probe: h2 tunnel requires a TLS connection")
+		return nil, fmt.Errorf("%w: h2 tunnel requires a TLS connection", ErrNoH2ALPN)
 	}
 	if proto := state.NegotiatedProtocol; proto != "h2" {
-		return nil, fmt.Errorf("probe: h2 tunnel requires ALPN h2, got %q", proto)
+		return nil, fmt.Errorf("%w: h2 tunnel got %q", ErrNoH2ALPN, proto)
 	}
 
 	poisonPath := p.PoisonPath

@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
@@ -141,7 +142,7 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 	}
 	retries := r.ProxyRetries
 	if retries == 0 {
-		retries = 2
+		retries = 3
 	}
 	if retries < 0 {
 		retries = 0
@@ -159,8 +160,11 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 		}
 		// A fingerprint that cannot negotiate h2 is a local precondition
 		// failure. Drop the baseline response so it cannot be mistaken for a
-		// verdict, then retry on a fresh session with the next fingerprint.
+		// verdict, mark the proxy cooldown, then retry on a fresh session.
 		if errors.Is(runErr, ErrNoH2ALPN) {
+			if r.Dialer != nil && used != nil {
+				r.Dialer.RecordFailure(used, runErr)
+			}
 			out = nil
 		}
 		if runErr == nil {
@@ -423,48 +427,131 @@ type sessionSource struct {
 	ctx     context.Context
 	target  Target
 
-	mu       sync.Mutex
-	conn     []net.Conn
-	mutation []*mutationConn
+	mu        sync.Mutex
+	conn      []net.Conn
+	mutation  []*mutationConn
+	excluded  []*omnislash.Proxy
+	rotations int
+}
+
+const maxProxyRotations = 3
+
+// RecordFailure marks the current proxy as failed in the pool cooldown. Probes
+// call it for post-dial precondition failures such as ALPN mismatch.
+func (s *sessionSource) RecordFailure(err error) {
+	if s == nil || s.runner == nil || s.runner.Dialer == nil {
+		return
+	}
+	s.mu.Lock()
+	session := s.session
+	s.mu.Unlock()
+	if session == nil || session.Proxy() == nil {
+		return
+	}
+	s.runner.Dialer.RecordFailure(session.Proxy(), err)
+}
+
+// Rotate replaces the current pinned session with a fresh one on a different
+// proxy. It is used after a post-dial precondition failure (ALPN mismatch,
+// CONNECT 502 seen through a probe) where no target response was obtained.
+func (s *sessionSource) Rotate(ctx context.Context, cause error) error {
+	if s == nil || s.runner == nil {
+		if cause != nil {
+			return cause
+		}
+		return errors.New("probe: cannot rotate proxy")
+	}
+	s.mu.Lock()
+	if s.rotations >= maxProxyRotations {
+		s.mu.Unlock()
+		if cause != nil {
+			return cause
+		}
+		return errors.New("probe: proxy rotation limit reached")
+	}
+	oldSession := s.session
+	if oldSession != nil {
+		if p := oldSession.Proxy(); p != nil {
+			s.excluded = append(s.excluded, p)
+		}
+	}
+	excluded := append([]*omnislash.Proxy(nil), s.excluded...)
+	s.mu.Unlock()
+
+	session, err := s.runner.newSession(s.target, excluded)
+	if err != nil {
+		if cause != nil {
+			return cause
+		}
+		return err
+	}
+	s.mu.Lock()
+	s.session = session
+	s.rotations++
+	s.mu.Unlock()
+	if oldSession != nil {
+		oldSession.Close()
+	}
+	return nil
 }
 
 func (s *sessionSource) Dial(ctx context.Context) (net.Conn, error) {
-	if conn, ok := s.runner.takeWarm(ctx, s.session, s.target); ok {
-		conn = s.runner.guardConn(conn, s.race)
-		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-			conn = mc
+	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
+		s.mu.Lock()
+		session := s.session
+		s.mu.Unlock()
+		if session == nil {
+			return nil, errors.New("probe: session source has no session")
+		}
+
+		if conn, ok := s.runner.takeWarm(ctx, session, s.target); ok {
+			conn = s.runner.guardConn(conn, s.race)
+			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+				conn = mc
+				s.mu.Lock()
+				s.mutation = append(s.mutation, mc)
+				s.mu.Unlock()
+			}
 			s.mu.Lock()
-			s.mutation = append(s.mutation, mc)
+			s.conn = append(s.conn, conn)
 			s.mu.Unlock()
+			return conn, nil
+		}
+
+		var (
+			conn net.Conn
+			err  error
+		)
+		if s.tls != nil {
+			conn, err = session.DialTLSContext(ctx, "tcp", s.addr, s.tls)
+		} else {
+			conn, err = session.DialContext(ctx, "tcp", s.addr)
+		}
+		if err != nil {
+			dialErr := fmt.Errorf("probe: dial %s: %w", s.addr, err)
+			if ctx.Err() != nil || !omnislash.IsProxyTransportError(err) || attempt == maxProxyRotations {
+				return nil, dialErr
+			}
+			if rotErr := s.Rotate(ctx, dialErr); rotErr != nil {
+				return nil, dialErr
+			}
+			continue
+		}
+		if s.runner != nil {
+			conn = s.runner.guardConn(conn, s.race)
+			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+				conn = mc
+				s.mu.Lock()
+				s.mutation = append(s.mutation, mc)
+				s.mu.Unlock()
+			}
 		}
 		s.mu.Lock()
 		s.conn = append(s.conn, conn)
 		s.mu.Unlock()
 		return conn, nil
 	}
-	var conn net.Conn
-	var err error
-	if s.tls != nil {
-		conn, err = s.session.DialTLSContext(ctx, "tcp", s.addr, s.tls)
-	} else {
-		conn, err = s.session.DialContext(ctx, "tcp", s.addr)
-	}
-	if err != nil {
-		return nil, fmt.Errorf("probe: dial %s: %w", s.addr, err)
-	}
-	if s.runner != nil {
-		conn = s.runner.guardConn(conn, s.race)
-		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-			conn = mc
-			s.mu.Lock()
-			s.mutation = append(s.mutation, mc)
-			s.mu.Unlock()
-		}
-	}
-	s.mu.Lock()
-	s.conn = append(s.conn, conn)
-	s.mu.Unlock()
-	return conn, nil
+	return nil, fmt.Errorf("probe: dial %s: proxy rotation exhausted", s.addr)
 }
 
 // finishAll runs the FSM over every mutated connection in a multi-connection
@@ -681,11 +768,19 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 				Detail:     "frontend closed the connection while the backend was still waiting for a smuggled body",
 			})
 		case ParserEngineFault:
-			addFindingOnce(res, Finding{
-				Kind:       "engine_fault",
-				Confidence: ConfidenceHigh,
-				Detail:     "FSM classified the exchange as a local correctness failure",
-			})
+			if hasValidHTTPResponse(res) && isProxyTransportCause(observedErr) {
+				addFindingOnce(res, Finding{
+					Kind:       "transport_retry",
+					Confidence: ConfidenceLow,
+					Detail:     "Transport Retry: proxy transport failure during retry; target response already observed",
+				})
+			} else {
+				addFindingOnce(res, Finding{
+					Kind:       "engine_fault",
+					Confidence: ConfidenceHigh,
+					Detail:     "FSM classified the exchange as a local correctness failure",
+				})
+			}
 		}
 	}
 	return fault
@@ -710,6 +805,32 @@ func addFindingOnce(res *Result, f Finding) {
 		}
 	}
 	res.Findings = append(res.Findings, f)
+}
+
+func hasValidHTTPResponse(res *Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, r := range res.Responses {
+		if r.Status > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func isProxyTransportCause(err error) bool {
+	if err == nil {
+		return false
+	}
+	if omnislash.IsProxyTransportError(err) || errors.Is(err, ErrNoH2ALPN) || errors.Is(err, omnislash.ErrProxyTransport) {
+		return true
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
 }
 
 func looksLikeHTTP1Request(p []byte) bool {

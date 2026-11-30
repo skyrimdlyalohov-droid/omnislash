@@ -74,16 +74,19 @@ func (p *H2BinarySmuggleProbe) modes() []obfuscation.H2SmuggleMode {
 // exchange is intentionally not part of the audited Result: RawPair must stay
 // byte-identical to the smuggling write.
 func (p *H2BinarySmuggleProbe) controlResponse(ctx context.Context, source ConnSource, target Target, authority, path string, idle time.Duration, maxBody int64) (int, []byte, error) {
-	conn, err := source.Dial(ctx)
+	var (
+		conn net.Conn
+		err  error
+	)
+	if p.AllowPlain {
+		conn, err = source.Dial(ctx)
+	} else {
+		conn, err = dialH2(ctx, source)
+	}
 	if err != nil {
 		return 0, nil, err
 	}
 	defer conn.Close()
-	if !p.AllowPlain {
-		if err := requireALPNh2(conn); err != nil {
-			return 0, nil, err
-		}
-	}
 	ce := newExec(ctx, p.Name()+"/control", target, conn, p.Timeout, defaultMaxHeader, maxBody)
 	tunnel, err := newH2Tunnel(ce, authority, maxBody)
 	if err != nil {
@@ -169,21 +172,30 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				}
 				return finalize(ParserEngineFault), err
 			}
-			conn, err := source.Dial(ctx)
+			var (
+				conn net.Conn
+				err  error
+			)
+			if p.AllowPlain {
+				conn, err = source.Dial(ctx)
+			} else {
+				conn, err = dialH2(ctx, source)
+			}
 			if err != nil {
 				if e == nil {
 					return nil, fmt.Errorf("probe: dial for %s: %w", mode, err)
 				}
-				return finalize(ParserEngineFault), fmt.Errorf("probe: dial for %s (attempt %d): %w", mode, attempt, err)
-			}
-			if !p.AllowPlain {
-				if err := requireALPNh2(conn); err != nil {
-					_ = conn.Close()
-					if e == nil {
-						return nil, err
+				if hasValidHTTPResponse(e.res) && isProxyTransportCause(err) {
+					addFindingOnce(e.res, Finding{Kind: "transport_retry", Confidence: ConfidenceLow, Detail: "Transport Retry: proxy transport failure; target response already observed"})
+					state := ParserSyncOK
+					if confirmed {
+						state = ParserFEClosedBEWaiting
+					} else if rejected {
+						state = ParserTargetRejected
 					}
-					return finalize(ParserEngineFault), err
+					return finalize(state), nil
 				}
+				return finalize(ParserEngineFault), fmt.Errorf("probe: dial for %s (attempt %d): %w", mode, attempt, err)
 			}
 			if first {
 				e = newExec(ctx, p.Name(), target, conn, p.Timeout, defaultMaxHeader, maxBody)

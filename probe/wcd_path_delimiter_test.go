@@ -4,11 +4,13 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -277,3 +279,67 @@ func TestWCDPathDelimiterProbeTLSBaselineAndDelimiter(t *testing.T) {
 }
 
 func boolPtr(v bool) *bool { return &v }
+
+type eofThenWCDSource struct {
+	failFirst int32
+	dials     atomic.Int32
+	recs      atomic.Int32
+	rots      atomic.Int32
+	mock      *wcdMock
+}
+
+type eofReadConn struct {
+	net.Conn
+	reads atomic.Int32
+}
+
+func (c *eofReadConn) Read(p []byte) (int, error) {
+	if c.reads.Add(1) == 1 {
+		return 0, io.EOF
+	}
+	return c.Conn.Read(p)
+}
+
+func (s *eofThenWCDSource) RecordFailure(error) { s.recs.Add(1) }
+func (s *eofThenWCDSource) Rotate(context.Context, error) error {
+	s.rots.Add(1)
+	return nil
+}
+
+func (s *eofThenWCDSource) Dial(context.Context) (net.Conn, error) {
+	n := s.dials.Add(1)
+	client, server := net.Pipe()
+	if n <= atomic.LoadInt32(&s.failFirst) {
+		go func() {
+			defer server.Close()
+			_, _ = io.Copy(io.Discard, server)
+		}()
+		return &eofReadConn{Conn: client}, nil
+	}
+	go s.mock.serve(server)
+	return client, nil
+}
+
+func TestWCDPathDelimiterRetriesBaselineOnEOF(t *testing.T) {
+	mock := &wcdMock{cacheHit: true, cachedBody: `{"private":true}`}
+	src := &eofThenWCDSource{failFirst: 1, mock: mock}
+	p := &WCDPathDelimiterProbe{Threshold: 0.02, MaxRequests: 12, Timeout: time.Second}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: "lab.test:80", Host: "lab.test", Path: "/account/profile",
+			Headers: []Header{{Key: "Authorization", Value: "Bearer capsule-token"}}},
+		src)
+	if err != nil {
+		t.Fatalf("ExecuteMulti: %v", err)
+	}
+	if src.dials.Load() < 2 {
+		t.Fatalf("dials=%d recs=%d rots=%d findings=%+v", src.dials.Load(), src.recs.Load(), src.rots.Load(), res.Findings)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "wcd_baseline_error" {
+			t.Fatalf("unexpected wcd_baseline_error after EOF retry: %+v", res.Findings)
+		}
+	}
+	if len(res.Responses) == 0 || res.Responses[0].Status == 0 {
+		t.Fatalf("no valid response after retry: %+v", res.Responses)
+	}
+}

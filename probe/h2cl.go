@@ -382,10 +382,43 @@ func (p *H2CLProbe) buildSmuggled(target Target) ([]byte, error) {
 func requireALPNh2(conn net.Conn) error {
 	state, ok := connectionState(conn)
 	if !ok {
-		return fmt.Errorf("probe: h2-cl requires a TLS connection")
+		return fmt.Errorf("%w: requires a TLS connection", ErrNoH2ALPN)
 	}
 	if proto := state.NegotiatedProtocol; proto != "h2" {
-		return fmt.Errorf("probe: h2-cl requires ALPN h2, got %q", proto)
+		return fmt.Errorf("%w: got %q", ErrNoH2ALPN, proto)
 	}
 	return nil
+}
+
+type proxyRotator interface {
+	RecordFailure(error)
+	Rotate(context.Context, error) error
+}
+
+func dialH2(ctx context.Context, source ConnSource) (net.Conn, error) {
+	var lastErr error
+	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
+		conn, err := source.Dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if err := requireALPNh2(conn); err != nil {
+			lastErr = err
+			_ = conn.Close()
+			rot, ok := source.(proxyRotator)
+			if !ok || attempt == maxProxyRotations {
+				return nil, err
+			}
+			rot.RecordFailure(err)
+			if rotErr := rot.Rotate(ctx, err); rotErr != nil {
+				return nil, err
+			}
+			continue
+		}
+		return conn, nil
+	}
+	if lastErr != nil {
+		return nil, lastErr
+	}
+	return nil, fmt.Errorf("%w: proxy rotation exhausted", ErrNoH2ALPN)
 }

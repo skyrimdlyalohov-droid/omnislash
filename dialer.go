@@ -135,6 +135,19 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	return nil, ErrNoProxyAvailable
 }
 
+// RecordFailure applies the pool cooldown policy to a proxy. It is safe to call
+// after a connection was already established when a post-dial precondition fails
+// (for example ALPN mismatch) and the proxy should not be reused immediately.
+func (d *Dialer) RecordFailure(pr *Proxy, err error) {
+	if d == nil || pr == nil || d.pool == nil {
+		return
+	}
+	if err == nil {
+		err = errors.New("proxy failure")
+	}
+	pr.markFailure(d.pool.now(), err, d.pool.cfg.Cooldown)
+}
+
 // DialProxy dials target through one specific proxy, records success or
 // failure and returns a connection that releases the in-flight gauge on Close.
 // The target is checked against the pool scope before any proxy is contacted.

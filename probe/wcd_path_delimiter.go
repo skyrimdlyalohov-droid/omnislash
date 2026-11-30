@@ -2,7 +2,9 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"time"
@@ -112,25 +114,63 @@ func (p *WCDPathDelimiterProbe) headers(target Target, path string, anonymous bo
 	return headers
 }
 
-func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, anonymous bool, canary string) (*Response, error) {
-	conn, err := source.Dial(ctx)
-	if err != nil {
-		return nil, err
+func isWCDTransportRetry(err error) bool {
+	if err == nil {
+		return false
 	}
-	defer conn.Close()
-	e.attach(conn)
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, net.ErrClosed) {
+		return true
+	}
+	var ne net.Error
+	if errors.As(err, &ne) && ne.Timeout() {
+		return true
+	}
+	return isProxyTransportCause(err)
+}
+
+func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, anonymous bool, canary string) (*Response, error) {
 	payload, err := render(requestSpec{Method: "GET", Path: path, Headers: p.headers(target, path, anonymous, canary)})
 	if err != nil {
 		return nil, fmt.Errorf("probe: render wcd request: %w", err)
 	}
-	if err := e.write(payload); err != nil {
-		return nil, err
+	var lastErr error
+	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
+		conn, err := source.Dial(ctx)
+		if err != nil {
+			return nil, err
+		}
+		e.attach(conn)
+		if err := e.write(payload); err != nil {
+			_ = conn.Close()
+			lastErr = err
+			if ctx.Err() != nil || !isWCDTransportRetry(err) || attempt == maxProxyRotations {
+				return nil, err
+			}
+			if rot, ok := source.(proxyRotator); ok {
+				rot.RecordFailure(err)
+				_ = rot.Rotate(ctx, err)
+			}
+			continue
+		}
+		resp, readErr := e.read()
+		_ = conn.Close()
+		if readErr != nil && resp == nil {
+			lastErr = readErr
+			if ctx.Err() != nil || !isWCDTransportRetry(readErr) || attempt == maxProxyRotations {
+				return nil, readErr
+			}
+			if rot, ok := source.(proxyRotator); ok {
+				rot.RecordFailure(readErr)
+				_ = rot.Rotate(ctx, readErr)
+			}
+			continue
+		}
+		return resp, nil
 	}
-	resp, err := e.read()
-	if err != nil && resp == nil {
-		return nil, err
+	if lastErr != nil {
+		return nil, lastErr
 	}
-	return resp, nil
+	return nil, fmt.Errorf("probe: wcd request failed")
 }
 
 // wcdCacheEvidence compares the cache signals the task cares about. Age alone

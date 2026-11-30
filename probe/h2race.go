@@ -45,10 +45,10 @@ func (p *H2RaceProbe) Name() string { return "race/h2-last-frame" }
 func (p *H2RaceProbe) Execute(ctx context.Context, target Target, conn net.Conn) (*Result, error) {
 	state, ok := connectionState(conn)
 	if !ok {
-		return nil, fmt.Errorf("probe: h2 race requires a TLS connection")
+		return nil, fmt.Errorf("%w: h2 race requires a TLS connection", ErrNoH2ALPN)
 	}
 	if proto := state.NegotiatedProtocol; proto != "h2" {
-		return nil, fmt.Errorf("probe: h2 race requires ALPN h2, got %q", proto)
+		return nil, fmt.Errorf("%w: h2 race got %q", ErrNoH2ALPN, proto)
 	}
 	count := p.Count
 	if count <= 0 {
