@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -67,9 +68,58 @@ func (p *H2BinarySmuggleProbe) modes() []obfuscation.H2SmuggleMode {
 	return out
 }
 
+// controlResponse sends one clean H2 GET on a fresh connection. It gives the
+// probe its own baseline and post-smuggle observation, so a 400 Bad Request or
+// PROTOCOL_ERROR alone can never be mistaken for a queue shift. The control
+// exchange is intentionally not part of the audited Result: RawPair must stay
+// byte-identical to the smuggling write.
+func (p *H2BinarySmuggleProbe) controlResponse(ctx context.Context, source ConnSource, target Target, authority, path string, idle time.Duration, maxBody int64) (int, []byte, error) {
+	conn, err := source.Dial(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer conn.Close()
+	if !p.AllowPlain {
+		if err := requireALPNh2(conn); err != nil {
+			return 0, nil, err
+		}
+	}
+	ce := newExec(ctx, p.Name()+"/control", target, conn, p.Timeout, defaultMaxHeader, maxBody)
+	tunnel, err := newH2Tunnel(ce, authority, maxBody)
+	if err != nil {
+		return 0, nil, err
+	}
+	resp, err := tunnel.do(ctx, "GET", path, idle)
+	if resp == nil {
+		if err != nil {
+			return 0, nil, err
+		}
+		return 0, nil, errors.New("probe: h2 control got no response")
+	}
+	return resp.status, append([]byte(nil), resp.body...), err
+}
+
+// rejectedParserResponse reports the ordinary parser refusals we observe from
+// a balanced front-end. They are evidence that the frame was rejected, not
+// that a back-end queue was shifted.
+func rejectedParserResponse(status int, readErr error) bool {
+	if status == 400 || status == 405 {
+		return true
+	}
+	if readErr == nil {
+		return false
+	}
+	upper := strings.ToUpper(readErr.Error())
+	return strings.Contains(upper, "PROTOCOL_ERROR") || strings.Contains(upper, "RST_STREAM")
+}
+
 func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, source ConnSource) (*Result, error) {
 	if source == nil || target.Addr == "" {
 		return nil, fmt.Errorf("probe: h2-binary-smuggle needs a target and conn source")
+	}
+	modes := p.modes()
+	if len(modes) == 0 {
+		return nil, errors.New("probe: h2-binary-smuggle has no valid mode")
 	}
 	attempts := p.Attempts
 	if attempts <= 0 {
@@ -90,28 +140,41 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 		scheme = "https"
 	}
 
+	baseStatus, _, baseErr := p.controlResponse(ctx, source, target, authority, path, idle, maxBody)
+
 	var e *exec
 	defer func() {
 		if e != nil && e.conn != nil {
 			_ = e.conn.Close()
 		}
 	}()
+
+	// This probe owns its parser verdict. The generic response-body FSM is not
+	// allowed to turn a plain 400 into desync_confirmed after Run returns.
+	finalize := func(state ParserState) *Result {
+		e.res.ParserVerdictOwned = true
+		e.res.ParserDivergence = string(state)
+		return e.finish()
+	}
+
+	confirmed := false
+	rejected := false
 	first := true
 
-	for _, mode := range p.modes() {
+	for _, mode := range modes {
 		for attempt := 1; attempt <= attempts; attempt++ {
 			if err := ctx.Err(); err != nil {
 				if e == nil {
 					return nil, err
 				}
-				return e.finish(), err
+				return finalize(ParserEngineFault), err
 			}
 			conn, err := source.Dial(ctx)
 			if err != nil {
 				if e == nil {
 					return nil, fmt.Errorf("probe: dial for %s: %w", mode, err)
 				}
-				return e.finish(), fmt.Errorf("probe: dial for %s (attempt %d): %w", mode, attempt, err)
+				return finalize(ParserEngineFault), fmt.Errorf("probe: dial for %s (attempt %d): %w", mode, attempt, err)
 			}
 			if !p.AllowPlain {
 				if err := requireALPNh2(conn); err != nil {
@@ -119,7 +182,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 					if e == nil {
 						return nil, err
 					}
-					return e.finish(), err
+					return finalize(ParserEngineFault), err
 				}
 			}
 			if first {
@@ -147,10 +210,10 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				Tag:            p.Tag,
 			})
 			if err != nil {
-				return e.finish(), fmt.Errorf("probe: build %s: %w", mode, err)
+				return finalize(ParserEngineFault), fmt.Errorf("probe: build %s: %w", mode, err)
 			}
 			if err := e.write(stream); err != nil {
-				return e.finish(), fmt.Errorf("probe: write %s: %w", mode, err)
+				return finalize(ParserEngineFault), fmt.Errorf("probe: write %s: %w", mode, err)
 			}
 			e.res.RawPair = &RawPair{Clean: "", Mutated: string(stream), Minimal: string(stream), Mutation: string(mode)}
 
@@ -162,24 +225,69 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				e.addFinding(Finding{Kind: "h2_binary_stream_error", Confidence: ConfidenceLow,
 					Detail: fmt.Sprintf("%s attempt %d: %v", mode, attempt, readErr)})
 			}
+			if rejectedParserResponse(0, readErr) {
+				rejected = true
+			}
 			if resp != nil {
 				e.res.Responses = append(e.res.Responses, resp.response(len(e.res.Responses)+1))
+				if rejectedParserResponse(resp.status, nil) {
+					rejected = true
+				}
 				if p.SuccessContains != "" && containsMarker(resp.body, p.SuccessContains) {
 					e.addFinding(Finding{Kind: "h2_binary_smuggle_confirmed", Confidence: ConfidenceHigh,
 						Detail:   fmt.Sprintf("%s delivered marker %q to stream 1 on attempt %d", mode, p.SuccessContains, attempt),
 						Response: len(e.res.Responses)})
+					confirmed = true
 					_ = conn.Close()
 					e.conn = nil
-					return e.finish(), nil
+					return finalize(ParserFEClosedBEWaiting), nil
 				}
 			}
+
+			// A rejection is only a rejection if a fresh control request still
+			// lands where it did before the binary write.
+			if !confirmed && baseErr == nil {
+				status, body, controlErr := p.controlResponse(ctx, source, target, authority, path, idle, maxBody)
+				if controlErr == nil {
+					marker := p.SuccessContains != "" && containsMarker(body, p.SuccessContains)
+					if status != baseStatus || marker {
+						detail := fmt.Sprintf("control GET %s status %d -> %d", path, baseStatus, status)
+						if marker {
+							detail += "; smuggled marker delivered to control stream"
+						}
+						addFindingOnce(e.res, Finding{Kind: "h2_control_queue_shift", Confidence: ConfidenceHigh,
+							Detail: detail})
+						confirmed = true
+						_ = conn.Close()
+						e.conn = nil
+						return finalize(ParserFEClosedBEWaiting), nil
+					}
+				} else if rejectedParserResponse(0, controlErr) {
+					rejected = true
+				}
+			}
+
 			_ = conn.Close()
 			e.conn = nil
 		}
 	}
+	if baseErr != nil {
+		addFindingOnce(e.res, Finding{Kind: "h2_control_baseline_error", Confidence: ConfidenceLow,
+			Detail: baseErr.Error()})
+	}
+	if rejected {
+		addFindingOnce(e.res, Finding{Kind: "h2_binary_rejected", Confidence: ConfidenceLow,
+			Detail: "ordinary 400/405 or PROTOCOL_ERROR; parser rejection, not desync"})
+	}
 	e.addFinding(Finding{Kind: "h2_binary_smuggle_sent", Confidence: ConfidenceLow,
-		Detail: fmt.Sprintf("raw frames sent for %d modes; no success marker observed", len(p.modes()))})
-	return e.finish(), nil
+		Detail: fmt.Sprintf("raw frames sent for %d modes; no success marker or control shift", len(modes))})
+	state := ParserSyncOK
+	if confirmed {
+		state = ParserFEClosedBEWaiting
+	} else if rejected {
+		state = ParserTargetRejected
+	}
+	return finalize(state), nil
 }
 
 var _ Probe = (*H2BinarySmuggleProbe)(nil)

@@ -94,18 +94,12 @@ func wcdIsolatePath(path, cb string) string {
 	return appendQuery(path, "_omni_cb="+cb)
 }
 
-func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, anonymous bool, canary string) (*Response, error) {
-	conn, err := source.Dial(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	e.attach(conn)
-	headers := []rawhttp.Header{
-		{Key: "Host", Value: target.HostHeader()},
-		{Key: "Accept", Value: "*/*"},
-		{Key: "Connection", Value: "close"},
-	}
+// headers builds the byte-exact request block shared by the wire write and the
+// replayable RawPair. It deliberately uses baseProbeHeaders: an origin that
+// rejects requests without User-Agent closes the socket before any status line,
+// which used to be recorded as wcd_baseline_error: EOF.
+func (p *WCDPathDelimiterProbe) headers(target Target, path string, anonymous bool, canary string) []rawhttp.Header {
+	headers := baseProbeHeaders(target)
 	if !anonymous {
 		headers = appendTargetHeaders(headers, target)
 		if p.OOB {
@@ -115,7 +109,17 @@ func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, sour
 	if canary != "" {
 		headers = append(headers, rawhttp.Header{Key: "X-Omni-WCD", Value: canary})
 	}
-	payload, err := render(requestSpec{Method: "GET", Path: path, Headers: headers})
+	return headers
+}
+
+func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, anonymous bool, canary string) (*Response, error) {
+	conn, err := source.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	e.attach(conn)
+	payload, err := render(requestSpec{Method: "GET", Path: path, Headers: p.headers(target, path, anonymous, canary)})
 	if err != nil {
 		return nil, fmt.Errorf("probe: render wcd request: %w", err)
 	}
@@ -297,21 +301,7 @@ func (p *WCDPathDelimiterProbe) ExecuteMulti(ctx context.Context, target Target,
 }
 
 func (p *WCDPathDelimiterProbe) render(target Target, path string, anonymous bool, canary string) []byte {
-	headers := []rawhttp.Header{
-		{Key: "Host", Value: target.HostHeader()},
-		{Key: "Accept", Value: "*/*"},
-		{Key: "Connection", Value: "close"},
-	}
-	if !anonymous {
-		headers = appendTargetHeaders(headers, target)
-		if p.OOB {
-			headers = append(headers, OOBHeaders(target, path, "wcd", "")...)
-		}
-	}
-	if canary != "" {
-		headers = append(headers, rawhttp.Header{Key: "X-Omni-WCD", Value: canary})
-	}
-	raw, err := render(requestSpec{Method: "GET", Path: path, Headers: headers})
+	raw, err := render(requestSpec{Method: "GET", Path: path, Headers: p.headers(target, path, anonymous, canary)})
 	if err != nil {
 		return []byte("GET " + path + " HTTP/1.1\r\nHost: " + target.HostHeader() + "\r\n\r\n")
 	}

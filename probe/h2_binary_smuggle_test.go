@@ -103,3 +103,143 @@ func TestH2BinarySmuggleProbeInjectsOOBWithoutDialingDomain(t *testing.T) {
 		t.Fatalf("OOB collision headers missing from raw frames: %+v", res.Exchanges)
 	}
 }
+
+type h2StatusSource struct{ status string }
+
+func (s h2StatusSource) Dial(context.Context) (net.Conn, error) {
+	client, server := net.Pipe()
+	go func() {
+		defer server.Close()
+		frR := http2.NewFramer(nil, server)
+		frR.ReadMetaHeaders = hpack.NewDecoder(4096, nil)
+		frW := http2.NewFramer(server, nil)
+		preface := make([]byte, len(http2.ClientPreface))
+		if _, err := io.ReadFull(server, preface); err != nil {
+			return
+		}
+		writes := make(chan func(), 32)
+		go func() {
+			for fn := range writes {
+				fn()
+			}
+		}()
+		writes <- func() {
+			_ = frW.WriteSettings()
+			_ = frW.WriteSettingsAck()
+		}
+		for {
+			f, err := frR.ReadFrame()
+			if err != nil {
+				close(writes)
+				return
+			}
+			switch f := f.(type) {
+			case *http2.SettingsFrame:
+				if !f.IsAck() {
+					writes <- func() { _ = frW.WriteSettingsAck() }
+				}
+			case *http2.MetaHeadersFrame:
+				streamID := f.StreamID
+				status := s.status
+				writes <- func() {
+					var hb bytes.Buffer
+					enc := hpack.NewEncoder(&hb)
+					_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: status})
+					_ = enc.WriteField(hpack.HeaderField{Name: "content-type", Value: "text/plain"})
+					_ = frW.WriteHeaders(http2.HeadersFrameParam{
+						StreamID:      streamID,
+						BlockFragment: hb.Bytes(),
+						EndHeaders:    true,
+						EndStream:     true,
+					})
+				}
+			case *http2.HeadersFrame:
+				streamID := f.StreamID
+				status := s.status
+				writes <- func() {
+					var hb bytes.Buffer
+					enc := hpack.NewEncoder(&hb)
+					_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: status})
+					_ = enc.WriteField(hpack.HeaderField{Name: "content-type", Value: "text/plain"})
+					_ = frW.WriteHeaders(http2.HeadersFrameParam{
+						StreamID:      streamID,
+						BlockFragment: hb.Bytes(),
+						EndHeaders:    true,
+						EndStream:     true,
+					})
+				}
+			}
+		}
+	}()
+	return client, nil
+}
+
+func TestH2BinarySmuggleProbeRejectsOrdinary400(t *testing.T) {
+	p := &H2BinarySmuggleProbe{
+		Modes:        []string{"h2.cl"},
+		Authority:    "lab.test",
+		Path:         "/admin",
+		AllowPlain:   true,
+		Idle:         100 * time.Millisecond,
+		SmuggledBody: "GET /admin HTTP/1.1\r\nHost: lab.test\r\n\r\n",
+	}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: "lab.test:443", Host: "lab.test", Path: "/admin"}, h2StatusSource{status: "400"})
+	if err != nil {
+		t.Fatalf("ExecuteMulti: %v", err)
+	}
+	if !res.ParserVerdictOwned {
+		t.Fatalf("ParserVerdictOwned=false, res=%+v", res)
+	}
+	if res.ParserDivergence != string(ParserTargetRejected) {
+		t.Fatalf("ParserDivergence=%q want %q findings=%+v", res.ParserDivergence, ParserTargetRejected, res.Findings)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "desync_confirmed" {
+			t.Fatalf("unexpected desync_confirmed: %+v", res.Findings)
+		}
+		if f.Kind == "engine_fault" {
+			t.Fatalf("unexpected engine_fault: %+v", res.Findings)
+		}
+	}
+	foundRejected := false
+	for _, f := range res.Findings {
+		if f.Kind == "h2_binary_rejected" {
+			foundRejected = true
+		}
+	}
+	if !foundRejected {
+		t.Fatalf("missing h2_binary_rejected finding: %+v", res.Findings)
+	}
+
+	// Runner generic FSM must not promote an owned verdict.
+	mc := newMutationConn(&discardConn{}, nil, 0, &ParserStateMachine{})
+	mc.resp = []byte("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+	if fault := mc.finish(res, nil); fault != nil {
+		t.Fatalf("finish fault: %v", fault)
+	}
+	if res.ParserDivergence != string(ParserTargetRejected) {
+		t.Fatalf("runner overwrote verdict: %q", res.ParserDivergence)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "desync_confirmed" {
+			t.Fatalf("runner added desync_confirmed: %+v", res.Findings)
+		}
+	}
+}
+
+type discardConn struct{ net.Conn }
+
+func (d *discardConn) Read([]byte) (int, error)         { return 0, io.EOF }
+func (d *discardConn) Write(p []byte) (int, error)      { return len(p), nil }
+func (d *discardConn) Close() error                     { return nil }
+func (d *discardConn) LocalAddr() net.Addr              { return dummyAddr("local") }
+func (d *discardConn) RemoteAddr() net.Addr             { return dummyAddr("remote") }
+func (d *discardConn) SetDeadline(time.Time) error      { return nil }
+func (d *discardConn) SetReadDeadline(time.Time) error  { return nil }
+func (d *discardConn) SetWriteDeadline(time.Time) error { return nil }
+
+type dummyAddr string
+
+func (d dummyAddr) Network() string { return "tcp" }
+func (d dummyAddr) String() string  { return string(d) }

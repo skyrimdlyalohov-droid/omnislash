@@ -2,8 +2,11 @@ package probe
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -161,3 +164,116 @@ func TestWCDCacheEvidenceReadsRequiredHeaders(t *testing.T) {
 		}
 	}
 }
+
+type tlsTestConnSource struct {
+	addr string
+	cfg  *tls.Config
+}
+
+func (s *tlsTestConnSource) Dial(ctx context.Context) (net.Conn, error) {
+	d := &net.Dialer{}
+	conn, err := d.DialContext(ctx, "tcp", s.addr)
+	if err != nil {
+		return nil, err
+	}
+	tlsConn := tls.Client(conn, s.cfg)
+	if err := tlsConn.HandshakeContext(ctx); err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	return tlsConn, nil
+}
+
+func TestWCDPathDelimiterProbeTLSBaselineAndDelimiter(t *testing.T) {
+	type seenReq struct {
+		path  string
+		ua    string
+		host  string
+		alpn  string
+		cl    string
+		clLen int64
+		auth  string
+	}
+	var (
+		mu   sync.Mutex
+		seen []seenReq
+	)
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen = append(seen, seenReq{
+			path:  r.URL.RequestURI(),
+			ua:    r.Header.Get("User-Agent"),
+			host:  r.Host,
+			alpn:  r.TLS.NegotiatedProtocol,
+			cl:    r.Header.Get("Content-Length"),
+			clLen: r.ContentLength,
+			auth:  r.Header.Get("Authorization"),
+		})
+		mu.Unlock()
+		if strings.Contains(r.URL.Path, ".css") {
+			w.Header().Set("Content-Type", "text/css")
+			w.Header().Set("CF-Cache-Status", "HIT")
+			w.Header().Set("Cache-Control", "public, max-age=300")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("body{private:1}"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Cache-Control", "private, no-store")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"private":true,"data":"secret"}`))
+	}))
+	defer srv.Close()
+
+	src := &tlsTestConnSource{
+		addr: srv.Listener.Addr().String(),
+		cfg:  &tls.Config{InsecureSkipVerify: true, NextProtos: []string{"http/1.1"}, ServerName: "127.0.0.1"},
+	}
+	p := &WCDPathDelimiterProbe{Delimiters: []string{".css"}, Verify: boolPtr(false)}
+	target := Target{Addr: srv.Listener.Addr().String(), Host: "127.0.0.1", Path: "/account", Headers: []Header{{Key: "Authorization", Value: "Bearer secret"}}}
+	res, err := p.ExecuteMulti(context.Background(), target, src)
+	if err != nil {
+		t.Fatalf("ExecuteMulti: %v", err)
+	}
+
+	mu.Lock()
+	got := append([]seenReq(nil), seen...)
+	mu.Unlock()
+	if len(got) < 2 {
+		t.Fatalf("expected baseline+variant requests, got %d: %+v", len(got), got)
+	}
+	for i, r := range got {
+		if r.ua != "omnislash-probe/1" {
+			t.Fatalf("req %d UA=%q", i, r.ua)
+		}
+		if r.alpn != "http/1.1" {
+			t.Fatalf("req %d ALPN=%q", i, r.alpn)
+		}
+		if r.host != "127.0.0.1" {
+			t.Fatalf("req %d Host=%q", i, r.host)
+		}
+		if r.cl != "" {
+			t.Fatalf("req %d unexpected Content-Length header %q", i, r.cl)
+		}
+	}
+	if got[0].path != "/account?_omni_cb="+strings.Split(got[0].path, "_omni_cb=")[1] {
+		t.Fatalf("baseline path unexpected: %q", got[0].path)
+	}
+	if !strings.Contains(got[1].path, "/account.css?_omni_cb=") {
+		t.Fatalf("delimiter path not observed: %+v", got)
+	}
+	hasBaselineErr := false
+	for _, f := range res.Findings {
+		if f.Kind == "wcd_baseline_error" {
+			hasBaselineErr = true
+		}
+	}
+	if hasBaselineErr {
+		t.Fatalf("unexpected baseline error: %+v", res.Findings)
+	}
+	if len(res.Responses) == 0 || res.Responses[0].Status != 200 {
+		t.Fatalf("baseline not successful: %+v", res.Responses)
+	}
+}
+
+func boolPtr(v bool) *bool { return &v }

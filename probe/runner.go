@@ -645,6 +645,13 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 	fault := c.fault
 	c.mu.Unlock()
 
+	// A probe that owns its parser verdict already ran a control request or saw
+	// a delivered marker. The generic raw-response FSM would otherwise label a
+	// plain 400 Bad Request as FE_Closed_BE_Waiting and manufacture a finding.
+	if res != nil && res.ParserVerdictOwned {
+		return fault
+	}
+
 	observedErr := runErr
 	if observedErr == nil {
 		observedErr = readErr

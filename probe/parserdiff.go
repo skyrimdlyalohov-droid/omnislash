@@ -18,7 +18,10 @@ const (
 	ParserSyncOK            ParserState = "SyncOK"
 	ParserFEClosedBEWaiting ParserState = "FE_Closed_BE_Waiting"
 	ParserWAFBlocked        ParserState = "WAF_Blocked"
-	ParserEngineFault       ParserState = "Engine_Fault"
+	// ParserTargetRejected is a clean parser refusal: 400/405 or RST_STREAM
+	// PROTOCOL_ERROR without any control-request shift. It is not a desync.
+	ParserTargetRejected ParserState = "Target_Rejected"
+	ParserEngineFault    ParserState = "Engine_Fault"
 	// ParserTimingDesync is a timing-only verdict from differential pairs. It
 	// is deliberately weaker than a byte-level parser desync and never promotes
 	// a branch to CONFIRMED on its own.
@@ -29,6 +32,7 @@ const (
 	SyncOK            = ParserSyncOK
 	FEClosedBEWaiting = ParserFEClosedBEWaiting
 	WAFBlocked        = ParserWAFBlocked
+	TargetRejected    = ParserTargetRejected
 	EngineFault       = ParserEngineFault
 	TimingDesync      = ParserTimingDesync
 )

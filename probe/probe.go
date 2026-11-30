@@ -102,6 +102,10 @@ type Result struct {
 	// ParserDivergence is the FSM verdict for the last exchange. It is copied
 	// into the daemon's JSONL record as "parser_divergence".
 	ParserDivergence string `json:"parser_divergence,omitempty"`
+	// ParserVerdictOwned says the probe classified its own parser state from a
+	// control request or a delivered marker. The runner's generic response-body
+	// FSM must not overwrite that verdict with a heuristic.
+	ParserVerdictOwned bool `json:"-"`
 	// TimingDivergence carries a timing-only verdict from paired TTFB samples.
 	// The daemon promotes it only when no stronger byte-level verdict exists.
 	TimingDivergence string `json:"timing_divergence,omitempty"`
