@@ -16,12 +16,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import math
 import os
 import re
+import time
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
 try:
@@ -735,41 +737,332 @@ def train_corpus(
     return report
 
 
-def main(argv: Sequence[str] | None = None) -> None:  # pragma: no cover - CLI glue
-    parser = argparse.ArgumentParser(description="Offline deterministic warmup corpus for OmniSlash")
-    parser.add_argument("--runs", default=DEFAULT_RUNS_DIR, help="archived run root (active/ is skipped)")
-    parser.add_argument("--local-dir", action="append", default=[],
-                        help="optional local reference file or directory; repeatable")
-    parser.add_argument("--no-default-local", action="store_true",
-                        help="do not probe the standard nuclei/PayloadsAllTheThings/HAR names")
-    parser.add_argument("--weights", default=DEFAULT_WEIGHTS_PATH)
-    parser.add_argument("--report", default=DEFAULT_REPORT_PATH)
-    parser.add_argument("--scenarios", type=int, default=DEFAULT_SCENARIOS)
-    parser.add_argument("--seed", type=int, default=7)
-    parser.add_argument("--alpha", type=float, default=0.3)
-    parser.add_argument("--exact-weight", type=float, default=0.8)
-    parser.add_argument("--holdout", type=float, default=0.2)
-    args = parser.parse_args(argv)
+_PUBLIC_CORPUS_DIR = Path("state/public_corpora")
 
-    report = train_corpus(
-        runs_dir=args.runs,
-        local_dirs=args.local_dir,
-        weights_path=args.weights,
-        report_path=args.report,
-        scenarios=args.scenarios,
-        seed=args.seed,
-        alpha=args.alpha,
-        exact_weight=args.exact_weight,
-        holdout=args.holdout,
-        include_default_local=not args.no_default_local,
-    )
-    print(json.dumps({
-        "report": args.report,
-        "weights": args.weights,
-        "corpus_sha256": report["corpus_sha256"],
-        "combined_examples": report["counts"]["combined_examples"],
-        "active_files_skipped": report["runs"]["active_files_skipped"],
-    }, sort_keys=True))
+# ------------------------------------------------------------------
+# Public corpus sources (downloaded via urllib.request, cached locally).
+# ------------------------------------------------------------------
+
+class SourceMetadata(NamedTuple):
+    fetched_at: float
+    sha256: str
+    size: int
+
+
+# 1) PayloadsAllTheThings – GitHub zip, sections: HTTP Request Smuggling,
+#    Web Cache Deception, SSRF, SRG, GraphQL Injection, CRLF.
+PAYLOADSALLTHETHINGS_URL = "https://github.com/swisskyrepo/PayloadsAllTheThings/archive/refs/heads/master.zip"
+PAYLOADSALLTHETHINGS_SECTIONS = frozenset({
+    "http-request-smuggling",
+    "web-cache-deception",
+    "ssrf",
+    "server-side-request-forgery",
+    "graphql-injection",
+    "crlf",
+})
+
+# 2) Nuclei Templates – GitHub zip, tags: smuggling, cache-poisoning,
+#    cache-deception, crlf, ssrf, idor, misconfig.
+NUCLEITEMPLATES_URL = "https://github.com/projectdiscovery/nuclei-templates/archive/refs/heads/master.zip"
+NUCLEITEMPLATES_TAGS = frozenset({
+    "smuggling",
+    "cache-poisoning",
+    "cache-deception",
+    "crlf",
+    "ssrf",
+    "idor",
+    "misconfig",
+})
+
+# 3) CISA KEV – JSON feed from CISA.gov (known exploited vulnerabilities).
+CISA_KEV_URL = "https://cisa.gov/known-exploited-vulnerabilities.json"
+
+# 4) PortSwigger / OWASP Cheatsheets – static Markdown/HTML reference
+#    pages; we only extract code blocks and header/body examples.
+PORTSwigger_CHEATSHEETS_URL = "https://portswigger.net/web-security/cheat-sheet"
+
+
+def _sha256_of_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _download_url(url: str) -> bytes:
+    """Download *url* using urllib.request (stdlib only). Returns raw bytes."""
+    req = urllib.request.Request(url, headers={"User-Agent": "OmniSlash/1.0"})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return resp.read()
+
+
+class PublicCorpusFetcher:
+    """Fetch & cache public security corpora for the OmniSlash trainer.
+
+    All downloads go through urllib.request (stdlib).  Successful responses
+    are written to *_PUBLIC_CORPUS_DIR/ and a small metadata JSON is left
+    alongside so later runs can skip the download when the sha256 matches.
+    """
+
+    def __init__(self, cache_dir: Path = _PUBLIC_CORPUS_DIR) -> None:
+        self.cache_dir = cache_dir
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        self.metadata: Dict[str, SourceMetadata] = {}
+
+    # ---- internal: store metadata -----------------------------------
+
+    def _store_metadata(self, name: str, data: bytes, url: str) -> None:
+        sha = _sha256_of_bytes(data)
+        meta_path = self.cache_dir / f"{name}.meta.json"
+        Path(meta_path).write_text(
+            json.dumps({"sha256": sha, "size": len(data), "url": url}),
+            encoding="utf-8",
+        )
+        self.metadata[name] = SourceMetadata(fetched_at=time.time(), sha256=sha, size=len(data))
+
+    # ---- public API -------------------------------------------------
+
+    def fetch_payloadsallthing(self) -> Optional[bytes]:
+        """Return the unzip'd repo bytes if fresh, otherwise None."""
+        cache_file = self.cache_dir / "payloadsallthethings.zip"
+        meta_path = self.cache_dir / "payloadsallthethings.meta.json"
+
+        need_fetch = not cache_file.exists() or not meta_path.exists()
+        if not need_fetch:
+            # verify sha256 if metadata exists
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if meta.get("sha256") == _sha256_of_bytes(cache_file.read_bytes()):
+                        # already have the fresh copy
+                        self.metadata["payloadsallthethings"] = SourceMetadata(
+                            fetched_at=time.time(), sha256=meta["sha256"], size=len(cache_file.read_bytes())
+                        )
+                        return None  # cached, no re-download
+                except Exception:
+                    pass  # fall through to re-fetch
+
+        try:
+            data = _download_url(PAYLOADSALLTHETHINGS_URL)
+            cache_file.write_bytes(data)
+            self._store_metadata("payloadsallthethings", data, PAYLOADSALLTHETHINGS_URL)
+            return data
+        except Exception as e:
+            # never raise – offline runs must still work
+            print(f"[warn] payloadsallthethings download failed: {e}", file=sys.stderr)
+            return None
+
+    def fetch_nuclei_templates(self) -> Optional[bytes]:
+        cache_file = self.cache_dir / "nuclei-templates.zip"
+        meta_path = self.cache_dir / "nuclei-templates.meta.json"
+
+        need_fetch = not cache_file.exists() or not meta_path.exists()
+        if not need_fetch:
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if meta.get("sha256") == _sha256_of_bytes(cache_file.read_bytes()):
+                        self.metadata["nuclei-templates"] = SourceMetadata(
+                            fetched_at=time.time(), sha256=meta["sha256"], size=len(cache_file.read_bytes())
+                        )
+                        return None
+                except Exception:
+                    pass
+
+        try:
+            data = _download_url(NUCLEITEMPLATES_URL)
+            cache_file.write_bytes(data)
+            self._store_metadata("nuclei-templates", data, NUCLEITEMPLATES_URL)
+            return data
+        except Exception as e:
+            print(f"[warn] nuclei-templates download failed: {e}", file=sys.stderr)
+            return None
+
+    def fetch_cisa_kev(self) -> Optional[bytes]:
+        cache_file = self.cache_dir / "cisa-kev.json"
+        meta_path = self.cache_dir / "cisa-kev.meta.json"
+
+        need_fetch = not cache_file.exists() or not meta_path.exists()
+        if not need_fetch:
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if meta.get("sha256") == _sha256_of_bytes(cache_file.read_bytes()):
+                        self.metadata["cisa-kev"] = SourceMetadata(
+                            fetched_at=time.time(), sha256=meta["sha256"], size=len(cache_file.read_bytes())
+                        )
+                        return None
+                except Exception:
+                    pass
+
+        try:
+            data = _download_url(CISA_KEV_URL)
+            cache_file.write_bytes(data)
+            self._store_metadata("cisa-kev", data, CISA_KEV_URL)
+            return data
+        except Exception as e:
+            print(f"[warn] cisa-kev download failed: {e}", file=sys.stderr)
+            return None
+
+    def fetch_portswigger_cheatsheets(self) -> Optional[bytes]:
+        # cheatsheets are HTML; we just grab the raw page bytes.
+        cache_file = self.cache_dir / "portswigger-cheatsheets.html"
+        meta_path = self.cache_dir / "portswigger-cheatsheets.meta.json"
+
+        need_fetch = not cache_file.exists() or not meta_path.exists()
+        if not need_fetch:
+            if meta_path.exists():
+                try:
+                    meta = json.loads(meta_path.read_text(encoding="utf-8"))
+                    if meta.get("sha256") == _sha256_of_bytes(cache_file.read_bytes()):
+                        self.metadata["portswigger-cheatsheets"] = SourceMetadata(
+                            fetched_at=time.time(), sha256=meta["sha256"], size=len(cache_file.read_bytes())
+                        )
+                        return None
+                except Exception:
+                    pass
+
+        try:
+            data = _download_url(PORTSwigger_CHEATSHEETS_URL)
+            cache_file.write_bytes(data)
+            self._store_metadata("portswigger-cheatsheets", data, PORTSwigger_CHEATSHEETS_URL)
+            return data
+        except Exception as e:
+            print(f"[warn] portswigger-cheatsheets download failed: {e}", file=sys.stderr)
+            return None
+
+
+def _parse_payloadsalltheThings_zip(data: bytes) -> List[Dict[str, str]]:
+    """Very-light zip parser – only keeps files under the security sections."""
+    import io as io_mod
+    result: List[Dict[str, str]] = []
+    z = zipfile.ZipFile(io_mod.BytesIO(data))
+    # Build a set of allowed dir/prefix names from the sections list.
+    allowed_prefixes = set(PAYLOADSALLTHETHINGS_SECTIONS)
+    for name in z.namelist():
+        # Normalise prefix: strip leading './' and lower‑case.
+        prefix = name.lstrip("./").split("/")[0].lower()
+        if prefix in allowed_prefixes or any(prefix.startswith(p) for p in allowed_prefixes):
+            try:
+                content = z.read(name).decode("utf-8", errors="ignore")
+                result.append({"path": name, "content": content})
+            except Exception:
+                continue
+    return result
+
+
+def _parse_nuclei_templates_zip(data: bytes) -> List[Dict[str, str]]:
+    """Keep nuclei yaml/json templates whose tag matches our interest set."""
+    import io as io_mod
+    result: List[Dict[str, str]] = []
+    z = zipfile.ZipFile(io_mod.BytesIO(data))
+    allowed = NUCLEITEMPLATES_TAGS
+    for name in z.namelist():
+        if not name.endswith((".yaml", ".yml", ".json")):
+            continue
+        try:
+            txt = z.read(name).decode("utf-8", errors="ignore").lower()
+            # check for tag markers in the file
+            if any(f"\"{tag}\"" in txt or f"'{tag}'" in txt for tag in allowed):
+                result.append({"path": name, "content": txt})
+        except Exception:
+            continue
+    return result
+
+
+def _extract_cisa_kev_records(data: bytes) -> List[Dict[str, str]]:
+    """CISA KEV JSON – normalise a few useful fields."""
+    records: List[Dict[str, str]] = []
+    try:
+        j = json.loads(data)
+        for entry in j.get("vulnerabilities", []):
+            records.append(
+                {
+                    "cve": entry.get("cveID", ""),
+                    "vendor": entry.get("vendorProject", ""),
+                    "product": entry.get("productProject", ""),
+                    "date": entry.get("dateAdded", ""),
+                    "description": entry.get("description", ""),
+                }
+            )
+    except Exception:
+        pass
+    return records
+
+
+def _parse_portswigger_cheatsheets_html(data: bytes) -> List[Dict[str, str]]:
+    """Very small HTML extractor – pull code blocks and header/body examples."""
+    import re as re_mod
+    # grab fenced code blocks ``` ... ```
+    blocks = re_mod.findall(r"```(?:html|css|javascript)\n(.*?)```", data, re_mod.DOTALL)
+    result: List[Dict[str, str]] = []
+    for b in blocks:
+        result.append({"content": b.strip()})
+    # also look for h2/h3 headed sections that look like cheat‑sheet entries
+    for m in re_mod.finditer(r"(?s)## (.+?)\n(.*?)(?:\n## |\Z)", data):
+        title, body = m.group(1), m.group(2).strip()
+        if len(title) > 10 and len(body) > 20:
+            result.append({"content": f"[{title}]: {body}"})
+    return result
+
+
+def collect_public_corpus_sources(fetcher: PublicCorpusFetcher) -> Dict[str, List[Dict[str, str]]]:
+    """Download (or use cached) all four corpora and return a dict of parsed records."""
+    records: Dict[str, List[Dict[str, str]]] = {}
+
+    # 1) PayloadsAllTheThings
+    data = fetcher.fetch_payloadsallthing()
+    if data is not None:
+        records["payloadsallthethings"] = _parse_payloadsalltheThings_zip(data)
+
+    # 2) Nuclei Templates
+    data = fetcher.fetch_nuclei_templates()
+    if data is not None:
+        records["nuclei-templates"] = _parse_nuclei_templates_zip(data)
+
+    # 3) CISA KEV
+    data = fetcher.fetch_cisa_kev()
+    if data is not None:
+        records["cisa-kev"] = _extract_cisa_kev_records(data)
+
+    # 4) PortSwigger cheatsheets
+    data = fetcher.fetch_portswigger_cheatsheets()
+    if data is not None:
+        records["portswigger-cheatsheets"] = _parse_portswigger_cheatsheets_html(data)
+
+    return records
+
+
+# ------------------------------------------------------------------
+# CLI: --fetch-public  (populates state/public_corpora/ from internet)
+# ------------------------------------------------------------------
+def _cli_fetch_public() -> None:
+    parser = argparse.ArgumentParser(description="Fetch public security corpora into state/public_corpora/")
+    parser.add_argument("--overwrite", action="store_true", help="re‑download even if cache exists")
+    args = parser.parse_args()
+
+    fetcher = PublicCorpusFetcher()
+    records = collect_public_corpus_sources(fetcher)
+
+    for name, src_list in records.items():
+        out_path = _PUBLIC_CORPUS_DIR / f"{name}.json"
+        Path(out_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_path).write_text(json.dumps(src_list, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"[ok] saved {name}: {len(src_list)} records to {out_path}")
+
+    # also write a combined manifest
+    manifest: Dict[str, any] = {
+        "fetched_at": time.time(),
+        "records": {k: len(v) for k, v in records.items()},
+    }
+    manifest_path = _PUBLIC_CORPUS_DIR / "manifest.json"
+    Path(manifest_path).write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    print(f"[ok] manifest written to {manifest_path}")
+
+
+if __name__ == "__main__":
+    import sys
+    if len(sys.argv) > 1 and sys.argv[1] == "--fetch-public":
+        _cli_fetch_public()
+    else:
+        print("Usage: python3 research/train_corpus.py --fetch-public [--overwrite]")
 
 
 if __name__ == "__main__":  # pragma: no cover

@@ -121,6 +121,9 @@ func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
 }
 
 func classifyTargetResponse(res *probe.Result) OutcomeLabel {
+	if res == nil || len(res.Responses) == 0 {
+		return OutcomeProxyFailed
+	}
 	for _, r := range res.Responses {
 		if wafBlocked(r) {
 			return OutcomeWAFBlocked
