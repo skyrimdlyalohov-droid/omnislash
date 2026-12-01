@@ -496,62 +496,54 @@ func (s *sessionSource) Rotate(ctx context.Context, cause error) error {
 }
 
 func (s *sessionSource) Dial(ctx context.Context) (net.Conn, error) {
-	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
-		s.mu.Lock()
-		session := s.session
-		s.mu.Unlock()
-		if session == nil {
-			return nil, errors.New("probe: session source has no session")
-		}
+	// Snapshot session inside the lock to avoid data race
+	// with Rotate/RecordFailure which modify s.session under the same mutex.
+	s.mu.Lock()
+	session := s.session
+	s.mu.Unlock()
+	if session == nil {
+		return nil, errors.New("probe: session source has no session")
+	}
 
-		if conn, ok := s.runner.takeWarm(ctx, session, s.target); ok {
-			conn = s.runner.guardConn(conn, s.race)
-			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-				conn = mc
-				s.mu.Lock()
-				s.mutation = append(s.mutation, mc)
-				s.mu.Unlock()
-			}
+	if conn, ok := s.runner.takeWarm(ctx, session, s.target); ok {
+		conn = s.runner.guardConn(conn, s.race)
+		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+			conn = mc
 			s.mu.Lock()
-			s.conn = append(s.conn, conn)
+			s.mutation = append(s.mutation, mc)
 			s.mu.Unlock()
-			return conn, nil
-		}
-
-		var (
-			conn net.Conn
-			err  error
-		)
-		if s.tls != nil {
-			conn, err = session.DialTLSContext(ctx, "tcp", s.addr, s.tls)
-		} else {
-			conn, err = session.DialContext(ctx, "tcp", s.addr)
-		}
-		if err != nil {
-			dialErr := fmt.Errorf("probe: dial %s: %w", s.addr, err)
-			if ctx.Err() != nil || !omnislash.IsProxyTransportError(err) || attempt == maxProxyRotations {
-				return nil, dialErr
-			}
-			if rotErr := s.Rotate(ctx, dialErr); rotErr != nil {
-				return nil, dialErr
-			}
-			continue
-		}
-		if s.runner != nil {
-			conn = s.runner.guardConn(conn, s.race)
-			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-				conn = mc
-				s.mu.Lock()
-				s.mutation = append(s.mutation, mc)
-				s.mu.Unlock()
-			}
 		}
 		s.mu.Lock()
 		s.conn = append(s.conn, conn)
 		s.mu.Unlock()
 		return conn, nil
 	}
-	return nil, fmt.Errorf("probe: dial %s: proxy rotation exhausted", s.addr)
+
+	var (
+		conn net.Conn
+		err  error
+	)
+	if s.tls != nil {
+		conn, err = session.DialTLSContext(ctx, "tcp", s.addr, s.tls)
+	} else {
+		conn, err = session.DialContext(ctx, "tcp", s.addr)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("probe: dial %s: %w", s.addr, err)
+	}
+	if s.runner != nil {
+		conn = s.runner.guardConn(conn, s.race)
+		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+			conn = mc
+			s.mu.Lock()
+			s.mutation = append(s.mutation, mc)
+			s.mu.Unlock()
+		}
+	}
+	s.mu.Lock()
+	s.conn = append(s.conn, conn)
+	s.mu.Unlock()
+	return conn, nil
 }
 
 // finishAll runs the FSM over every mutated connection in a multi-connection

@@ -397,23 +397,30 @@ type proxyRotator interface {
 
 func dialH2(ctx context.Context, source ConnSource) (net.Conn, error) {
 	var lastErr error
-	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
+	for attempt := 0; attempt < 2; attempt++ {
 		conn, err := source.Dial(ctx)
 		if err != nil {
-			return nil, err
+			lastErr = err
+			if rot, ok := source.(proxyRotator); ok {
+				rot.RecordFailure(err)
+				if rotErr := rot.Rotate(ctx, err); rotErr != nil {
+					lastErr = rotErr
+				}
+			}
+			continue
 		}
 		if err := requireALPNh2(conn); err != nil {
 			lastErr = err
-			_ = conn.Close()
-			rot, ok := source.(proxyRotator)
-			if !ok || attempt == maxProxyRotations {
-				return nil, err
+			if rot, ok := source.(proxyRotator); ok {
+				rot.RecordFailure(err)
+				if rotErr := rot.Rotate(ctx, err); rotErr != nil {
+					lastErr = rotErr
+				}
 			}
-			rot.RecordFailure(err)
-			if rotErr := rot.Rotate(ctx, err); rotErr != nil {
-				return nil, err
+			if attempt < 1 { // retry once on ALPN mismatch
+				continue
 			}
-			continue
+			return nil, err
 		}
 		return conn, nil
 	}
