@@ -12,6 +12,16 @@ import (
 // the second record arrives, so the split is placed at the parser pivot and the
 // second write is held until the anti-phase of the buffer reset.
 
+const (
+	// DefaultMinSplitSegmentBytes rejects a pivot that would put only a CRLF or
+	// a single byte in the second record. Such a split adds TCP/TLS overhead and
+	// false timeouts without giving either parser a distinct view.
+	DefaultMinSplitSegmentBytes = 16
+	// DefaultMaxSplitSegments is the deliberate two-record contract: one write
+	// up to the pivot, one after the resonant hold. No hidden fan-out is added.
+	DefaultMaxSplitSegments = 2
+)
+
 // DesyncPivot marks the byte offset where the second record starts. It is the
 // boundary between the Content-Length view and the Transfer-Encoding view, or
 // a point inside a chunk where the two parsers disagree.
@@ -33,6 +43,12 @@ type SplitRecordWriter struct {
 	Omega   float64 // dominant Koopman reset frequency in rad/s
 	Delay   time.Duration
 	NoDelay bool
+	// MinSegmentBytes overrides DefaultMinSplitSegmentBytes. Values <= 0 use
+	// the default; a larger value tightens the guard.
+	MinSegmentBytes int
+	// MaxSegments overrides DefaultMaxSplitSegments. The two-write contract is
+	// fixed, so any value other than 2 is rejected instead of silently ignored.
+	MaxSegments int
 }
 
 // NewSplitRecordWriter builds a writer with TCP_NODELAY enabled by default and
@@ -59,10 +75,33 @@ func (w *SplitRecordWriter) WriteTo(conn net.Conn, payload []byte) error {
 	if w == nil || conn == nil {
 		return fmt.Errorf("obfuscation: split writer needs a connection")
 	}
+	n := len(payload)
 	pivot := w.Pivot.Index
-	if pivot <= 0 || pivot >= len(payload) {
-		return fmt.Errorf("obfuscation: desync pivot %d outside payload of %d bytes", pivot, len(payload))
+	if pivot <= 0 || pivot >= n {
+		return fmt.Errorf("obfuscation: desync pivot %d outside payload of %d bytes", pivot, n)
 	}
+
+	minSegment := w.MinSegmentBytes
+	if minSegment <= 0 {
+		minSegment = DefaultMinSplitSegmentBytes
+	}
+	maxSegments := w.MaxSegments
+	if maxSegments <= 0 {
+		maxSegments = DefaultMaxSplitSegments
+	}
+	if maxSegments != DefaultMaxSplitSegments {
+		return fmt.Errorf("obfuscation: split writer supports exactly %d segments, got %d",
+			DefaultMaxSplitSegments, maxSegments)
+	}
+	if minSegment > n/2 {
+		return fmt.Errorf("obfuscation: payload of %d bytes cannot form two segments of at least %d bytes",
+			n, minSegment)
+	}
+	if pivot < minSegment || n-pivot < minSegment {
+		return fmt.Errorf("obfuscation: pivot %d leaves a segment below %d bytes in %d-byte payload",
+			pivot, minSegment, n)
+	}
+
 	if w.NoDelay {
 		setNoDelay(conn, true)
 	}
@@ -126,19 +165,30 @@ func (p *H2WindowPacer) WriteTo(conn net.Conn, data []byte) error {
 	if size <= 0 {
 		size = 1 << 14
 	}
-	if size > (1<<24)-1 {
-		size = (1 << 24) - 1
+	if size > maxH2FramePayload {
+		size = maxH2FramePayload
 	}
 	step := p.WindowStep
 	if step == 0 {
 		step = 1 << 15
 	}
+	update := make([]byte, 4)
+	binary.BigEndian.PutUint32(update, step&0x7fffffff)
+
 	setNoDelay(conn, true)
 	for len(data) > size {
-		if err := writeAll(conn, h2Frame(0x0, 0, p.StreamID, data[:size])); err != nil {
+		frame, err := H2Frame(frameData, 0, p.StreamID, data[:size])
+		if err != nil {
 			return err
 		}
-		if err := writeAll(conn, h2WindowUpdate(p.StreamID, step)); err != nil {
+		if err := writeAll(conn, frame); err != nil {
+			return err
+		}
+		frame, err = H2Frame(frameWindowUpdate, 0, p.StreamID, update)
+		if err != nil {
+			return err
+		}
+		if err := writeAll(conn, frame); err != nil {
 			return err
 		}
 		data = data[size:]
@@ -150,24 +200,9 @@ func (p *H2WindowPacer) WriteTo(conn net.Conn, data []byte) error {
 	if delay > 0 {
 		time.Sleep(delay)
 	}
-	return writeAll(conn, h2Frame(0x0, 0x1, p.StreamID, data))
-}
-
-func h2Frame(frameType, flags byte, stream uint32, payload []byte) []byte {
-	out := make([]byte, 9+len(payload))
-	length := uint32(len(payload))
-	out[0] = byte(length >> 16)
-	out[1] = byte(length >> 8)
-	out[2] = byte(length)
-	out[3] = frameType
-	out[4] = flags
-	binary.BigEndian.PutUint32(out[5:9], stream&0x7fffffff)
-	copy(out[9:], payload)
-	return out
-}
-
-func h2WindowUpdate(stream uint32, increment uint32) []byte {
-	payload := make([]byte, 4)
-	binary.BigEndian.PutUint32(payload, increment&0x7fffffff)
-	return h2Frame(0x8, 0, stream, payload)
+	frame, err := H2Frame(frameData, flagEndStream, p.StreamID, data)
+	if err != nil {
+		return err
+	}
+	return writeAll(conn, frame)
 }

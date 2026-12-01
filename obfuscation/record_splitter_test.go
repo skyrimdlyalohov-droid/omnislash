@@ -9,7 +9,9 @@ import (
 )
 
 func TestSplitRecordWriterSplitsExactlyAtPivot(t *testing.T) {
-	payload := []byte("GET /omnislash HTTP/1.1\r\nHost: x\r\n\r\n")
+	// The second record carries a victim request so both segments clear the
+	// minimum-size guard; a bare trailing CRLF is deliberately degenerate.
+	payload := []byte("GET /omnislash HTTP/1.1\r\nHost: x\r\n\r\nGET /victim HTTP/1.1\r\nHost: y\r\n\r\n")
 	pivot := bytes.Index(payload, []byte("\r\n\r\n")) + 2
 	writer := NewSplitRecordWriter(pivot, 1000)
 	if got := writer.PhaseDelay(); got <= 0 || got > 500*time.Millisecond {
@@ -54,6 +56,47 @@ func TestSplitRecordWriterRejectsBadPivot(t *testing.T) {
 	writer = NewSplitRecordWriter(9, 0)
 	if err := writer.WriteTo(&captureConn{}, []byte("abc")); err == nil {
 		t.Fatal("out-of-range pivot was accepted")
+	}
+}
+
+func TestSplitRecordWriterRejectsDegenerateSegments(t *testing.T) {
+	payload := []byte("GET / HTTP/1.1\r\nHost: x\r\n\r\nabcdefghijklmnop")
+	pivot := len(payload) / 2
+	cases := []struct {
+		name    string
+		writer  *SplitRecordWriter
+		payload []byte
+	}{
+		{"pivot in first byte", NewSplitRecordWriter(1, 0), payload},
+		{"one-byte tail", NewSplitRecordWriter(len(payload)-1, 0), payload},
+		{"payload too short", NewSplitRecordWriter(2, 0), []byte("abc")},
+		{"minimum above half", &SplitRecordWriter{Pivot: NewDesyncPivot(pivot), MinSegmentBytes: len(payload)}, payload},
+		{"max segments one", &SplitRecordWriter{Pivot: NewDesyncPivot(pivot), MaxSegments: 1}, payload},
+		{"max segments three", &SplitRecordWriter{Pivot: NewDesyncPivot(pivot), MaxSegments: 3}, payload},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := &captureConn{}
+			if err := tc.writer.WriteTo(conn, tc.payload); err == nil {
+				t.Fatal("degenerate split was accepted")
+			}
+			if conn.buf.Len() != 0 {
+				t.Fatalf("writer emitted %d bytes before rejecting the split", conn.buf.Len())
+			}
+		})
+	}
+}
+
+func TestSplitRecordWriterPhaseDelayIsDeterministic(t *testing.T) {
+	first := NewSplitRecordWriter(DefaultMinSplitSegmentBytes, 1000)
+	second := NewSplitRecordWriter(DefaultMinSplitSegmentBytes, 1000)
+	if first.PhaseDelay() != second.PhaseDelay() {
+		t.Fatalf("same omega produced different delays: %s vs %s", first.PhaseDelay(), second.PhaseDelay())
+	}
+	explicit := NewSplitRecordWriter(DefaultMinSplitSegmentBytes, 1000)
+	explicit.Delay = 7 * time.Millisecond
+	if got := explicit.PhaseDelay(); got != 7*time.Millisecond {
+		t.Fatalf("explicit delay = %s, want 7ms", got)
 	}
 }
 

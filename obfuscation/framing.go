@@ -154,10 +154,10 @@ func ApplyFramingMutation(raw []byte, mode FramingMode, opts FramingOptions) ([]
 		}
 		changed = rewriteFramingLines(out, func(key, value []byte, teIndex, clIndex int) ([]byte, []byte) {
 			switch {
-			case asciiEqualFold(key, []byte("transfer-encoding")):
+			case asciiEqualFold(key, "transfer-encoding"):
 				v := conflictingTEValue(normalized.Variant, teIndex, teTotal)
 				return maybeFlipCase(key, normalized.FlipCase), []byte(" " + v)
-			case asciiEqualFold(key, []byte("content-length")):
+			case asciiEqualFold(key, "content-length"):
 				v := conflictingCLValue(normalized.Variant, clIndex, clTotal)
 				return maybeFlipCase(key, normalized.FlipCase), []byte(" " + v)
 			default:
@@ -171,7 +171,20 @@ func ApplyFramingMutation(raw []byte, mode FramingMode, opts FramingOptions) ([]
 		return nil, fmt.Errorf("%w: %s applied to no framing bytes", ErrNoFramingHeader, mode)
 	}
 
-	result := append([]byte(nil), bytes.Join(out, lineSeparator)...)
+	totalLen := len(body) + len(requestSeparator)
+	for i, line := range out {
+		if i > 0 {
+			totalLen += len(lineSeparator)
+		}
+		totalLen += len(line)
+	}
+	result := make([]byte, 0, totalLen)
+	for i, line := range out {
+		if i > 0 {
+			result = append(result, lineSeparator...)
+		}
+		result = append(result, line...)
+	}
 	result = append(result, requestSeparator...)
 	result = append(result, body...)
 	if !validFramingCRLF(result) ||
@@ -212,7 +225,7 @@ func rewriteFramingLines(lines [][]byte, fn func(key, value []byte, teIndex, clI
 		if !isFramingHeader(key) {
 			continue
 		}
-		isTE := asciiEqualFold(key, []byte("transfer-encoding"))
+		isTE := asciiEqualFold(key, "transfer-encoding")
 		newKey, newValue := fn(key, value, teIndex, clIndex)
 		if isTE {
 			teIndex++
@@ -239,7 +252,7 @@ func countFramingLines(lines [][]byte, name string) int {
 		if colon < 0 {
 			continue
 		}
-		if asciiEqualFold(lines[i][:colon], []byte(name)) {
+		if asciiEqualFold(lines[i][:colon], name) {
 			n++
 		}
 	}
@@ -247,8 +260,8 @@ func countFramingLines(lines [][]byte, name string) int {
 }
 
 func isFramingHeader(key []byte) bool {
-	return asciiEqualFold(key, []byte("transfer-encoding")) ||
-		asciiEqualFold(key, []byte("content-length"))
+	return asciiEqualFold(key, "transfer-encoding") ||
+		asciiEqualFold(key, "content-length")
 }
 
 func insertValueOWS(value []byte, ows byte) ([]byte, bool) {
@@ -314,10 +327,17 @@ func maybeFlipCase(key []byte, flip bool) []byte {
 // one line and leave every CRLF boundary untouched.
 func applyChunkBoundary(lines [][]byte, body []byte, opts FramingOptions) ([]byte, bool) {
 	end := bytes.Index(body, lineSeparator)
-	if end > 0 && asciiContainsFold(bytes.Join(lines, lineSeparator), "chunked") {
+	hasChunked := false
+	for _, line := range lines {
+		if asciiContainsFold(line, "chunked") {
+			hasChunked = true
+			break
+		}
+	}
+	if end > 0 && hasChunked {
 		size := body[:end]
 		if isHexChunkSize(size) {
-			ext := append([]byte{';', opts.OWS}, []byte("x="+string(opts.OWS)+"1")...)
+			ext := chunkBoundaryExtension(opts.OWS)
 			newBody := make([]byte, 0, len(body)+len(ext))
 			newBody = append(newBody, size...)
 			newBody = append(newBody, ext...)
@@ -326,14 +346,20 @@ func applyChunkBoundary(lines [][]byte, body []byte, opts FramingOptions) ([]byt
 		}
 	}
 	changed := rewriteFramingLines(lines, func(key, value []byte, _, _ int) ([]byte, []byte) {
-		if !asciiEqualFold(key, []byte("transfer-encoding")) {
+		if !asciiEqualFold(key, "transfer-encoding") {
 			return key, value
 		}
-		ext := append([]byte{';', opts.OWS}, []byte("x="+string(opts.OWS)+"1")...)
-		out := append(append([]byte(nil), bytes.TrimRight(value, " \t")...), ext...)
+		trimmed := bytes.TrimRight(value, " \t")
+		out := make([]byte, 0, len(trimmed)+6)
+		out = append(out, trimmed...)
+		out = append(out, chunkBoundaryExtension(opts.OWS)...)
 		return key, out
 	})
 	return body, changed
+}
+
+func chunkBoundaryExtension(ows byte) []byte {
+	return []byte{';', ows, 'x', '=', ows, '1'}
 }
 
 func isHexChunkSize(v []byte) bool {
@@ -363,7 +389,7 @@ func validFramingCRLF(raw []byte) bool {
 	return true
 }
 
-func asciiEqualFold(a, b []byte) bool {
+func asciiEqualFold(a []byte, b string) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -380,7 +406,7 @@ func asciiContainsFold(raw []byte, needle string) bool {
 		return false
 	}
 	for i := 0; i+len(needle) <= len(raw); i++ {
-		if asciiEqualFold(raw[i:i+len(needle)], []byte(needle)) {
+		if asciiEqualFold(raw[i:i+len(needle)], needle) {
 			return true
 		}
 	}

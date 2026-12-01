@@ -3,6 +3,7 @@ package obfuscation
 import (
 	"context"
 	"net/http"
+	"sort"
 )
 
 // HTTP2FrameLayer implements L3 runtime: HTTP/2 frame-level alignment
@@ -43,10 +44,17 @@ func (l *HTTP2ConsistencyLayer) RoundTrip(ctx context.Context, rt http.RoundTrip
 			canonical[h] = values
 		}
 	}
-	for k, v := range req.Header {
+	// Map iteration is deliberately sorted: two identical requests must produce
+	// the same header insertion order on every run.
+	unseen := make([]string, 0, len(req.Header))
+	for k := range req.Header {
 		if _, seen := canonical[k]; !seen {
-			canonical[k] = v
+			unseen = append(unseen, k)
 		}
+	}
+	sort.Strings(unseen)
+	for _, k := range unseen {
+		canonical[k] = req.Header[k]
 	}
 	cloned := req.Clone(ctx)
 	cloned.Header = canonical

@@ -140,7 +140,9 @@ func TestH2BinaryDeterministicAndRejectsBadInput(t *testing.T) {
 }
 
 func TestH2BinaryLongHPACKString(t *testing.T) {
-	long := strings.Repeat("x", 300)
+	// RFC 9113 requires :path to be absolute-form or "*"; the value is still
+	// 300 bytes so the HPACK varint path is exercised.
+	long := "/" + strings.Repeat("x", 299)
 	raw, err := BuildH2BinarySmuggle(H2CLMismatch, H2BinaryOptions{Path: long})
 	if err != nil {
 		t.Fatal(err)
@@ -159,6 +161,107 @@ func TestH2BinaryLongHPACKString(t *testing.T) {
 		}
 	}
 	t.Fatal("long HPACK string did not round-trip")
+}
+
+func TestH2FrameRejectsInvalidHeadersWithoutTruncation(t *testing.T) {
+	cases := []struct {
+		name      string
+		frameType byte
+		flags     byte
+		streamID  uint32
+		payload   []byte
+	}{
+		{"oversized payload", frameData, 0, 1, make([]byte, maxH2FramePayload+1)},
+		{"reserved stream bit", frameData, 0, 0x80000000, []byte("x")},
+		{"settings on stream", frameSettings, 0, 1, nil},
+		{"unaligned settings", frameSettings, 0, 0, make([]byte, 7)},
+		{"short window update", frameWindowUpdate, 0, 0, make([]byte, 3)},
+		{"data on stream zero", frameData, flagEndStream, 0, []byte("x")},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := H2Frame(tc.frameType, tc.flags, tc.streamID, tc.payload); !errors.Is(err, ErrH2SmuggleInput) {
+				t.Fatalf("H2Frame error = %v, want ErrH2SmuggleInput", err)
+			}
+		})
+	}
+}
+
+func TestGeneratedH2FrameFlagsValidated(t *testing.T) {
+	cases := []struct {
+		name        string
+		headerFlags byte
+		dataFlags   byte
+		headerLen   int
+		wantErr     bool
+	}{
+		{"valid", flagEndHeaders, flagEndStream, 16, false},
+		{"headers without end headers", 0, flagEndStream, 16, true},
+		{"headers close stream", flagEndHeaders | flagEndStream, flagEndStream, 16, true},
+		{"data without end stream", flagEndHeaders, 0, 16, true},
+		{"data with end headers", flagEndHeaders, flagEndStream | flagEndHeaders, 16, true},
+		{"empty header block", flagEndHeaders, flagEndStream, 0, true},
+		{"oversized header block", flagEndHeaders, flagEndStream, maxH2HPACKBlockBytes + 1, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateGeneratedH2Frames(tc.headerFlags, tc.dataFlags, tc.headerLen, 1)
+			if tc.wantErr && !errors.Is(err, ErrH2SmuggleInput) {
+				t.Fatalf("validation error = %v, want ErrH2SmuggleInput", err)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("validation failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestH2PseudoHeaderValidation(t *testing.T) {
+	base := []h2HeaderField{
+		{":method", "POST"},
+		{":scheme", "https"},
+		{":authority", "target"},
+		{":path", "/x"},
+	}
+	cases := []struct {
+		name      string
+		fields    []h2HeaderField
+		exception string
+		wantErr   bool
+	}{
+		{"valid", append([]h2HeaderField(nil), base...), "", false},
+		{"pseudo crlf exception", append([]h2HeaderField(nil), base...), ":path", false},
+		{"duplicate pseudo", append(append([]h2HeaderField(nil), base...), h2HeaderField{":path", "/y"}), "", true},
+		{"unknown pseudo", append(append([]h2HeaderField(nil), base...), h2HeaderField{":status", "200"}), "", true},
+		{"regular before pseudo", []h2HeaderField{{":method", "POST"}, {"x-test", "v"}, {":scheme", "https"}, {":authority", "a"}, {":path", "/"}}, "", true},
+		{"control in method", []h2HeaderField{{":method", "PO\r\nST"}, {":scheme", "https"}, {":authority", "a"}, {":path", "/"}}, "", true},
+		{"fragment in path", []h2HeaderField{{":method", "POST"}, {":scheme", "https"}, {":authority", "a"}, {":path", "/x#y"}}, "", true},
+		{"missing path", []h2HeaderField{{":method", "POST"}, {":scheme", "https"}, {":authority", "a"}}, "", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateH2RequestFields(tc.fields, tc.exception)
+			if tc.wantErr && !errors.Is(err, ErrH2SmuggleInput) {
+				t.Fatalf("validation error = %v, want ErrH2SmuggleInput", err)
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("validation failed: %v", err)
+			}
+		})
+	}
+}
+
+func TestH2HPACKLengthGuards(t *testing.T) {
+	long := strings.Repeat("x", maxH2HPACKFieldBytes+1)
+	if _, err := appendHpackLiteral(nil, long, "v"); !errors.Is(err, ErrH2SmuggleInput) {
+		t.Fatalf("long name error = %v, want ErrH2SmuggleInput", err)
+	}
+	if _, err := appendHpackLiteral(nil, "x", long); !errors.Is(err, ErrH2SmuggleInput) {
+		t.Fatalf("long value error = %v, want ErrH2SmuggleInput", err)
+	}
+	if fields, err := DecodeH2HeaderFields(nil); err != nil || len(fields) != 0 {
+		t.Fatalf("empty HPACK block = %v, %v", fields, err)
+	}
 }
 
 func TestIsH2SmuggleModeCanonicalizes(t *testing.T) {

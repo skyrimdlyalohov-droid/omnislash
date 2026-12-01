@@ -141,6 +141,17 @@ func TestBehavioralTimingLayerAppliesJitter(t *testing.T) {
 	}
 }
 
+func TestBehavioralTimingLayerSeededJitterDeterministic(t *testing.T) {
+	first := &BehavioralTimingLayer{Seed: 42}
+	second := &BehavioralTimingLayer{Seed: 42}
+	for i := 0; i < 4; i++ {
+		got, want := first.seededJitter(), second.seededJitter()
+		if got != want {
+			t.Fatalf("call %d: seeded jitter = %s, want %s", i, got, want)
+		}
+	}
+}
+
 func TestBehavioralTimingLayerWarmUpAddsIdle(t *testing.T) {
 	inner := &captureRT{}
 	l := &BehavioralTimingLayer{WarmUp: true, LongIdle: 120 * time.Millisecond}

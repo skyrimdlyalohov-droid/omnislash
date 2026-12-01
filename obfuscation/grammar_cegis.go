@@ -397,8 +397,8 @@ func grammarLine(lines [][]byte, teOnly bool) int {
 			continue
 		}
 		key := bytes.TrimSpace(lines[i][:colon])
-		if asciiEqualFold(key, []byte("transfer-encoding")) ||
-			(!teOnly && asciiEqualFold(key, []byte("content-length"))) {
+		if asciiEqualFold(key, "transfer-encoding") ||
+			(!teOnly && asciiEqualFold(key, "content-length")) {
 			return i
 		}
 	}

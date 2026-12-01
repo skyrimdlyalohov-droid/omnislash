@@ -139,6 +139,67 @@ func TestApplyFramingMutationFailsClosed(t *testing.T) {
 	}
 }
 
+func TestApplyFramingMutationEmptyAndLongHeaders(t *testing.T) {
+	if _, err := ApplyFramingMutation(nil, FramingOWSBeforeColon, FramingOptions{}); err == nil {
+		t.Fatal("empty request was accepted")
+	}
+
+	longValue := strings.Repeat("A", 8192)
+	base := []byte("GET / HTTP/1.1\r\nHost: " + longValue + "\r\n" +
+		"Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n")
+	first, err := ApplyFramingMutation(base, FramingOWSBeforeColon, FramingOptions{OWS: 0x0b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(first, []byte("Host: "+longValue)) {
+		t.Fatal("long header value was changed")
+	}
+	if bytes.Count(first, requestSeparator) != bytes.Count(base, requestSeparator) || !validFramingCRLF(first) {
+		t.Fatal("long-header mutation changed the CRLF layout")
+	}
+	second, err := ApplyFramingMutation(base, FramingOWSBeforeColon, FramingOptions{OWS: 0x0b})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Fatal("long-header mutation is not reproducible")
+	}
+}
+
+func TestFramingOptionsFromSeedStable(t *testing.T) {
+	for seed := int64(-2); seed <= 2; seed++ {
+		first := FramingOptionsFromSeed(seed)
+		second := FramingOptionsFromSeed(seed)
+		if first != second {
+			t.Fatalf("seed %d produced %+v then %+v", seed, first, second)
+		}
+	}
+}
+
+func BenchmarkObfuscationHotPath(b *testing.B) {
+	base := []byte(framingBaseRequest)
+	h2opts := H2BinaryOptions{
+		Authority:      "target",
+		DeclaredLength: 3,
+		Smuggled:       []byte("GET /admin HTTP/1.1\r\nHost: target\r\n\r\n"),
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		framing, err := ApplyFramingMutationSeeded(base, FramingOWSInValue, int64(i))
+		if err != nil {
+			b.Fatal(err)
+		}
+		stream, err := BuildH2BinarySmuggle(H2CLMismatch, h2opts)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if len(framing) == 0 || len(stream) == 0 {
+			b.Fatal("hot path produced an empty payload")
+		}
+	}
+}
+
 func TestApplyFramingMutationSeededIsDeterministic(t *testing.T) {
 	base := []byte(framingBaseRequest)
 	for _, mode := range []FramingMode{
