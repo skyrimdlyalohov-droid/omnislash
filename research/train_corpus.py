@@ -1200,6 +1200,35 @@ def _cli_fetch_public(overwrite: bool = False) -> int:
     return 0
 
 
+
+# ---------------------------------------------------------------------------
+# ConfounderFilter: renames the former "network interference filter".
+# It isolates known nuisance directions from the 6 orthogonal coordinates.
+# ---------------------------------------------------------------------------
+
+class ConfounderFilter:
+    """Filter known nuisance directions from the 6 orthogonal coordinates.
+    
+    Known confounders (clean-noise, route-miss-noise) are projected out
+    before the Bayes factor is computed, so the anomaly signal is not
+    diluted by network artefacts that are unrelated to the framing bug.
+    """
+
+    # Indices of the 6 coords that are known nuisance directions.
+    nuisance_indices = [4, 5]  # queue_corr_s, channel_noise_confounder
+
+    def __init__(self, enabled: bool = True):
+        self.enabled = enabled
+
+    def filter(self, x6: List[float]) -> List[float]:
+        """Zero-out nuisance coordinates; return the cleaned vector."""
+        if not self.enabled:
+            return x6
+        x = list(x6)
+        for i in self.nuisance_indices:
+            x[i] = 0.0
+        return x
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entry point for public corpus fetch and offline warmup training."""
     parser = argparse.ArgumentParser(

@@ -31,6 +31,16 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 	if d.cfg.pocDir() == "" {
 		return
 	}
+	// Fail-closed scope check: block PoC export for targets outside the configured scope.
+	if j.Target.Host != "" && d.ui.Scope != nil && d.ui.Scope.Enabled() {
+		// Check target host against configured allow_hosts (fail-closed).
+		if !uiRunHostAllowed(j.Target.Host, d.ui.Config.Scope.AllowHosts) {
+			if d.log != nil {
+				d.log.Info("PoC export blocked by scope", "job", j.Name, "host", j.Target.Host)
+			}
+			return
+		}
+	}
 	findings := significantPoCFindings(res.Findings)
 	if len(findings) == 0 {
 		return
