@@ -218,13 +218,13 @@ func formatMathAuditSummary(latest *omnislash.MathTelemetry,
 	}
 	sort.Strings(keys)
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(w, "ROUTE\tW2 loc/scale/shape/source\tCS step/stop\tMDL/BDM/JSD\tMAHAL\tTDA b0/b1/pers\tGRANGER\tKOOPMAN ms\tCECH/CHSH\tKRIPKE/LERAY/OCT\tDMRG\tCUSUM/HINF")
+	fmt.Fprintln(w, "ROUTE\tW2 loc/scale/shape/source\tCS step/stop\tMDL/BDM/JSD\tMAHAL\tTDA b0/b1/pers\tGRANGER\tKOOPMAN ms\tCECH/CHSH\tKRIPKE/LERAY/OCT\tDMRG\tCUSUM/HINF\tGBDT/ISO/ML")
 	for _, key := range keys {
 		r := routes[key]
 		if r == nil {
 			continue
 		}
-		fmt.Fprintf(w, "%s\t%.3f/%.3f/%.3f/%s\t%d/%t\t%.3f/%.3f/%.3f\t%.3f\t%d/%d/%.3f\t%.3f\t%.3f\t%s/%.3f\t%d/%.3f/%d\t%.3f\t%.3f/%.3f\n",
+		fmt.Fprintf(w, "%s\t%.3f/%.3f/%.3f/%s\t%d/%t\t%.3f/%.3f/%.3f\t%.3f\t%d/%d/%.3f\t%.3f\t%.3f\t%s/%.3f\t%d/%.3f/%d\t%.3f\t%.3f/%.3f\t%.3f/%.3f/%t\n",
 			clipSummary(key, 40),
 			r.W2LocationMS, r.W2ScaleMS, r.W2ShapeScore, r.W2Source,
 			r.AnytimeCSStoppedAtStep, r.AnytimeCSStopped,
@@ -236,7 +236,8 @@ func formatMathAuditSummary(latest *omnislash.MathTelemetry,
 			r.CECHStatus, r.BellCHSHS,
 			r.KripkeCountermodels, r.LeraySerreDiff, r.OctagonBoundsFound,
 			r.DMRGBestEnergy,
-			r.CUSUMScore, r.HInfBaselineMS)
+			r.CUSUMScore, r.HInfBaselineMS,
+			r.GBDTProb, r.ISOAnomalyScore, r.MLMetaAnomaly)
 	}
 	_ = w.Flush()
 	return b.String()

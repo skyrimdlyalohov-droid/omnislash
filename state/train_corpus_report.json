@@ -1,0 +1,337 @@
+{
+  "causal_graph": {
+    "edges": 4,
+    "live_impact_claim": false,
+    "nodes": 5,
+    "verdict": false
+  },
+  "corpus_sha256": "44bc479b7dbc6b19b14a7ce0ecbb1322b0533844883aa84440a85e606b832a31",
+  "counts": {
+    "audit_examples": 3164,
+    "combined_examples": 1487,
+    "local_examples": 0,
+    "mps_updates": 1487,
+    "synthetic_scenarios": 1200
+  },
+  "local": {
+    "examples_by_kind": {},
+    "files": [],
+    "missing": [
+      "/home/veter/test-project/PayloadsAllTheThings",
+      "/home/veter/test-project/PortSwigger",
+      "/home/veter/test-project/examples/har",
+      "/home/veter/test-project/har",
+      "/home/veter/test-project/lab/portswigger",
+      "/home/veter/test-project/nuclei-templates",
+      "/home/veter/test-project/payloads",
+      "/home/veter/test-project/portswigger",
+      "/home/veter/test-project/runs/har"
+    ]
+  },
+  "models": {
+    "cfr": {
+      "coefficients": 9,
+      "effect": 0.994525,
+      "rows": 1487,
+      "treated": 297
+    },
+    "dmrg": {
+      "bond_dim": 2,
+      "chain": [
+        1,
+        1,
+        0,
+        1,
+        0
+      ],
+      "energy": -23.0,
+      "optimal_energy": -23.0,
+      "sweeps": 1,
+      "verified": true
+    },
+    "meta_ml": {
+      "features": [
+        "cusum_score",
+        "hinf_baseline_ms",
+        "anytime_cs_stopped_at_step",
+        "w2_location_ms",
+        "w2_scale_ms",
+        "w2_shape_score",
+        "mdl_delta_bits",
+        "bdm_score",
+        "jsd_tokens",
+        "mahalanobis_d",
+        "granger_f_stat",
+        "koopman_period_ms",
+        "tda_beta0",
+        "tda_beta1",
+        "tda_max_persistence",
+        "acl_oracle_score",
+        "bell_chsh_s",
+        "kripke_countermodels"
+      ],
+      "gbdt": {
+        "base_logit": -1.32602,
+        "learning_rate": 0.15,
+        "max_depth": 3,
+        "n_estimators": 14,
+        "trees": 14
+      },
+      "isolation_forest": {
+        "n_trees": 32,
+        "sample_size": 64,
+        "subsample": 64,
+        "trees": 32
+      }
+    },
+    "mps": {
+      "bond_dim": 6,
+      "categories": {
+        "alpn": 11,
+        "framing": 17,
+        "gadget": 19,
+        "path": 159
+      }
+    },
+    "scm": {
+      "backdoor": [
+        "Framing",
+        "Parser",
+        "Y"
+      ],
+      "backdoor_effect": 0.09948,
+      "chain_check": {
+        "baseline": 0.08,
+        "lift": 0.285811,
+        "probability": 0.365811,
+        "verified": true
+      },
+      "nodes": [
+        "Framing",
+        "Parser",
+        "Shape",
+        "Chain",
+        "Y"
+      ]
+    }
+  },
+  "parameters": {
+    "alpha": 0.3,
+    "exact_weight": 0.8,
+    "holdout": 0.2
+  },
+  "proof": {
+    "counterfactual": {
+      "backdoor": [
+        "Framing",
+        "Parser",
+        "Y"
+      ],
+      "cfr_effect": 0.9945248090072198,
+      "effect": 0.09948019230769237
+    },
+    "dashboard_verdict": true,
+    "entries": 8,
+    "replay_steps": 16
+  },
+  "public_corpora": {
+    "cisa-kev": {
+      "records": 600,
+      "sha256": "a4a65693a46b4d75d600f5d9daf348b352d8c3a83e9811d76134d6e23949ab55",
+      "size": 0,
+      "source_sha256": "c376a07bbfb5b1b9e59210b4836b47fa7bd3008671f74b925a62e5821538f69f",
+      "source_size": 1907769,
+      "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+    },
+    "nuclei-templates": {
+      "records": 325,
+      "sha256": "0eac4ac541ba8e9248522b23ad4a1eaa96a2df27b14cfd5ad2f9b1623a2115e2",
+      "size": 0,
+      "source_sha256": "7049cd8844572d76e5b61dee644c0fbb6e5716d1a15c882556fbf1e77a8b2ef7",
+      "source_size": 4784188,
+      "url": "https://github.com/projectdiscovery/nuclei-templates/archive/refs/heads/master.zip"
+    },
+    "payloadsallthethings": {
+      "records": 9,
+      "sha256": "7466506435bec2e6451270aa8c21dc0a0d84abbdb195a4b064d3c4a899a3b1cb",
+      "size": 0,
+      "source_sha256": "c17e169223c4ac010e3dca7e8af6f269da06ddc542eccac856fd3d4f38222fb6",
+      "source_size": 7934472,
+      "url": "https://github.com/swisskyrepo/PayloadsAllTheThings/archive/refs/heads/master.zip"
+    },
+    "portswigger-cheatsheets": {
+      "records": 13,
+      "sha256": "39e3458dc983965bf725d225f043f7f6895b7fd5e8591c83ef3d0daf9887bcc4",
+      "size": 0,
+      "source_sha256": "7062b166bedad5a64448373977f4ef922245a3ec46d2e93bc786817f4d7d9010",
+      "source_size": 66920,
+      "url": "https://portswigger.net/web-security/request-smuggling"
+    }
+  },
+  "regression_gate": {
+    "fpr_cauchy": 0.0,
+    "fpr_gbdt": 0.0,
+    "fpr_iso": 0.0,
+    "iso_smoke": true,
+    "passed": true,
+    "tpr_gbdt": 1.0,
+    "tpr_iso": 0.0
+  },
+  "runs": {
+    "active_files_skipped": 4,
+    "active_names": [
+      "active/active-focused.jsonl",
+      "active/active-research-rerun.jsonl",
+      "active/active-research.jsonl",
+      "active/active-wide.jsonl"
+    ],
+    "files": [
+      "avito-b2b-mutation-fsm/audit-boundary.jsonl",
+      "avito-b2b-mutation-fsm/audit-boundary2.jsonl",
+      "avito-b2b-mutation-fsm/audit-final.jsonl",
+      "avito-b2b-mutation-fsm/audit-final2.jsonl",
+      "avito-b2b-mutation-fsm/audit.jsonl",
+      "avito-b2b-mutation-fsm/transport-audit-boundary.jsonl",
+      "avito-b2b-mutation-fsm/transport-audit-boundary2.jsonl",
+      "avito-b2b-mutation-fsm/transport-audit-final.jsonl",
+      "avito-b2b-mutation-fsm/transport-audit-final2.jsonl",
+      "avito-b2b-mutation-fsm/transport-audit.jsonl",
+      "avito-b2b-pass1/audit.jsonl",
+      "avito-b2b-pass2/audit.jsonl",
+      "avito-b2b-pass3/audit.jsonl",
+      "avito-b2b-pass4/audit.jsonl",
+      "avito-b2b-pass4/calibration-4144/audit.jsonl",
+      "avito-b2b-pass5/audit.jsonl",
+      "avito-b2b-pass5/h2-recheck.jsonl",
+      "avito-b2b-pass5/h2-recheck2.jsonl",
+      "avito-b2b-pass6/audit.jsonl",
+      "avito-b2b-pass7/audit.jsonl",
+      "avito-b2b-pass7/full-auto-audit.jsonl",
+      "avito-b2b-pass7/smuggle-audit.jsonl",
+      "psa-0a6600f80321855a816043ef008e0029/daemon-audit.jsonl",
+      "psa-0a6600f80321855a816043ef008e0029/daemon-solve-audit.jsonl",
+      "psa-0a6600f80321855a816043ef008e0029/transport-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-1-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-12-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-16-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-2-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-20-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-24-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-32-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-4-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-48-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-64-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-8-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-80-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-align-90-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-1-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-10-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-2-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-20-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-40-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl-6-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl0-leadcrlf-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl0-leadlf-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl0-none-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-cr-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-crlf-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-plain-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-delay-1s-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-delay-2s-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-delay-500ms-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-extra-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-labhost-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-many-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-sameconn-many-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-prefix-skip-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20-spaces-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-absolute-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-absolute-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-both-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-both-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-cl0-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-cl0-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-close-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-close-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-http10-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-http10-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-keepalive-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-keepalive-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-plain-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-plain-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-query-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-cl20body-query-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-0-20-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-0-20-prefix-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-0-92-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-20-0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-20-0-prefix-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-92-0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-92-0-prefix-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-dupcl-92-92-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-getouter-cl0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-getouter-cl0leadcrlf-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-getouter-cl0sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-getouter-cl20prefix-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-getouter-cl20prefixsameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-h2tunnel-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl1-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl2-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl3-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl4-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl5-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl6-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl7-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-cl8-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-extra-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-js-any-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-js-fresh-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-js-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-resources-sameconn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-same-conn-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-scheme-http-cl0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-scheme-http-cl20-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-skip-victim-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smuggled-404-any-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smuggled-404-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smuggled-redirect-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-absolute-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-both-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-cl0-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-http10-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-keepalive-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-smugvar-query-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/daemon-solve-audit.jsonl",
+      "psa-0a9700ce03a9f009802d038900760085/transport-audit.jsonl",
+      "psa-0ae0005d030eeb8482b88d6a008b00c9/daemon-audit.jsonl",
+      "psa-0ae0005d030eeb8482b88d6a008b00c9/transport-audit.jsonl"
+    ],
+    "jsonl_files": 124
+  },
+  "schema": "omnislash.train-corpus/v1",
+  "seed": 7,
+  "weights": {
+    "examples": 1013,
+    "holdout_hosts": [
+      "relocation.avito.ru",
+      "live.avito.ru",
+      "thanksgiving.avito.ru",
+      "0a9700ce03a9f009802d038900760085.web-security-academy.net",
+      "warmup-sim-d",
+      "rocketchat-test.avito.ru",
+      "mydrive.avito.ru",
+      "pr-dwh-adrive-336ec4ac.adriver-export.avito.ru",
+      "api-ast-to-hd.avito.ru",
+      "lms.avito.ru",
+      "asd-market.avito.ru",
+      "warmup-sim-h"
+    ],
+    "path": "learned_weights.json",
+    "sha256": "ab8fdab64a24f07191b08ef206d367728f673c7c0dc5832d3710ad1565eab85b"
+  }
+}

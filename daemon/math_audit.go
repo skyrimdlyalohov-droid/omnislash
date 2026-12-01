@@ -1,11 +1,57 @@
 package daemon
 
 import (
+	"fmt"
 	"math"
+	"path/filepath"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
+
+const defaultMetaMLWeightsPath = "state/learned_weights.json"
+
+// metaMLWeightsPath picks the same learned-weights document the python online
+// loop writes. A config that has no explicit path still loads the committed
+// forests so one-shot and full-auto modes are scored too.
+func metaMLWeightsPath(cfg *Config) string {
+	if cfg == nil {
+		return defaultMetaMLWeightsPath
+	}
+	path := cfg.OnlinePaths.WeightsPath
+	if path == "" {
+		path = defaultMetaMLWeightsPath
+		if workDir := cfg.OnlinePaths.WorkDir; workDir != "" && !filepath.IsAbs(path) {
+			path = filepath.Join(workDir, path)
+		}
+	}
+	return path
+}
+
+// reloadMetaML swaps in a freshly trained forest pair. It never fails the
+// daemon: the python trainer may not have written a file yet.
+func (d *Daemon) reloadMetaML(path string) error {
+	if d == nil {
+		return nil
+	}
+	model, err := probe.NewMetaML(path)
+	if err != nil {
+		return err
+	}
+	d.mathMu.Lock()
+	d.metaML = model
+	d.mathMu.Unlock()
+	return nil
+}
+
+func (d *Daemon) metaModel() *probe.MetaML {
+	if d == nil {
+		return nil
+	}
+	d.mathMu.Lock()
+	defer d.mathMu.Unlock()
+	return d.metaML
+}
 
 // observeMath promotes the probe's numeric-only evidence into a score-only
 // MathTelemetry report. It never reads raw exchanges or response bodies and
@@ -39,6 +85,14 @@ func (d *Daemon) observeMath(j *JobConfig, res *probe.Result) *omnislash.MathTel
 	report.Target = j.Target.Addr
 	report.Probe = j.Probe
 
+	scores := d.metaModel().Run(report)
+	report.GBDTProb = scores.GBDTProb
+	report.ISOAnomalyScore = scores.ISOAnomaly
+	report.MLMetaAnomaly = scores.IsAnomaly
+	if scores.IsAnomaly {
+		upsertMetaMLFinding(res, report, scores)
+	}
+
 	d.mathMu.Lock()
 	d.latestMath = report
 	if d.mathRoutes == nil {
@@ -47,6 +101,35 @@ func (d *Daemon) observeMath(j *JobConfig, res *probe.Result) *omnislash.MathTel
 	d.mathRoutes[route] = report
 	d.mathMu.Unlock()
 	return report
+}
+
+// upsertMetaMLFinding promotes a meta-ML tag into the in-memory result before
+// the audit record and PoC gate are built. It carries scores and the short W2
+// category only: no request, response or capsule content is ever promoted.
+func upsertMetaMLFinding(res *probe.Result, report *omnislash.MathTelemetry,
+	scores *probe.MetaMLResult) {
+	if res == nil || report == nil || scores == nil || !scores.IsAnomaly {
+		return
+	}
+	score := math.Max(scores.GBDTProb, scores.ISOAnomaly)
+	confidence := probe.ConfidenceMedium
+	if score >= 0.9 {
+		confidence = probe.ConfidenceHigh
+	}
+	finding := probe.Finding{
+		Kind:       "ml_meta_anomaly",
+		Confidence: confidence,
+		Detail: fmt.Sprintf("gbdt=%.6f iso=%.6f w2_source=%s",
+			scores.GBDTProb, scores.ISOAnomaly, report.W2Source),
+		Score: score,
+	}
+	for i := range res.Findings {
+		if res.Findings[i].Kind == "ml_meta_anomaly" {
+			res.Findings[i] = finding
+			return
+		}
+	}
+	res.Findings = append(res.Findings, finding)
 }
 
 // mathTransportTelemetry reads the score-only CUSUM ratio and H-infinity

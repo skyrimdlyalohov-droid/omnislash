@@ -5,8 +5,15 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"path/filepath"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
+)
+
+const (
+	defaultGBDTLearningRate = 0.15
+	defaultISOSubsample     = 64
+	eulerGamma              = 0.5772156649
 )
 
 // MetaMLResult holds the computed meta-ML scores.
@@ -16,190 +23,270 @@ type MetaMLResult struct {
 	IsAnomaly  bool    `json:"is_anomaly"`
 }
 
-// MetaML integrates GBDT + Isolation Forest inference over MathTelemetry.
-// Loads forests from state/learned_weights.json with safe fallback if fields absent.
+// gbdtNode is one explicitly serialised CART node. Splits and leaf weights are
+// read verbatim from the python trainer: Go never retrains and never guesses a
+// tree shape.
+type gbdtNode struct {
+	Leaf      bool      `json:"leaf"`
+	Weight    float64   `json:"weight"`
+	Feature   int       `json:"feature"`
+	Threshold float64   `json:"threshold"`
+	Left      *gbdtNode `json:"left"`
+	Right     *gbdtNode `json:"right"`
+}
+
+type gbdtForest struct {
+	BaseLogit float64
+	LR        float64
+	Trees     []*gbdtNode
+}
+
+type gbdtForestData struct {
+	BaseLogit    float64     `json:"base_logit"`
+	LearningRate *float64    `json:"learning_rate"`
+	Trees        []*gbdtNode `json:"trees"`
+}
+
+// isoNode is one isolation-tree node. The leaf subtree size is required by the
+// Lund path-length correction, so it is stored explicitly beside the split.
+type isoNode struct {
+	Leaf      bool     `json:"leaf"`
+	Height    int      `json:"height"`
+	Size      int      `json:"size"`
+	SplitFeat int      `json:"split_feat"`
+	SplitVal  float64  `json:"split_val"`
+	Left      *isoNode `json:"left"`
+	Right     *isoNode `json:"right"`
+}
+
+type isoForest struct {
+	SampleSize int
+	Trees      []*isoNode
+}
+
+type isoForestData struct {
+	Subsample  int        `json:"subsample"`
+	SampleSize *int       `json:"sample_size"`
+	Trees      []*isoNode `json:"trees"`
+}
+
+// MetaML is the Go mirror of research/meta_ml.py. It loads the exact trees
+// produced by the python trainer and evaluates the same 18-feature telemetry.
 type MetaML struct {
-	treesGBDT  []treeGoGBDT
-	treesIso   []treeGoIso
-	learningLR float64
-	subsample  int
+	gbdt *gbdtForest
+	iso  *isoForest
 }
 
-// treeGoGBDT is a GBDT tree node evaluated in Go.
-type treeGoGBDT struct {
-	leaf   bool
-	weight float64
-}
-
-// treeGoIso is an isolation tree node evaluated in Go.
-type treeGoIso struct {
-	leaf   bool
-	weight float64
-}
-
-// NewMetaML creates a MetaML instance, attempting to load forests from state/learned_weights.json.
+// NewMetaML loads gbdt_forest and iso_forest from a learned-weights document.
+// A missing file is a valid neutral state (no tag, ISO score 0.5) so a daemon
+// can start before the trainer has ever run. A malformed file is an error.
 func NewMetaML(weightsPath string) (*MetaML, error) {
-	data, err := os.ReadFile(weightsPath)
+	if weightsPath == "" {
+		weightsPath = "state/learned_weights.json"
+	}
+	resolved, err := resolveWeightsPath(weightsPath)
 	if err != nil {
-		// File not found: return neutral MetaML (zero GBDT prob, neutral ISO score)
-		fmt.Fprintf(os.Stderr, "WARN: state/learned_weights.json not found; using neutral meta-ML scores\n")
-		return &MetaML{
-			treesGBDT:  nil,
-			treesIso:   nil,
-			learningLR: 0.15,
-			subsample:  64,
-		}, nil
+		return nil, err
+	}
+	data, err := os.ReadFile(resolved)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return &MetaML{}, nil
+		}
+		return nil, fmt.Errorf("read meta-ML weights: %w", err)
 	}
 
-	// Parse top-level JSON into map for flexible field access
-	var raw map[string]any
+	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return nil, fmt.Errorf("parse state/learned_weights.json: %w", err)
+		return nil, fmt.Errorf("parse meta-ML weights: %w", err)
 	}
-
-	m := &MetaML{
-		learningLR: 0.15,
-		subsample:  64,
-	}
-
-	// Try to load GBDT forest (new format, key "gbdt_forest")
-	if gbdtRaw, ok := raw["gbdt_forest"]; ok {
-		gbdtMap, _ := gbdtRaw.(map[string]any)
-		treesAny, hasTrees := gbdtMap["trees"]
-		if hasTrees {
-			treesArray, ok := treesAny.([]any)
-			if ok {
-				for _, tAny := range treesArray {
-					tMap, ok := tAny.(map[string]any)
-					if !ok {
-						continue
-					}
-					node := treeGoGBDT{
-						leaf:   tMap["leaf"] == true,
-						weight: extractFloat(tMap, "weight", 0.0),
-					}
-					m.treesGBDT = append(m.treesGBDT, node)
-				}
-			}
+	m := &MetaML{}
+	if encoded, ok := raw["gbdt_forest"]; ok {
+		forest, err := parseGBDTForest(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("parse gbdt_forest: %w", err)
 		}
+		m.gbdt = forest
 	}
-
-	// Try to load Isolation Forest (new format, key "iso_forest")
-	if isoRaw, ok := raw["iso_forest"]; ok {
-		isoMap, _ := isoRaw.(map[string]any)
-		treesAny, hasTrees := isoMap["trees"]
-		if hasTrees {
-			treesArray, ok := treesAny.([]any)
-			if ok {
-				for _, tAny := range treesArray {
-					tMap, ok := tAny.(map[string]any)
-					if !ok {
-						continue
-					}
-					node := treeGoIso{
-						leaf:   tMap["leaf"] == true,
-						weight: extractFloat(tMap, "weight", 0.5),
-					}
-					m.treesIso = append(m.treesIso, node)
-				}
-			}
+	if encoded, ok := raw["iso_forest"]; ok {
+		forest, err := parseISOForest(encoded)
+		if err != nil {
+			return nil, fmt.Errorf("parse iso_forest: %w", err)
 		}
+		m.iso = forest
 	}
-
-	if len(m.treesGBDT) == 0 {
-		fmt.Fprintf(os.Stderr, "WARN: no gbdt_forest found in state/learned_weights.json\n")
-	}
-	if len(m.treesIso) == 0 {
-		fmt.Fprintf(os.Stderr, "WARN: no iso_forest found in state/learned_weights.json\n")
-	}
-
 	return m, nil
 }
 
-// extractFloat safely extracts float64 from map[string]any.
-func extractFloat(m map[string]any, key string, defaultVal float64) float64 {
-	if v, ok := m[key].(float64); ok {
-		return v
+// resolveWeightsPath lets package tests run from any package directory while
+// the daemon still honours the configured absolute path first.
+func resolveWeightsPath(path string) (string, error) {
+	if filepath.IsAbs(path) {
+		return path, nil
 	}
-	if v, ok := m[key].(int); ok {
-		return float64(v)
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
 	}
-	return defaultVal
+	dir, err := os.Getwd()
+	if err != nil {
+		return path, nil
+	}
+	for {
+		dir = filepath.Dir(dir)
+		candidate := filepath.Join(dir, path)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate, nil
+		}
+		if parent := filepath.Dir(dir); parent == dir {
+			break
+		}
+	}
+	return path, nil
+}
+
+func parseGBDTForest(encoded json.RawMessage) (*gbdtForest, error) {
+	var data gbdtForestData
+	if err := json.Unmarshal(encoded, &data); err != nil {
+		return nil, err
+	}
+	lr := defaultGBDTLearningRate
+	if data.LearningRate != nil {
+		lr = *data.LearningRate
+	}
+	return &gbdtForest{
+		BaseLogit: data.BaseLogit,
+		LR:        lr,
+		Trees:     data.Trees,
+	}, nil
+}
+
+func parseISOForest(encoded json.RawMessage) (*isoForest, error) {
+	var data isoForestData
+	if err := json.Unmarshal(encoded, &data); err != nil {
+		return nil, err
+	}
+	sample := data.Subsample
+	if data.SampleSize != nil {
+		sample = *data.SampleSize
+	}
+	if sample <= 0 {
+		sample = defaultISOSubsample
+	}
+	return &isoForest{SampleSize: sample, Trees: data.Trees}, nil
+}
+
+// sigmoid mirrors python's numerically stable `_sigmoid`, including the
+// >= 0 branch, so the last bit agrees to 1e-6.
+func sigmoid(value float64) float64 {
+	if value >= 0 {
+		return 1.0 / (1.0 + math.Exp(-value))
+	}
+	expValue := math.Exp(value)
+	return expValue / (1.0 + expValue)
+}
+
+// cScale is the Lund size-correction constant used by the isolation forest.
+func cScale(n int) float64 {
+	if n < 2 {
+		return 1.0
+	}
+	value := 2.0*(math.Log(float64(n-1))+eulerGamma) - (2.0 * float64(n-1) / float64(n))
+	if value > 0 {
+		return value
+	}
+	return 1.0
+}
+
+func (f *gbdtForest) predict(x []float64) float64 {
+	logit := f.BaseLogit
+	for _, tree := range f.Trees {
+		logit += f.LR * gbdtLeafWeight(tree, x)
+	}
+	return sigmoid(logit)
+}
+
+// gbdtLeafWeight follows the explicit left/right branches. A malformed node is
+// treated as a zero-weight leaf, matching python's defensive `_leaf_for`.
+func gbdtLeafWeight(node *gbdtNode, x []float64) float64 {
+	for node != nil && !node.Leaf {
+		if node.Left == nil || node.Right == nil ||
+			node.Feature < 0 || node.Feature >= len(x) {
+			return 0
+		}
+		if x[node.Feature] <= node.Threshold {
+			node = node.Left
+		} else {
+			node = node.Right
+		}
+	}
+	if node == nil {
+		return 0
+	}
+	return node.Weight
+}
+
+func (f *isoForest) pathLength(tree *isoNode, x []float64) float64 {
+	node := tree
+	depth := 0
+	for node != nil && !node.Leaf && node.Left != nil && node.Right != nil {
+		value := 0.0
+		if node.SplitFeat >= 0 && node.SplitFeat < len(x) {
+			value = x[node.SplitFeat]
+		}
+		if value <= node.SplitVal {
+			node = node.Left
+		} else {
+			node = node.Right
+		}
+		depth++
+	}
+	length := float64(depth)
+	if node != nil && node.Size > 1 {
+		length += cScale(node.Size)
+	}
+	return length
+}
+
+func (f *isoForest) anomalyScore(x []float64) float64 {
+	if len(f.Trees) == 0 {
+		return 0.5
+	}
+	total := 0.0
+	for _, tree := range f.Trees {
+		total += f.pathLength(tree, x)
+	}
+	avg := total / float64(len(f.Trees))
+	score := math.Pow(2.0, -avg/cScale(f.SampleSize))
+	if math.IsNaN(score) || score < 0 {
+		return 0
+	}
+	if score > 1 {
+		return 1
+	}
+	return score
 }
 
 // Run computes gbdt_prob and iso_anomaly_score for the given MathTelemetry.
-// Anomaly tagging: gbdt_prob >= 0.75 OR iso_anomaly_score >= 0.70
-// AND w2_source != "location_shift".
+// Anomaly tagging: (gbdt_prob >= 0.75 OR iso_anomaly_score >= 0.70) AND
+// w2_source != "location_shift".
 func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
-	result := &MetaMLResult{
-		GBDTProb:   0.0,
-		ISOAnomaly: 0.5,
-		IsAnomaly:  false,
+	result := &MetaMLResult{ISOAnomaly: 0.5}
+	if telemetry == nil {
+		return result
 	}
-
-	// Compute GBDT probability: logit = sum(lr * leaf_weight for all trees),
-	// then apply sigmoid. This is a simplified approximation that runs in microseconds.
-	if len(m.treesGBDT) > 0 {
-		logit := 0.0
-		for _, tree := range m.treesGBDT {
-			if tree.leaf {
-				logit += m.learningLR * tree.weight
-			}
-			// Split nodes: in this compact format, we only store leaf weights;
-			// the tree structure is implicitly encoded in the training data.
-		}
-		result.GBDTProb = 1.0 / (1.0 + math.Exp(-logit))
+	if m != nil && m.gbdt != nil {
+		result.GBDTProb = m.gbdt.predict(extractFeatures(telemetry))
 	}
-
-	// Compute Isolation Forest anomaly score:
-	// s(x,n) = 2^{-E(h(x))/c(n)} where E(h(x)) is mean path length,
-	// c(n) = 2*ln(n-1) + 1 - 2*(n-1)/n is the Lund size-correction.
-	if len(m.treesIso) > 0 {
-		// Neutral mean path length approximation: for subsample=64, expected h ~ 2*ln(64) ≈ 8.3
-		// Per-tree path length depends on features; we use a simple estimator.
-		avgH := 8.0 // approximate mean path length for subsample=64
-		nVal := m.subsample
-		if nVal < 2 {
-			nVal = 2
-		}
-		if nVal <= 1 {
-			cN := 1.0
-			score := math.Pow(2.0, -avgH/cN)
-			if score < 0 {
-				score = 0
-			}
-			if score > 1 {
-				score = 1
-			}
-			result.ISOAnomaly = score
-		} else {
-			cN := 2.0*math.Log(float64(nVal-1)) + 1.0 - (2.0 * float64(nVal-1) / float64(nVal))
-			if cN == 0 {
-				result.ISOAnomaly = 0.5
-			} else {
-				score := math.Pow(2.0, -avgH/cN)
-				if score < 0 {
-					score = 0
-				}
-				if score > 1 {
-					score = 1
-				}
-				result.ISOAnomaly = score
-			}
-		}
-	} else {
-		result.ISOAnomaly = 0.5
+	if m != nil && m.iso != nil {
+		result.ISOAnomaly = m.iso.anomalyScore(extractFeatures(telemetry))
 	}
-
-	// Determine anomaly tagging
-	// Rule: gbdt_prob >= 0.75 OR iso_anomaly_score >= 0.70, AND w2_source != "location_shift"
 	result.IsAnomaly = (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
 		telemetry.W2Source != "location_shift"
-
 	return result
 }
 
-// extractFeatures maps the 18 MathTelemetry fields to the canonical feature vector.
+// extractFeatures maps the 18 MathTelemetry fields to the canonical feature
+// vector declared by research/meta_ml.py FEATURE_NAMES.
 func extractFeatures(t *omnislash.MathTelemetry) []float64 {
 	return []float64{
 		t.CUSUMScore,
@@ -222,9 +309,3 @@ func extractFeatures(t *omnislash.MathTelemetry) []float64 {
 		float64(t.KripkeCountermodels),
 	}
 }
-
-// Ensure compile-time compatibility: MetaML.Run accepts *omnislash.MathTelemetry.
-var _ = func() bool {
-	_ = (&MetaML{}).Run((*omnislash.MathTelemetry)(nil))
-	return true
-}()

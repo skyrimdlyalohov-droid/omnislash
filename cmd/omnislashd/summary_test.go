@@ -126,6 +126,7 @@ func TestFormatMathAuditSummaryListsEveryRoute(t *testing.T) {
 		"127.0.0.1/api/v1/orders": {
 			Route: "127.0.0.1/api/v1/orders", W2Source: "location_shift",
 			AnytimeCSStoppedAtStep: 5, CECHStatus: "H1", TDABeta0: 1,
+			GBDTProb: 0.910864, ISOAnomalyScore: 0.722322, MLMetaAnomaly: true,
 		},
 		"127.0.0.1/internal/bridge": {
 			Route: "127.0.0.1/internal/bridge", W2Source: "backend_tail",
@@ -138,6 +139,7 @@ func TestFormatMathAuditSummaryListsEveryRoute(t *testing.T) {
 		"127.0.0.1/internal/bridge",
 		"location_shift", "backend_tail", "H1",
 		"W2 loc/scale/shape/source", "MDL/BDM/JSD", "CECH/CHSH", "DMRG", "CUSUM/HINF",
+		"GBDT/ISO/ML", "0.911/0.722/true",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("math summary missing %q:\n%s", want, got)

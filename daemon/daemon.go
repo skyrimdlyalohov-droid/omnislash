@@ -93,10 +93,12 @@ type Daemon struct {
 	// latestBizLogic is the last score-only two-capsule audit, exposed on the
 	// daemon's /stats beside the topological x-ray.
 	latestBizLogic *BizLogicAudit
-	// mathMu guards the score-only cross-module audit: latestMath is the last
-	// report and mathRoutes keeps one report per tested route for the stderr
-	// table and /stats. No raw traffic is stored here.
+	// mathMu guards the score-only cross-module audit and the hot-reloaded
+	// meta-ML forests: latestMath is the last report and mathRoutes keeps one
+	// report per tested route for the stderr table and /stats. No raw traffic
+	// is stored here.
 	mathMu     sync.Mutex
+	metaML     *probe.MetaML
 	latestMath *omnislash.MathTelemetry
 	mathRoutes map[string]*omnislash.MathTelemetry
 	// online is the streaming feedback loop and its hot-reload state. It is
@@ -210,6 +212,9 @@ func New(cfg *Config, exec Executor, logger *slog.Logger, audit io.Writer) (*Dae
 	}
 	if cfg.IsOnlineLearningEnabled() {
 		d.online = newOnlineRuntime(d, cfg)
+	}
+	if err := d.reloadMetaML(metaMLWeightsPath(cfg)); err != nil {
+		logger.Warn("meta-ML weights load failed; using neutral scores", "error", err)
 	}
 	return d, nil
 }
@@ -1248,6 +1253,10 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		if res.ParserDivergence == string(probe.EngineFault) {
 			rec.Outcome = string(OutcomeEngineFault)
 		}
+		// Score the attempt before the finding slice is copied into the audit
+		// record: a promoted meta-ML finding belongs in both the JSONL and the
+		// PoC gate of this same attempt.
+		rec.MathTelemetry = d.observeMath(j, res)
 		rec.Findings = res.Findings
 		// The audit line is the only copy that leaves the process. Redact
 		// capsule credentials here; the in-memory Result keeps the real bytes
@@ -1263,7 +1272,6 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			rec.Statuses = append(rec.Statuses, r.Status)
 		}
 		rec.BizLogic = d.observeBizLogic(j, res)
-		rec.MathTelemetry = d.observeMath(j, res)
 	}
 	// The orchestrator's sonar sees the same result the audit log records. No
 	// extra dial happens here: latency, NCD and entropy are derived from bytes

@@ -254,6 +254,15 @@ func (r *onlineRuntime) reload(force bool) error {
 			}
 		}
 	}
+	if changedWeights && r.d != nil {
+		if err := r.d.reloadMetaML(weightsPath); err != nil {
+			if r.log != nil {
+				r.log.Warn("meta-ML forests hot-reload failed", "path", weightsPath, "error", err)
+			}
+		} else if r.log != nil {
+			r.log.Info("meta-ML forests hot-reloaded", "path", weightsPath)
+		}
+	}
 	if changedJobs {
 		if err := r.applyJobs(jobsPath); err != nil {
 			return fmt.Errorf("online jobs reload: %w", err)

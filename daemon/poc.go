@@ -56,16 +56,16 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 	}
 }
 
-// significantPoCFindings implements the export gate. A combined_weak_shift is
-// exported only at score >= 0.5; the other three kinds are verdicts that
-// already carry their own confidence.
+// significantPoCFindings implements the export gate. Score-derived findings
+// (combined_weak_shift and ml_meta_anomaly) are exported only at score >= 0.5;
+// the other kinds are verdicts that already carry their own confidence.
 func significantPoCFindings(findings []probe.Finding) []poCFinding {
 	out := make([]poCFinding, 0, len(findings))
 	for _, f := range findings {
 		score := poCFindingScore(f)
 		switch f.Kind {
 		case "desync_confirmed", "wcd_cache_poisoned", "idor_entropy_shift":
-		case "combined_weak_shift":
+		case "combined_weak_shift", "ml_meta_anomaly":
 			if score < 0.5 {
 				continue
 			}
@@ -148,6 +148,8 @@ func poCShiftExplanation(kind string) string {
 		return "cross-account response entropy shifted beyond the authorized baseline"
 	case "combined_weak_shift":
 		return "multivariate metric vector crossed the 0.5 evidence threshold"
+	case "ml_meta_anomaly":
+		return "GBDT/Isolation Forest crossed the meta-ML anomaly threshold on score-only math telemetry"
 	default:
 		return "significant response shift"
 	}

@@ -53,4 +53,12 @@ type MathTelemetry struct {
 	// that the Python research solver ran.
 	DMRGStatus string `json:"dmrg_status,omitempty"`
 	Evidence   string `json:"evidence,omitempty"`
+
+	// Meta-ML layer: exact Go mirror of the committed python GBDT and
+	// Isolation Forest. The tag follows the quarantine rule
+	// (gbdt_prob >= 0.75 || iso_anomaly_score >= 0.70) && w2_source !=
+	// "location_shift". No raw exchange content is stored here.
+	GBDTProb        float64 `json:"gbdt_prob"`
+	ISOAnomalyScore float64 `json:"iso_anomaly_score"`
+	MLMetaAnomaly   bool    `json:"ml_meta_anomaly,omitempty"`
 }

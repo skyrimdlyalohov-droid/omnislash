@@ -1,0 +1,138 @@
+package probe
+
+import (
+	"math"
+	"testing"
+
+	"github.com/skyrimdlyalohov-droid/omnislash"
+)
+
+const metaMLWeightsPath = "../state/learned_weights.json"
+
+func metaMLTelemetry(source string, anomalous bool) *omnislash.MathTelemetry {
+	t := &omnislash.MathTelemetry{
+		CUSUMScore:             0.6,
+		HInfBaselineMS:         120.0,
+		AnytimeCSStoppedAtStep: 3,
+		W2LocationMS:           42.0,
+		W2ScaleMS:              2.5,
+		W2ShapeScore:           1.4,
+		MDLDeltaBits:           18.0,
+		BDMScore:               2.0,
+		JSDTokens:              11.0,
+		MahalanobisD:           8.0,
+		GrangerFStat:           25.0,
+		KoopmanPeriodMS:        500.0,
+		TDABeta0:               7,
+		TDABeta1:               6,
+		TDAMaxPersistence:      4.0,
+		ACLOracleScore:         1.6,
+		BellCHSHS:              3.5,
+		KripkeCountermodels:    12,
+		W2Source:               source,
+	}
+	if anomalous {
+		t.CUSUMScore = 3.2
+		t.HInfBaselineMS = 310.0
+		t.AnytimeCSStoppedAtStep = 22
+		t.W2LocationMS = 140.0
+		t.W2ScaleMS = 4.8
+		t.W2ShapeScore = 2.2
+		t.MDLDeltaBits = 45.0
+		t.BDMScore = 2.4
+		t.JSDTokens = 14.0
+		t.MahalanobisD = 18.0
+		t.GrangerFStat = 38.0
+		t.KoopmanPeriodMS = 620.0
+		t.TDABeta0 = 9
+		t.TDABeta1 = 8
+		t.TDAMaxPersistence = 5.8
+		t.ACLOracleScore = 2.0
+		t.BellCHSHS = 4.1
+		t.KripkeCountermodels = 19
+	}
+	return t
+}
+
+func requireMetaMLScores(t *testing.T, m *MetaML, telemetry *omnislash.MathTelemetry,
+	wantGBDT, wantISO float64, wantAnomaly bool) {
+	t.Helper()
+	got := m.Run(telemetry)
+	if math.Abs(got.GBDTProb-wantGBDT) > 1e-6 {
+		t.Errorf("gbdt_prob = %.12f, want %.12f", got.GBDTProb, wantGBDT)
+	}
+	if math.Abs(got.ISOAnomaly-wantISO) > 1e-6 {
+		t.Errorf("iso_anomaly_score = %.12f, want %.12f", got.ISOAnomaly, wantISO)
+	}
+	if got.IsAnomaly != wantAnomaly {
+		t.Errorf("is_anomaly = %t, want %t (gbdt=%.6f iso=%.6f)",
+			got.IsAnomaly, wantAnomaly, got.GBDTProb, got.ISOAnomaly)
+	}
+}
+
+// TestMetaMLParityWithPython pins Go inference to the deterministic values
+// produced by research/meta_ml.py for the committed forests. Expected values
+// are computed once by the python trainer and never recomputed in Go.
+func TestMetaMLParityWithPython(t *testing.T) {
+	m, err := NewMetaML(metaMLWeightsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.gbdt == nil || len(m.gbdt.Trees) != 14 {
+		t.Fatalf("GBDT trees = %d, want 14", treeCount(m.gbdt))
+	}
+	if m.iso == nil || len(m.iso.Trees) != 32 {
+		t.Fatalf("ISO trees = %d, want 32", treeCountISO(m.iso))
+	}
+	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", false),
+		0.026013311195, 0.642200108521, false)
+	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", true),
+		0.910863839040, 0.722322050808, true)
+}
+
+func treeCount(f *gbdtForest) int {
+	if f == nil {
+		return 0
+	}
+	return len(f.Trees)
+}
+
+func treeCountISO(f *isoForest) int {
+	if f == nil {
+		return 0
+	}
+	return len(f.Trees)
+}
+
+// TestMetaMLLocationShiftSuppressesTag keeps the quarantine from the rule:
+// a mathematically anomalous location shift is not promoted to a finding.
+func TestMetaMLLocationShiftSuppressesTag(t *testing.T) {
+	m, err := NewMetaML(metaMLWeightsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireMetaMLScores(t, m, metaMLTelemetry("location_shift", true),
+		0.910863839040, 0.722322050808, false)
+}
+
+// TestMetaMLMissingWeightsIsNeutral proves the daemon can start before the
+// python trainer has produced a state file.
+func TestMetaMLMissingWeightsIsNeutral(t *testing.T) {
+	m, err := NewMetaML(t.TempDir() + "/missing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", true), 0, 0.5, false)
+}
+
+func BenchmarkMetaML(b *testing.B) {
+	m, err := NewMetaML(metaMLWeightsPath)
+	if err != nil {
+		b.Fatal(err)
+	}
+	telemetry := metaMLTelemetry("backend_tail", true)
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		_ = m.Run(telemetry)
+	}
+}
