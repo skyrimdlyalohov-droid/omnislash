@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -215,6 +216,39 @@ class SyntheticCorpusTests(unittest.TestCase):
                 self.assertTrue(report["models"]["dmrg"]["verified"])
                 self.assertGreater(report["counts"]["mps_updates"], 0)
                 self.assertNotIn("must-not-train", report["weights"]["holdout_hosts"])
+
+
+    def test_failed_gate_does_not_write_weights(self):
+        with tempfile.TemporaryDirectory(prefix="omnislash-gate-fail-") as root:
+            runs = Path(root) / "runs"
+            write_jsonl(
+                runs / "archive" / "audit.jsonl",
+                [training_record("archived"), audit_record(2)],
+            )
+            weights_path = Path(root) / "out" / "weights.json"
+            report_path = Path(root) / "out" / "report.json"
+            failed_gate = {
+                "fpr_cauchy": 0.0,
+                "fpr_gbdt": 0.0,
+                "tpr_gbdt": 0.0,
+                "fpr_iso": 0.0,
+                "tpr_iso": 0.0,
+                "iso_smoke": True,
+                "passed": False,
+            }
+            with patch("research.train_corpus.RegressionGate") as gate_cls:
+                gate_cls.return_value.validate.return_value = failed_gate
+                with self.assertRaisesRegex(RuntimeError, "regression gate failed"):
+                    train_corpus(
+                        runs_dir=runs,
+                        local_dirs=[],
+                        weights_path=weights_path,
+                        report_path=report_path,
+                        scenarios=MIN_SCENARIOS,
+                        include_default_local=False,
+                    )
+            self.assertFalse(weights_path.exists())
+            self.assertFalse(report_path.exists())
 
 
 if __name__ == "__main__":

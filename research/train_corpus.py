@@ -777,6 +777,13 @@ def train_corpus(
         }
     )
 
+    # The gate is a write barrier: a failed regression must leave the previous
+    # committed brain in place instead of replacing it with a worse model.
+    if validate_gate and not gate_results.get("passed"):
+        raise RuntimeError(
+            "regression gate failed: %s" % json.dumps(gate_results, sort_keys=True)
+        )
+
     weights["gbdt_forest"] = gbdt.to_dict()
     weights["iso_forest"] = iso.to_dict()
 

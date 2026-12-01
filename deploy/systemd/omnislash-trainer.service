@@ -1,0 +1,13 @@
+[Unit]
+Description=Omnislash public-corpus fetch and offline self-training (RegressionGate gated)
+Documentation=file:/home/veter/test-project/deploy/systemd/README.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/test-project
+Environment=PYTHONUNBUFFERED=1
+PrivateTmp=no
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h
+ExecStart=/usr/bin/flock -n /tmp/omnislash-trainer.lock /usr/bin/sh -c 'python3 research/train_corpus.py --fetch-public && python3 research/train_corpus.py --runs runs --weights state/learned_weights.json --report state/train_corpus_report.json'

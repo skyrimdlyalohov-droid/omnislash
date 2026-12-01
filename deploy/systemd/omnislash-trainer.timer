@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily Omnislash self-training timer
+Documentation=file:/home/veter/test-project/deploy/systemd/README.md
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=omnislash-trainer.service
+
+[Install]
+WantedBy=timers.target
