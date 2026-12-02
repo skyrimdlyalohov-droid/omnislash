@@ -20,4 +20,4 @@ __pycache__/
 *.pyc
 /omnislash-audit.jsonl
 /runs/
-/state/
+/state/omnislash-start.log
