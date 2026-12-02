@@ -51,6 +51,9 @@ safety["enabled"] = True
 deception = safety.setdefault("deception", {})
 deception["enabled"] = True
 deception["quarantine_secrets"] = True
+deception["semantic_service"] = True
+deception["semantic_required"] = False  # безопасно: не уронит скан при таймауте воркера
+deception["semantic_addr"] = "127.0.0.1:8000"
 
 cfg.setdefault("probe", {})["mutation_enabled"] = True
 
