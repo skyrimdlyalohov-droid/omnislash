@@ -1,0 +1,47 @@
+{
+  "omnislash_config": "config.json",
+  "log_file": "runs/vkvideo-bugbounty/audit.jsonl",
+  "poc_dir": "runs/vkvideo-bugbounty/poc",
+  "concurrency": 1,
+  "retry": 0,
+  "allow_direct": false,
+  "trust_tier": "strict",
+  "scope": {
+    "enabled": true,
+    "resolve_locally": true,
+    "allow_private": false,
+    "allow_hosts": [
+      "vkvideo.ru",
+      "*.vkvideo.ru",
+      "m.vkvideo.ru",
+      "api.vkvideo.ru",
+      "live.vkvideo.ru",
+      "api.live.vkvideo.ru"
+    ],
+    "allow_ports": [443, 80],
+    "deny_cidrs": [
+      "169.254.169.254/32",
+      "169.254.170.2/32",
+      "100.100.100.200/32",
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "::1/128",
+      "fc00::/7",
+      "fe80::/10"
+    ],
+    "dns_cache_ttl": "5m",
+    "dns_timeout": "3s"
+  },
+  "rate_limit": {
+    "global_rps": 10,
+    "per_host_min_interval": "100ms"
+  },
+  "safety": {
+    "stop_statuses": [429, 503],
+    "max_attempts": 200,
+    "cooldown_on_stop": "5m"
+  },
+  "jobs": []
+}

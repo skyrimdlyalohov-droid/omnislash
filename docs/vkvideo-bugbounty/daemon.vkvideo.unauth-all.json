@@ -1,0 +1,117 @@
+{
+  "omnislash_config": "config.vkvideo.json",
+  "log_file": "recon/unauth-all.jsonl",
+  "poc_dir": "recon/poc",
+  "concurrency": 1,
+  "retry": 0,
+  "allow_direct": false,
+  "trust_tier": "strict",
+  "proxies": "recon/proxies.checked.txt",
+  "scope": {
+    "enabled": true,
+    "resolve_locally": true,
+    "allow_private": false,
+    "allow_hosts": [
+      "vkvideo.ru",
+      "*.vkvideo.ru",
+      "m.vkvideo.ru",
+      "api.vkvideo.ru",
+      "live.vkvideo.ru",
+      "api.live.vkvideo.ru"
+    ],
+    "allow_ports": [
+      443,
+      80
+    ],
+    "deny_cidrs": [
+      "169.254.169.254/32",
+      "169.254.170.2/32",
+      "100.100.100.200/32",
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "::1/128",
+      "fc00::/7",
+      "fe80::/10"
+    ],
+    "dns_cache_ttl": "5m",
+    "dns_timeout": "3s"
+  },
+  "rate_limit": {
+    "global_rps": 10,
+    "per_host_min_interval": "100ms"
+  },
+  "safety": {
+    "stop_statuses": [
+      429,
+      503
+    ],
+    "max_attempts": 30,
+    "cooldown_on_stop": "5m"
+  },
+  "jobs": [
+    {
+      "name": "live-root-smuggle-h1",
+      "target": {
+        "addr": "live.vkvideo.ru:443",
+        "host": "live.vkvideo.ru",
+        "path": "/"
+      },
+      "tls": "h1",
+      "probe": "smuggle",
+      "method": "POST",
+      "path": "/",
+      "attempts": 1,
+      "timeout": "15s",
+      "interval": "5s",
+      "retry_delay": "1s"
+    },
+    {
+      "name": "live-root-diff-fuzz-h1",
+      "target": {
+        "addr": "live.vkvideo.ru:443",
+        "host": "live.vkvideo.ru",
+        "path": "/"
+      },
+      "tls": "h1",
+      "probe": "differential-fuzz",
+      "attempts": 1,
+      "timeout": "15s",
+      "interval": "5s",
+      "retry_delay": "1s"
+    },
+    {
+      "name": "api-vkvideo-root-smuggle-h1",
+      "target": {
+        "addr": "api.vkvideo.ru:443",
+        "host": "api.vkvideo.ru",
+        "path": "/"
+      },
+      "tls": "h1",
+      "probe": "smuggle",
+      "method": "POST",
+      "path": "/",
+      "attempts": 1,
+      "timeout": "15s",
+      "interval": "5s",
+      "retry_delay": "1s"
+    },
+    {
+      "name": "api-live-root-smuggle-h1",
+      "target": {
+        "addr": "api.live.vkvideo.ru:443",
+        "host": "api.live.vkvideo.ru",
+        "path": "/"
+      },
+      "tls": "h1",
+      "probe": "smuggle",
+      "method": "POST",
+      "path": "/",
+      "attempts": 1,
+      "timeout": "15s",
+      "interval": "5s",
+      "retry_delay": "1s"
+    }
+  ]
+}

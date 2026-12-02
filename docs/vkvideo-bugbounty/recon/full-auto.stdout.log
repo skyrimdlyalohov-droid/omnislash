@@ -1,0 +1,139 @@
+time=2026-12-02T15:32:32.689+05:00 level=INFO msg="experience loaded" own_log=docs/vkvideo-bugbounty/recon/full-auto.jsonl sources=[] cells=36
+time=2026-12-02T15:32:32.722+05:00 level=INFO msg="DNS prefetch finished" hosts=5 warmed=5 failed=0 skipped=false
+time=2026-12-02T15:32:42.727+05:00 level=INFO msg="startup proxy check finished" checked=14 healthy=9 failed=5 duration=10.004s
+time=2026-12-02T15:32:42.727+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=vkvideo.ru probe=recon reason="scope checked; starting GET recon" statuses=[]
+time=2026-12-02T15:32:43.679+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=vkvideo.ru probe=deception-baseline reason="" statuses=[0]
+time=2026-12-02T15:32:43.679+05:00 level=WARN msg="semantic skeleton unavailable" addr=127.0.0.1:8000 required=false error="Post \"http://127.0.0.1:8000/skeleton\": dial tcp 127.0.0.1:8000: connect: connection refused"
+time=2026-12-02T15:32:44.598+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=vkvideo.ru probe=deception-baseline reason="" statuses=[0]
+time=2026-12-02T15:32:45.544+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=vkvideo.ru probe=recon reason="" statuses=[302]
+time=2026-12-02T15:32:46.121+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=vkvideo.ru probe=recon reason="" statuses=[0]
+time=2026-12-02T15:32:46.122+05:00 level=INFO msg=full-auto orchestrator_state=StateBaseline host=vkvideo.ru probe=recon reason="NCD baseline calibrated (ncd=0.926)" statuses=[]
+time=2026-12-02T15:32:49.707+05:00 level=WARN msg="full-auto transport failure, retrying on pooled proxy" probe=differential-fuzz attempt=1 error="full-auto: differential-fuzz returned no response"
+time=2026-12-02T15:32:55.392+05:00 level=INFO msg=full-auto orchestrator_state=StateAttack host=vkvideo.ru probe=differential-fuzz reason="daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response" statuses=[]
+time=2026-12-02T15:32:55.392+05:00 level=WARN msg="full-auto target stopped" target=vkvideo.ru:443 state=TRANSPORT error="daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response"
+time=2026-12-02T15:32:55.392+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=m.vkvideo.ru probe=recon reason="scope checked; starting GET recon" statuses=[]
+time=2026-12-02T15:32:58.063+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=m.vkvideo.ru probe=deception-baseline reason="" statuses=[200]
+time=2026-12-02T15:33:00.006+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=m.vkvideo.ru probe=deception-baseline reason="" statuses=[0]
+time=2026-12-02T15:33:02.605+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=m.vkvideo.ru probe=recon reason="" statuses=[200]
+time=2026-12-02T15:33:06.518+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=m.vkvideo.ru probe=recon reason="probe: dial 87.240.129.133:443: http://45.155.226.177:3128: dial proxy: dial tcp 45.155.226.177:3128: i/o timeout" statuses=[]
+time=2026-12-02T15:33:06.518+05:00 level=WARN msg="full-auto target stopped" target=m.vkvideo.ru:443 state=BLOCKED error="recon /: probe: dial 87.240.129.133:443: http://45.155.226.177:3128: dial proxy: dial tcp 45.155.226.177:3128: i/o timeout"
+time=2026-12-02T15:33:06.518+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.vkvideo.ru probe=recon reason="scope checked; starting GET recon" statuses=[]
+time=2026-12-02T15:33:10.264+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.vkvideo.ru probe=deception-baseline reason="" statuses=[404]
+time=2026-12-02T15:33:12.083+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.vkvideo.ru probe=deception-baseline reason="" statuses=[0]
+time=2026-12-02T15:33:15.664+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.vkvideo.ru probe=recon reason="" statuses=[404]
+time=2026-12-02T15:33:20.567+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.vkvideo.ru probe=recon reason="" statuses=[0]
+time=2026-12-02T15:33:20.568+05:00 level=INFO msg=full-auto orchestrator_state=StateBaseline host=api.vkvideo.ru probe=recon reason="NCD baseline calibrated (ncd=0.814)" statuses=[]
+time=2026-12-02T15:33:25.930+05:00 level=WARN msg="full-auto transport failure, retrying on pooled proxy" probe=differential-fuzz attempt=1 error="full-auto: differential-fuzz returned no response"
+time=2026-12-02T15:33:30.765+05:00 level=INFO msg=full-auto orchestrator_state=StateAttack host=api.vkvideo.ru probe=differential-fuzz reason="daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response" statuses=[]
+time=2026-12-02T15:33:30.765+05:00 level=WARN msg="full-auto target stopped" target=api.vkvideo.ru:443 state=TRANSPORT error="daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response"
+time=2026-12-02T15:33:30.765+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=live.vkvideo.ru probe=recon reason="scope checked; starting GET recon" statuses=[]
+time=2026-12-02T15:33:38.919+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=live.vkvideo.ru probe=deception-baseline reason="" statuses=[404]
+time=2026-12-02T15:33:45.016+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=live.vkvideo.ru probe=deception-baseline reason="" statuses=[404]
+time=2026-12-02T15:33:49.287+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=live.vkvideo.ru probe=recon reason="probe: dial 89.221.236.4:443: http://203.86.122.227:3128: read CONNECT status: read tcp 172.30.147.50:49664->203.86.122.227:3128: i/o timeout" statuses=[]
+time=2026-12-02T15:33:49.287+05:00 level=WARN msg="full-auto target stopped" target=live.vkvideo.ru:443 state=BLOCKED error="recon /: probe: dial 89.221.236.4:443: http://203.86.122.227:3128: read CONNECT status: read tcp 172.30.147.50:49664->203.86.122.227:3128: i/o timeout"
+time=2026-12-02T15:33:49.287+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.live.vkvideo.ru probe=recon reason="scope checked; starting GET recon" statuses=[]
+time=2026-12-02T15:33:49.377+05:00 level=INFO msg="proxy health check finished" checked=14 healthy=7 failed=7 duration=6.65s
+time=2026-12-02T15:33:53.780+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.live.vkvideo.ru probe=deception-baseline reason="" statuses=[404]
+time=2026-12-02T15:34:00.484+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.live.vkvideo.ru probe=deception-baseline reason="" statuses=[404]
+time=2026-12-02T15:34:07.074+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.live.vkvideo.ru probe=recon reason="" statuses=[404]
+time=2026-12-02T15:34:12.142+05:00 level=INFO msg=full-auto orchestrator_state=StateRecon host=api.live.vkvideo.ru probe=recon reason="" statuses=[404]
+time=2026-12-02T15:34:12.143+05:00 level=INFO msg=full-auto orchestrator_state=StateBaseline host=api.live.vkvideo.ru probe=recon reason="NCD baseline calibrated (ncd=0.000)" statuses=[]
+time=2026-12-02T15:34:26.847+05:00 level=WARN msg="full-auto transport failure, retrying on pooled proxy" probe=differential-fuzz attempt=1 error="full-auto: differential-fuzz returned no response"
+time=2026-12-02T15:34:45.918+05:00 level=INFO msg="proxy health check finished" checked=14 healthy=8 failed=6 duration=3.191s
+time=2026-12-02T15:34:55.615+05:00 level=INFO msg=full-auto orchestrator_state=StateAttack host=api.live.vkvideo.ru probe=differential-fuzz reason="" statuses="[404 404]"
+time=2026-12-02T15:35:07.465+05:00 level=INFO msg=full-auto orchestrator_state=StateAttack host=api.live.vkvideo.ru probe=smuggle reason="" statuses="[404 400 404]"
+[
+  {
+    "target": "93.186.225.194:443",
+    "host": "vkvideo.ru",
+    "path": "/",
+    "orchestrator_state": "TRANSPORT",
+    "fsm_phase": "MUTATE_FRAMING",
+    "attempts": 7,
+    "reason": "daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response",
+    "error": "daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response"
+  },
+  {
+    "target": "87.240.129.133:443",
+    "host": "m.vkvideo.ru",
+    "path": "/",
+    "orchestrator_state": "BLOCKED",
+    "fsm_phase": "PROBE_BOUNDARY",
+    "attempts": 4,
+    "reason": "recon /: probe: dial 87.240.129.133:443: http://45.155.226.177:3128: dial proxy: dial tcp 45.155.226.177:3128: i/o timeout",
+    "error": "recon /: probe: dial 87.240.129.133:443: http://45.155.226.177:3128: dial proxy: dial tcp 45.155.226.177:3128: i/o timeout"
+  },
+  {
+    "target": "87.240.137.206:443",
+    "host": "api.vkvideo.ru",
+    "path": "/",
+    "orchestrator_state": "TRANSPORT",
+    "fsm_phase": "MUTATE_FRAMING",
+    "attempts": 7,
+    "reason": "daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response",
+    "error": "daemon: full-auto transport failure: differential-fuzz failed after 2 attempts: full-auto: differential-fuzz returned no response"
+  },
+  {
+    "target": "89.221.236.4:443",
+    "host": "live.vkvideo.ru",
+    "path": "/",
+    "orchestrator_state": "BLOCKED",
+    "fsm_phase": "PROBE_BOUNDARY",
+    "attempts": 3,
+    "reason": "recon /: probe: dial 89.221.236.4:443: http://203.86.122.227:3128: read CONNECT status: read tcp 172.30.147.50:49664-\u003e203.86.122.227:3128: i/o timeout",
+    "error": "recon /: probe: dial 89.221.236.4:443: http://203.86.122.227:3128: read CONNECT status: read tcp 172.30.147.50:49664-\u003e203.86.122.227:3128: i/o timeout"
+  },
+  {
+    "target": "89.221.236.4:443",
+    "host": "api.live.vkvideo.ru",
+    "path": "/",
+    "orchestrator_state": "StateFeedback",
+    "fsm_phase": "MUTATE_FRAMING",
+    "attempts": 9,
+    "reason": "no confirmed desync",
+    "evidence": [
+      {
+        "probe": "differential-fuzz",
+        "finding": {
+          "kind": "Timing_Desync",
+          "confidence": "medium",
+          "detail": "clean_residual_ms=0.000 mutated_residual_ms=7.551 z=7.551"
+        },
+        "statuses": [
+          404,
+          404
+        ],
+        "raw_exchange": [
+          {
+            "seq": 1,
+            "at_ns": 19290272661,
+            "raw": "GET /?_omni_cb=e598494464b7ac47 HTTP/1.1\r\nHost: api.live.vkvideo.ru\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n",
+            "bytes": 134,
+            "write_ms": 0
+          },
+          {
+            "seq": 2,
+            "at_ns": 22457256182,
+            "raw": "GET /?_omni_cb=2c84b727a417976e HTTP/1.1\r\nHost: api.live.vkvideo.ru\r\nUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n1;omnislash=1\r\nX\r\n0\r\n\r\n",
+            "bytes": 177,
+            "write_ms": 0
+          }
+        ]
+      }
+    ]
+  }
+]
+=== FULL-AUTO SUMMARY (significant events only) ===
+CAIDO_PAT unset: no Replay tabs created; raw exchanges below are for manual import
+TARGET            STATE          SIGNIFICANT                                                                         CAIDO REPLAY TAB
+89.221.236.4:443  StateFeedback  Timing_Desync (medium) — clean_residual_ms=0.000 mutated_residual_ms=7.551 z=7.551  -
+
+RAW EXCHANGES (byte-exact, import into Caido Replay manually):
+RAW_EXCHANGE target=89.221.236.4:443 path=/ probe=differential-fuzz kind=Timing_Desync conf=medium tab="[OMNISLASH] api.live.vkvideo.ru/ - Timing_Desync" statuses=[404 404] raw="GET /?_omni_cb=e598494464b7ac47 HTTP/1.1\r\nHost: api.live.vkvideo.ru\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+RAW_EXCHANGE target=89.221.236.4:443 path=/ probe=differential-fuzz kind=Timing_Desync conf=medium tab="[OMNISLASH] api.live.vkvideo.ru/ - Timing_Desync" statuses=[404 404] raw="GET /?_omni_cb=2c84b727a417976e HTTP/1.1\r\nHost: api.live.vkvideo.ru\r\nUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n1;omnislash=1\r\nX\r\n0\r\n\r\n"
+
+targets=5 findings=1 raw_exchanges=2 caido_tabs=0 (transport retries omitted)
+=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===
+ROUTE                 W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD         MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML
+api.live.vkvideo.ru/  0.000/0.000/0.000/inconclusive  0/false       56.000/0.363/0.447  0.000  0/0/0.000       0.000    0.000       H1/2.000   0/1.000/0         -1.447  0.000/521.747  0.026/0.579/false
+EXIT:0

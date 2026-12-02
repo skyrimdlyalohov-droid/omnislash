@@ -229,3 +229,10 @@ func TestPayloadMutatorIsDeterministic(t *testing.T) {
 		t.Fatalf("same seed produced different bytes: %q vs %q", first, second)
 	}
 }
+func TestMutatorCompositeChain(t *testing.T) {
+	m := Mutator{}
+	raw, mut, err := m.Apply("post_chunk_extensions+case_mixing", Target{Host: "lab.test", Path: "/api/test"})
+	if err != nil || mut.Name != "post_chunk_extensions+case_mixing" || !strings.Contains(string(raw), "TrAnSfEr-EnCoDiNg:") {
+		t.Fatalf("unexpected result: err=%v name=%s raw=%s", err, mut.Name, string(raw))
+	}
+}

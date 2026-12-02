@@ -1,0 +1,122 @@
+{
+  "omnislash_config": "config.vkvideo.json",
+  "log_file": "recon/full-auto.jsonl",
+  "poc_dir": "recon/poc",
+  "concurrency": 1,
+  "retry": 0,
+  "allow_direct": false,
+  "trust_tier": "strict",
+  "proxies": "recon/proxies.checked.txt",
+  "scope": {
+    "enabled": true,
+    "resolve_locally": true,
+    "allow_private": false,
+    "allow_hosts": [
+      "vkvideo.ru",
+      "*.vkvideo.ru",
+      "m.vkvideo.ru",
+      "api.vkvideo.ru",
+      "live.vkvideo.ru",
+      "api.live.vkvideo.ru"
+    ],
+    "allow_ports": [
+      443,
+      80
+    ],
+    "deny_cidrs": [
+      "169.254.169.254/32",
+      "169.254.170.2/32",
+      "100.100.100.200/32",
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "::1/128",
+      "fc00::/7",
+      "fe80::/10"
+    ],
+    "dns_cache_ttl": "5m",
+    "dns_timeout": "3s"
+  },
+  "rate_limit": {
+    "global_rps": 10,
+    "per_host_min_interval": "100ms"
+  },
+  "safety": {
+    "stop_statuses": [
+      429,
+      503
+    ],
+    "max_attempts": 30,
+    "cooldown_on_stop": "5m"
+  },
+  "full_auto": {
+    "enabled": true,
+    "routes": [
+      {
+        "addr": "vkvideo.ru:443",
+        "host": "vkvideo.ru",
+        "path": "/"
+      },
+      {
+        "addr": "m.vkvideo.ru:443",
+        "host": "m.vkvideo.ru",
+        "path": "/"
+      },
+      {
+        "addr": "api.vkvideo.ru:443",
+        "host": "api.vkvideo.ru",
+        "path": "/"
+      },
+      {
+        "addr": "live.vkvideo.ru:443",
+        "host": "live.vkvideo.ru",
+        "path": "/"
+      },
+      {
+        "addr": "api.live.vkvideo.ru:443",
+        "host": "api.live.vkvideo.ru",
+        "path": "/"
+      }
+    ],
+    "endpoints": [
+      "/"
+    ],
+    "tls": "h1",
+    "pairs": 2,
+    "baseline_samples": 2,
+    "rate_limit": "1s",
+    "waf_cooldown": "5m",
+    "stop_statuses": [
+      429,
+      503
+    ],
+    "block_statuses": [
+      403
+    ],
+    "block_threshold": 1,
+    "force_impact": false,
+    "timeout": "15s",
+    "idle": "2s",
+    "transport_retries": 1,
+    "poc_dir": "recon/poc"
+  },
+  "jobs": [
+    {
+      "name": "vkvideo-fullauto-placeholder",
+      "target": {
+        "addr": "vkvideo.ru:443",
+        "host": "vkvideo.ru",
+        "path": "/"
+      },
+      "tls": "h1",
+      "probe": "smuggle",
+      "method": "GET",
+      "path": "/",
+      "attempts": 1,
+      "timeout": "15s",
+      "interval": "1h",
+      "retry_delay": "1s"
+    }
+  ]
+}

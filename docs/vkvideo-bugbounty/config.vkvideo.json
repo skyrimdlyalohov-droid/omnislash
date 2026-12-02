@@ -1,0 +1,105 @@
+{
+  "allow_direct": false,
+  "trust_tier": "strict",
+  "scope": {
+    "enabled": true,
+    "resolve_locally": true,
+    "allow_private": false,
+    "allow_hosts": [
+      "vkvideo.ru",
+      "*.vkvideo.ru",
+      "m.vkvideo.ru",
+      "api.vkvideo.ru",
+      "live.vkvideo.ru",
+      "api.live.vkvideo.ru"
+    ],
+    "allow_ports": [
+      443,
+      80
+    ],
+    "deny_cidrs": [
+      "169.254.169.254/32",
+      "169.254.170.2/32",
+      "100.100.100.200/32",
+      "127.0.0.0/8",
+      "10.0.0.0/8",
+      "172.16.0.0/12",
+      "192.168.0.0/16",
+      "::1/128",
+      "fc00::/7",
+      "fe80::/10"
+    ],
+    "dns_cache_ttl": "5m",
+    "dns_timeout": "3s"
+  },
+  "scraper": {
+    "enabled": true,
+    "refresh_interval": "15m",
+    "startup_refresh": true,
+    "startup_wait": "90s",
+    "fetch_timeout": "20s",
+    "concurrency": 50,
+    "max_candidates": 1500,
+    "min_pool_size": 1,
+    "max_body_bytes": 4194304,
+    "user_agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
+    "prefilter": {
+      "enabled": true,
+      "concurrency": 128,
+      "timeout": "1500ms"
+    },
+    "sources": [
+      {
+        "name": "speedx-http",
+        "url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+        "type": "text",
+        "scheme": "http"
+      },
+      {
+        "name": "monosans-http",
+        "url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
+        "type": "text",
+        "scheme": "http"
+      },
+      {
+        "name": "clarketm-http",
+        "url": "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt",
+        "type": "text",
+        "scheme": "http"
+      }
+    ],
+    "validation": {
+      "enabled": true,
+      "mode": "connect",
+      "admission": {
+        "enabled": true,
+        "tls_canary_url": "https://api.ipify.org",
+        "echo_addr": "",
+        "hold": "2s",
+        "echo_bytes": 256,
+        "timeout": "10s",
+        "samples": 3,
+        "tls_skip_verify": false
+      },
+      "canary_urls": [
+        "https://api.ipify.org",
+        "https://ifconfig.me/ip",
+        "https://icanhazip.com"
+      ],
+      "real_ip_url": "https://api.ipify.org",
+      "real_ip": "",
+      "timeout": "12s",
+      "concurrency": 50,
+      "attempts": 2,
+      "min_canaries": 2,
+      "require_same_egress_ip": true,
+      "require_distinct_from_real_ip": true,
+      "max_latency": "5s",
+      "tls_skip_verify": false,
+      "allow_private_egress": false,
+      "profile": "safari_ios_26_0",
+      "user_agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1",
+      "max_body_bytes": 65536
+    }
+  }
+}

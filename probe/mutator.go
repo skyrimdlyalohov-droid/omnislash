@@ -62,6 +62,7 @@ func (m Mutator) Mutations() []Mutation {
 		{Name: "cl_te_duplicate", Category: "framing", Description: "duplicate CL and TE variations"},
 		{Name: "te_obfuscation", Category: "framing", Description: "Transfer-Encoding obfuscation"},
 		{Name: "chunk_extensions", Category: "framing", Description: "GET body with a chunk extension"},
+		{Name: "post_chunk_extensions", Category: "framing", Description: "POST body with ambiguous chunk extensions"},
 		{Name: "boundary_shift", Category: "framing", Description: "chunk boundary shifted by a leading CRLF"},
 	}
 }
@@ -78,6 +79,25 @@ func safePOSTBody(target Target) string {
 
 // Apply applies a named mutation to a base request and returns raw bytes.
 func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
+	if strings.Contains(name, "+") {
+		parts := strings.Split(name, "+")
+		raw, mut, err := m.Apply(parts[0], target)
+		if err != nil {
+			return nil, mut, err
+		}
+		for _, step := range parts[1:] {
+			switch step {
+			case "ows_before_colon":
+				raw = []byte(strings.Replace(string(raw), "Transfer-Encoding:", "Transfer-Encoding :", 1))
+			case "ows_in_value":
+				raw = []byte(strings.Replace(string(raw), "Transfer-Encoding: chunked", "Transfer-Encoding:  \tchunked", 1))
+			case "case_mixing":
+				raw = []byte(strings.Replace(string(raw), "Transfer-Encoding:", "TrAnSfEr-EnCoDiNg:", 1))
+			}
+		}
+		mut.Name = name
+		return raw, mut, nil
+	}
 	basePath := target.RequestPath()
 	if !strings.Contains(basePath, "_omni_cb=") {
 		basePath = AppendCacheBuster(basePath)
@@ -130,6 +150,11 @@ func (m Mutator) Apply(name string, target Target) ([]byte, Mutation, error) {
 		mut = Mutation{Name: name, Category: "framing", Description: "GET body with a chunk extension"}
 		body := "1;omnislash=1\r\nX\r\n0\r\n\r\n"
 		raw := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, body)
+		return []byte(raw), mut, nil
+	case "post_chunk_extensions":
+		mut = Mutation{Name: name, Category: "framing", Description: "POST body with ambiguous chunk extensions"}
+		body := "1;ext=\"omnislash\";\t1\r\nX\r\n0 ;tail=1\r\n\r\n"
+		raw := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\n%sUser-Agent: omnislash-probe/1\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\n\r\n%s", spec.Path, target.HostHeader(), injected, body)
 		return []byte(raw), mut, nil
 	case "boundary_shift":
 		// A leading CRLF before the terminal chunk shifts the parser boundary
