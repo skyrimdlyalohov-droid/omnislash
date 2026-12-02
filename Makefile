@@ -118,3 +118,9 @@ project:
 
 clean:
 	rm -rf bin
+
+# Industry benchmark: 4 standards (OWASP/Youden, Differential Parser&Replay,
+# Tail Latency&Memory Hygiene, Fail-Closed Scope/SSRF 0-byte leakage).
+# Stdlib only (Go stdlib + Python 3 stdlib). No network.
+industry-bench:
+	python3 scripts/industry_benchmark.py

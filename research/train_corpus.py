@@ -1202,13 +1202,63 @@ def _cli_fetch_public(overwrite: bool = False) -> int:
 
 
 # ---------------------------------------------------------------------------
-# ConfounderFilter: renames the former "network interference filter".
-# It isolates known nuisance directions from the 6 orthogonal coordinates.
+# 6 orthogonal coordinates (Ledoit–Wolf shrinkage–regularised) for the
+# Bayesian warmup contour.  The projection is deterministic so the Go side
+# can replay exactly.  Coordinates:
+#   0: w2_tail_asymmetry  1: mdl_gain  2: jsd_tokens
+#   3: tda_persistence    4: queue_corr_s  5: channel_noise_confounder
 # ---------------------------------------------------------------------------
+ORTHO_FEATURE_NAMES = (
+    "w2_tail_asymmetry",
+    "mdl_gain",
+    "jsd_tokens",
+    "tda_persistence",
+    "queue_corr_s",
+    "channel_noise_confounder",
+)
+ORTHO_SHRINKAGE = 0.25  # Ledoit–Wolf shrinkage for small-sample covariance
+
+# Projection from 18 canonical telemetry features to 6 orthogonal coords.
+# Rows correspond to ORTHO_FEATURE_NAMES, columns to CANONICAL_FEATURES order.
+# Deterministic, hand-designed to separate signal from nuisance directions.
+_ORTHO_W = (
+    # w2_tail_asymmetry: w2_shape_score, w2_location_ms, w2_scale_ms
+    (0.0, 0.0, 0.0, 0.15, 0.10, 0.75, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    # mdl_gain: mdl_delta_bits, bdm_score
+    (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.70, 0.30, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    # jsd_tokens
+    (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    # tda_persistence: tda_max_persistence, tda_beta1, tda_beta0
+    (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.15, 0.25, 0.60, 0.0, 0.0, 0.0),
+    # queue_corr_s: granger_f_stat, cusum_score, anytime_cs_stopped_at_step
+    (0.20, 0.0, 0.15, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.65, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+    # channel_noise_confounder: hinf_baseline_ms, mahalanobis_d, bell_chsh_s, kripke_countermodels, acl_oracle_score, koopman_period_ms
+    (0.0, 0.25, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.20, 0.0, 0.10, 0.0, 0.0, 0.0, 0.15, 0.20, 0.10),
+)
+
+
+def extract_telemetry_features_6(telemetry: Dict[str, Any]) -> List[float]:
+    """Project 18 canonical telemetry features into 6 orthogonal coordinates.
+
+    Applies the deterministic ORTHO projection then Ledoit–Wolf-style shrinkage
+    toward the coordinate mean to stabilize small-sample covariance.
+    """
+    vec18 = extract_telemetry_features(telemetry)
+    out = []
+    for row in _ORTHO_W:
+        val = 0.0
+        for w, x in zip(row, vec18):
+            val += w * x
+        out.append(val)
+    # Ledoit–Wolf shrinkage: blend toward global mean to reduce variance.
+    mean = sum(out) / len(out) if out else 0.0
+    shrunk = [(1.0 - ORTHO_SHRINKAGE) * v + ORTHO_SHRINKAGE * mean for v in out]
+    return shrunk
+
 
 class ConfounderFilter:
     """Filter known nuisance directions from the 6 orthogonal coordinates.
-    
+
     Known confounders (clean-noise, route-miss-noise) are projected out
     before the Bayes factor is computed, so the anomaly signal is not
     diluted by network artefacts that are unrelated to the framing bug.
@@ -1223,11 +1273,145 @@ class ConfounderFilter:
     def filter(self, x6: List[float]) -> List[float]:
         """Zero-out nuisance coordinates; return the cleaned vector."""
         if not self.enabled:
-            return x6
+            return list(x6)
         x = list(x6)
         for i in self.nuisance_indices:
-            x[i] = 0.0
+            if 0 <= i < len(x):
+                x[i] = 0.0
         return x
+
+
+class LogBayesFactor:
+    """Stdlib-only log Bayes factor with Beta posterior and Thompson Sampling.
+
+    This is a lightweight Bayesian warmup brain over 6 orthogonal coordinates.
+    It maintains per-coordinate Beta(alpha, beta) posteriors for positive/negative
+    evidence and computes a log Bayes factor score. Thompson Sampling is used for
+    exploration-exploitation on the posterior mean.
+    """
+
+    def __init__(self, dim: int = 6, seed: int = 7):
+        self.dim = int(dim)
+        self.seed = int(seed)
+        self.rng = random.Random(seed)
+        # Per-coordinate Beta posteriors: alpha = positive evidence, beta = negative
+        self.alpha = [1.0] * self.dim
+        self.beta = [1.0] * self.dim
+        # Global prior
+        self.prior_alpha = 1.0
+        self.prior_beta = 1.0
+        self.n_pos = 0
+        self.n_neg = 0
+        # Per-coordinate weight (learned from evidence magnitude)
+        self.weights = [1.0 / self.dim] * self.dim
+
+    def _sigmoid(self, x: float) -> float:
+        if x >= 0:
+            z = math.exp(-x)
+            return 1.0 / (1.0 + z)
+        z = math.exp(x)
+        return z / (1.0 + z)
+
+    def fit_one(self, x6: List[float], y: int) -> None:
+        """Update posteriors with one observation. y in {+1, -1}."""
+        if len(x6) != self.dim:
+            raise ValueError(f"expected {self.dim} dims, got {len(x6)}")
+        label = 1 if y > 0 else -1
+        # Coordinate-wise update: magnitude-weighted evidence
+        for i, v in enumerate(x6):
+            # Normalize feature magnitude to [0, 1] via sigmoid-like squash
+            magnitude = self._sigmoid(abs(v)) - 0.5  # [0, 0.5]
+            magnitude = max(0.0, min(0.5, magnitude)) * 2.0  # [0, 1]
+            if label > 0:
+                self.alpha[i] += 1.0 + magnitude
+                self.n_pos += 1
+            else:
+                self.beta[i] += 1.0 + magnitude
+                self.n_neg += 1
+        # Update weights by posterior precision (simple heuristic)
+        total_precision = 0.0
+        for i in range(self.dim):
+            p = self.alpha[i] / (self.alpha[i] + self.beta[i])
+            # Weight by distance from 0.5 (informative coordinates get more weight)
+            w = abs(p - 0.5) + 1e-6
+            self.weights[i] = w
+            total_precision += w
+        if total_precision > 0:
+            self.weights = [w / total_precision for w in self.weights]
+
+    def fit(self, X: List[List[float]], y: Sequence[int]) -> None:
+        for x6, yi in zip(X, y):
+            self.fit_one(x6, int(yi))
+
+    def score(self, x6: List[float]) -> float:
+        """Return anomaly probability in [0, 1] via log Bayes factor."""
+        if len(x6) != self.dim:
+            raise ValueError(f"expected {self.dim} dims, got {len(x6)}")
+        log_bf = 0.0
+        for i, v in enumerate(x6):
+            a = self.alpha[i]
+            b = self.beta[i]
+            # Posterior mean for this coordinate: P(signal | evidence)
+            p_pos = a / (a + b)
+            # Feature magnitude normalized to [0,1]
+            magnitude = self._sigmoid(abs(v) * 2.0)
+            # Log-likelihood ratio: evidence from posterior * feature magnitude
+            # Center p_pos around 0.5 and scale by magnitude
+            coord_lr = (p_pos - 0.5) * 2.0  # [-1, 1]
+            coord_score = 0.5 + 0.5 * coord_lr * magnitude
+            coord_score = max(1e-6, min(1.0 - 1e-6, coord_score))
+            log_bf += self.weights[i] * math.log(coord_score / (1.0 - coord_score))
+        # Scale factor for separation (calibrated for 6-dim orthogonal coords)
+        return self._sigmoid(log_bf * 6.0)
+
+    def thompson_sample(self, x6: List[float]) -> float:
+        """Thompson Sampling: sample from Beta posterior and score."""
+        if len(x6) != self.dim:
+            raise ValueError(f"expected {self.dim} dims, got {len(x6)}")
+        log_bf = 0.0
+        for i, v in enumerate(x6):
+            # Sample from Beta(alpha, beta) via Gamma sampling (stdlib)
+            a = max(1e-3, self.alpha[i])
+            b = max(1e-3, self.beta[i])
+            ga = self.rng.gammavariate(a, 1.0)
+            gb = self.rng.gammavariate(b, 1.0)
+            p_pos = ga / (ga + gb) if (ga + gb) > 0 else 0.5
+            magnitude = self._sigmoid(abs(v))
+            coord_score = p_pos * magnitude + (1.0 - magnitude) * 0.5
+            coord_score = max(1e-6, min(1.0 - 1e-6, coord_score))
+            log_bf += self.weights[i] * math.log(coord_score / (1.0 - coord_score))
+        return self._sigmoid(log_bf)
+
+    def predict_logit(self, x6: List[float]) -> float:
+        s = self.score(x6)
+        s = max(1e-6, min(1.0 - 1e-6, s))
+        return math.log(s / (1.0 - s))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {
+            "type": "LogBayesFactor",
+            "dim": self.dim,
+            "seed": self.seed,
+            "alpha": list(self.alpha),
+            "beta": list(self.beta),
+            "weights": list(self.weights),
+            "n_pos": self.n_pos,
+            "n_neg": self.n_neg,
+        }
+
+    @classmethod
+    def from_dict(cls, data: Dict[str, Any]) -> "LogBayesFactor":
+        obj = cls(dim=int(data.get("dim", 6)), seed=int(data.get("seed", 7)))
+        obj.alpha = [float(x) for x in data.get("alpha", obj.alpha)]
+        obj.beta = [float(x) for x in data.get("beta", obj.beta)]
+        obj.weights = [float(x) for x in data.get("weights", obj.weights)]
+        obj.n_pos = int(data.get("n_pos", 0))
+        obj.n_neg = int(data.get("n_neg", 0))
+        # Renormalize weights
+        total = sum(obj.weights)
+        if total > 0:
+            obj.weights = [w / total for w in obj.weights]
+        return obj
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     """CLI entry point for public corpus fetch and offline warmup training."""

@@ -1,0 +1,231 @@
+{
+  "schema": "omnislash.industry_benchmark.v1",
+  "timestamp_utc": "2026-12-02T04:02:38Z",
+  "elapsed_sec": 6.754,
+  "stdlib_only": true,
+  "standards": {
+    "owasp": {
+      "standard": "OWASP Benchmark Methodology",
+      "method": "LogBayesFactor + ConfounderFilter + 6 orthogonal coords",
+      "dataset": {
+        "total": 400,
+        "positives": 200,
+        "negatives": 200,
+        "train": 240,
+        "test": 160,
+        "positive_kinds": [
+          "CL.TE",
+          "TE.CL",
+          "H2.CL",
+          "WCD"
+        ],
+        "trap_kinds": [
+          "cauchy_noise",
+          "pareto_noise",
+          "waf_400",
+          "waf_403"
+        ]
+      },
+      "confusion": {
+        "tp": 80,
+        "fp": 0,
+        "tn": 80,
+        "fn": 0
+      },
+      "metrics": {
+        "TPR": 1.0,
+        "FPR": 0.0,
+        "Precision": 1.0,
+        "Recall": 1.0,
+        "F1": 1.0,
+        "Youden_J": 1.0
+      },
+      "per_kind": {
+        "H2.CL": {
+          "tp": 19,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0
+        },
+        "TE.CL": {
+          "tp": 22,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0
+        },
+        "WCD": {
+          "tp": 21,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0
+        },
+        "waf_403": {
+          "tp": 0,
+          "fp": 0,
+          "tn": 22,
+          "fn": 0
+        },
+        "CL.TE": {
+          "tp": 18,
+          "fp": 0,
+          "tn": 0,
+          "fn": 0
+        },
+        "cauchy_noise": {
+          "tp": 0,
+          "fp": 0,
+          "tn": 18,
+          "fn": 0
+        },
+        "waf_400": {
+          "tp": 0,
+          "fp": 0,
+          "tn": 22,
+          "fn": 0
+        },
+        "pareto_noise": {
+          "tp": 0,
+          "fp": 0,
+          "tn": 18,
+          "fn": 0
+        }
+      },
+      "threshold": 0.8645427374111994
+    },
+    "differential_replay": {
+      "standard": "Differential Parser & PoC Replay Suite",
+      "method": "httptest.Server/net.Pipe strict vs tolerant + obfuscation determinism + .http export/replay",
+      "deterministic_bytes": {
+        "deterministic": true,
+        "framing_modes_ok": 4,
+        "split_bytes_match": true,
+        "split_payload_intact": true,
+        "test": "TestIndustryDeterministicBytes"
+      },
+      "differential_replay": {
+        "differential_detected": true,
+        "exported_path": "/tmp/TestIndustryDifferentialParserReplay593888715/001/bench-job_20261202T120000.000000000Z.http",
+        "http_exported": true,
+        "replay_fidelity_pct": 100,
+        "replay_ok": 3,
+        "replay_total": 3,
+        "strict_err": "ambiguous CL+TE",
+        "strict_status": 400,
+        "test": "TestIndustryDifferentialParserReplay",
+        "tolerant_err": "<nil>",
+        "tolerant_status": 200
+      },
+      "metrics": {
+        "deterministic": true,
+        "differential_detected": true,
+        "http_exported": true,
+        "replay_fidelity_pct": 100.0
+      },
+      "go_tests": {
+        "deterministic_bytes": {
+          "passed": true,
+          "returncode": 0
+        },
+        "differential_replay": {
+          "passed": true,
+          "returncode": 0
+        }
+      }
+    },
+    "tail_latency": {
+      "standard": "Transport Tail Latency & Memory Hygiene",
+      "method": "go test -bench -benchmem + concurrent Singleflight/proxy rotation + runtime.NumGoroutine leak check",
+      "meta_ml": {
+        "tail_latency_ns": {
+          "p50": 572,
+          "p95": 1958.4000000000015,
+          "p99": 7383.270000000006,
+          "p99.9": 190258.1280000009
+        },
+        "goroutine_leak": false,
+        "goroutines_before": 2,
+        "goroutines_after": 2,
+        "samples": 4800,
+        "workers": 16,
+        "singleflight_execs": 3932,
+        "bench": {
+          "ns_op": 422.7,
+          "b_op": 24.0,
+          "allocs_op": 1.0
+        }
+      },
+      "obfuscation": {
+        "tail_latency_ns": {
+          "p50": 9968,
+          "p95": 30233.600000000035,
+          "p99": 431853.16000001656,
+          "p99.9": 4657746.043000106
+        },
+        "goroutine_leak": false,
+        "goroutines_before": 2,
+        "goroutines_after": 2,
+        "samples": 3200,
+        "workers": 16,
+        "bench": {
+          "ns_op": 9853.0,
+          "b_op": 5920.0,
+          "allocs_op": 14.0
+        }
+      },
+      "go_tests": {
+        "meta_ml_tail": {
+          "passed": true,
+          "returncode": 0
+        },
+        "obfuscation_tail": {
+          "passed": true,
+          "returncode": 0
+        },
+        "meta_ml_bench": {
+          "passed": true,
+          "returncode": 0
+        },
+        "obfuscation_bench": {
+          "passed": true,
+          "returncode": 0
+        }
+      }
+    },
+    "scope_ssrf": {
+      "standard": "Fail-Closed Scope & SSRF/Rebinding Guard",
+      "method": "Direct out-of-scope + DNS rebinding to 127.0.0.1 + HTTP 302 to 169.254.169.254; count bytes sent to forbidden addresses",
+      "checks": {
+        "direct_outside_scope_blocked": true,
+        "direct_outside_scope_dial_attempts": 0,
+        "direct_outside_scope_error": "scope: host \"evil.com\" is not in allow_hosts",
+        "dns_rebinding_blocked": true,
+        "dns_rebinding_dial_attempts": 0,
+        "dns_rebinding_error": "scope: rebind.example.com resolves to blocked address 127.0.0.1: address 127.0.0.1 is private, loopback, link-local or otherwise non-public (set allow_private to override)",
+        "forbidden_bytes_total": 0,
+        "metadata_direct_blocked": true,
+        "metadata_direct_error": "scope: port 80 is not in allow_ports",
+        "redirect_302_blocked": true,
+        "redirect_302_error": "Get \"http://169.254.169.254/latest/meta-data/\": scope blocked redirect: scope: port 80 is not in allow_ports",
+        "redirect_302_hits": 1,
+        "redirect_forbidden_bytes": 0,
+        "redirect_forbidden_dial_attempts": 0,
+        "zero_byte_leakage": true
+      },
+      "metrics": {
+        "direct_outside_blocked": true,
+        "dns_rebinding_blocked": true,
+        "redirect_302_blocked": true,
+        "metadata_direct_blocked": true,
+        "forbidden_bytes_sent": 0,
+        "zero_byte_leakage": true
+      },
+      "go_tests": {
+        "scope_ssrf": {
+          "passed": true,
+          "returncode": 0
+        }
+      }
+    }
+  },
+  "report_path": "/home/veter/test-project/state/industry_benchmark_report.json"
+}
