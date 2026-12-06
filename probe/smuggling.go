@@ -88,6 +88,14 @@ func (p *SmugglingProbe) mutatePayload(ctx context.Context, payload []byte, targ
 	if p.MutationMode == "" || p.MutationMode == MutationAuto {
 		return payload, nil
 	}
+	// CEGIS/grammar generator hook (common pipeline): allows grammar-composed
+	// header/chunk-extension mutations without a per-probe bespoke mutator.
+	if p.MutationMode == MutationMode("cegis_grammar") || p.MutationMode == MutationMode("cegis") || p.MutationMode == MutationMode("grammar_cegis") {
+		if mutated, _, ok := maybeCEGISMutate(payload, []string{string(p.MutationMode)}, nil); ok {
+			return mutated, nil
+		}
+		// fall through to normal mutator path if CEGIS produced nothing
+	}
 	if p.Mutator == nil || p.Mutator.Scope == nil {
 		return nil, fmt.Errorf("%w: smuggling mutation requires an explicit scope guard", ErrMutationScopeDenied)
 	}

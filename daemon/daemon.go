@@ -1655,6 +1655,23 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			Timeout:         timeout,
 			Idle:            idle,
 		}, nil
+	case "pause-desync", "desync-pause":
+		return &probe.PauseDesyncProbe{
+			Mode:            probe.PauseMode(j.Variant),
+			Method:          j.Method,
+			Path:            j.Path,
+			Hold:            j.Hold.Std(),
+			Pairs:           j.Pairs,
+			Attempts:        j.attempts(),
+			Timeout:         timeout,
+			Idle:            idle,
+			SuccessContains: j.SuccessContains,
+			JitterMaxIQR:    j.JitterMaxIQR.Std(),
+			RobustAlpha:     j.RobustAlpha,
+			AnomalyShiftMS:  j.AnomalyShiftMS,
+			TechStack:       append([]string(nil), j.TechStack...),
+			Mutations:       append([]string(nil), j.Mutations...),
+		}, nil
 	default:
 		return nil, fmt.Errorf("daemon: unsupported probe %q", j.Probe)
 	}

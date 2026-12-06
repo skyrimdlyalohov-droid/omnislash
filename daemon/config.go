@@ -597,7 +597,8 @@ func (c *Config) Validate() error {
 		switch j.Probe {
 		case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel",
 			"differential-fuzz", "gadget", "raw-replay", "upgrade-desync",
-			"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle":
+			"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle",
+			"pause-desync", "desync-pause":
 		default:
 			return fmt.Errorf("daemon: job %q: unsupported probe %q", j.Name, j.Probe)
 		}
