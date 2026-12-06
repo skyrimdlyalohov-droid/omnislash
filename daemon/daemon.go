@@ -1682,6 +1682,19 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			Timeout:         timeout,
 			Idle:            idle,
 		}, nil
+	case "h2-flow-desync", "h2_flow_desync":
+		return &probe.H2FlowDesyncProbe{
+			Mode:            j.Variant,
+			Authority:       j.Authority,
+			Path:            j.Path,
+			Hold:            j.Hold.Std(),
+			Attempts:        j.attempts(),
+			Timeout:         timeout,
+			Idle:            idle,
+			RobustAlpha:     j.RobustAlpha,
+			AnomalyShiftMS:  j.AnomalyShiftMS,
+			SuccessContains: j.SuccessContains,
+		}, nil
 	default:
 		return nil, fmt.Errorf("daemon: unsupported probe %q", j.Probe)
 	}
