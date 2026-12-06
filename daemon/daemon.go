@@ -1672,6 +1672,16 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			TechStack:       append([]string(nil), j.TechStack...),
 			Mutations:       append([]string(nil), j.Mutations...),
 		}, nil
+	case "h2c-smuggle", "h2c_smuggle":
+		return &probe.H2CSmuggleProbe{
+			Mode:            j.Variant,
+			TunnelPath:      j.SmuggledPath,
+			ControlPath:     j.Path,
+			Authority:       j.Authority,
+			SuccessContains: j.SuccessContains,
+			Timeout:         timeout,
+			Idle:            idle,
+		}, nil
 	default:
 		return nil, fmt.Errorf("daemon: unsupported probe %q", j.Probe)
 	}
