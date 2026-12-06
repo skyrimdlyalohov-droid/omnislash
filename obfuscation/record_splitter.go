@@ -43,6 +43,10 @@ type SplitRecordWriter struct {
 	Omega   float64 // dominant Koopman reset frequency in rad/s
 	Delay   time.Duration
 	NoDelay bool
+	// Cork enables TCP_CORK/TCP_NOPUSH best-effort coalescing (Linux). When
+	// true the writer corks around the write window and uncorks before the
+	// delayed second segment; unsupported platforms return an explicit error.
+	Cork bool
 	// MinSegmentBytes overrides DefaultMinSplitSegmentBytes. Values <= 0 use
 	// the default; a larger value tightens the guard.
 	MinSegmentBytes int
@@ -105,11 +109,25 @@ func (w *SplitRecordWriter) WriteTo(conn net.Conn, payload []byte) error {
 	if w.NoDelay {
 		setNoDelay(conn, true)
 	}
+	if w.Cork {
+		if err := setCorkConn(conn, true); err != nil {
+			return err
+		}
+		defer func() { _ = setCorkConn(conn, false) }()
+	}
 	if err := writeAll(conn, payload[:pivot]); err != nil {
 		return err
 	}
+	if w.Cork {
+		// Release first segment before timed split so boundary remains explicit.
+		_ = setCorkConn(conn, false)
+	}
 	if delay := w.PhaseDelay(); delay > 0 {
 		time.Sleep(delay)
+	}
+	if w.Cork {
+		// Re-cork second segment write window (no-op for platforms without cork).
+		_ = setCorkConn(conn, true)
 	}
 	return writeAll(conn, payload[pivot:])
 }
@@ -205,4 +223,20 @@ func (p *H2WindowPacer) WriteTo(conn net.Conn, data []byte) error {
 		return err
 	}
 	return writeAll(conn, frame)
+}
+
+// WriteCoalesced writes payload as one corked/coalesced window when supported.
+// It fails closed on platforms where TCP_CORK is unavailable.
+func WriteCoalesced(conn net.Conn, payload []byte) error {
+	if conn == nil {
+		return fmt.Errorf("obfuscation: nil conn")
+	}
+	if err := setCorkConn(conn, true); err != nil {
+		return err
+	}
+	defer func() { _ = setCorkConn(conn, false) }()
+	if err := writeAll(conn, payload); err != nil {
+		return err
+	}
+	return setCorkConn(conn, false)
 }

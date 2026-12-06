@@ -161,12 +161,25 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		}
 		mutationName := mutations[i%len(mutations)]
 		e.res.Mutation = mutationName
-		mutReq, mutation, err := mut.Apply(mutationName, target)
-		if err != nil {
-			e.addFinding(Finding{Kind: "mutation_error", Confidence: ConfidenceLow, Detail: err.Error()})
-			continue
-		}
 		cleanReq := buildCleanRequest(target)
+		var (
+			mutReq   []byte
+			mutation Mutation
+			err      error
+		)
+		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(mutationName)), "cegis") || mutationName == "grammar_cegis" {
+			if out, name, ok := maybeCEGISMutate(cleanReq, []string{mutationName}, p.TechStack); ok {
+				mutReq = out
+				mutation = Mutation{Name: name, Category: "grammar_cegis", Description: "CEGIS grammar-composed mutation"}
+			}
+		}
+		if mutReq == nil {
+			mutReq, mutation, err = mut.Apply(mutationName, target)
+			if err != nil {
+				e.addFinding(Finding{Kind: "mutation_error", Confidence: ConfidenceLow, Detail: err.Error()})
+				continue
+			}
+		}
 		lastCleanReq = append(lastCleanReq[:0], cleanReq...)
 		lastMutReq = append(lastMutReq[:0], mutReq...)
 		lastMutationName = mutationName
