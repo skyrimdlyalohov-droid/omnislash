@@ -180,6 +180,75 @@ func (v *Validator) Validate(ctx context.Context, pr *Proxy) (ValidationResult, 
 	return res, lastErr
 }
 
+// ValidateBatch runs the same validation and admission funnel as the scraper
+// over a fixed candidate list. File-loaded pools use it so they cannot bypass
+// strict admission merely because they did not come from a scraper source.
+// It returns the accepted proxies and the number rejected.
+func (v *Validator) ValidateBatch(ctx context.Context, candidates []*Proxy, concurrency int, timeout time.Duration, logger *slog.Logger) ([]*Proxy, int) {
+	if len(candidates) == 0 {
+		return candidates, 0
+	}
+	if v == nil || !v.cfg.Enabled {
+		return candidates, 0
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if concurrency < 1 {
+		concurrency = 1
+	}
+	type result struct {
+		pr  *Proxy
+		res ValidationResult
+		err error
+	}
+	sem := make(chan struct{}, concurrency)
+	results := make(chan result, len(candidates))
+	var wg sync.WaitGroup
+	for _, pr := range candidates {
+		if ctx.Err() != nil {
+			break
+		}
+		wg.Add(1)
+		go func(pr *Proxy) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			vctx := ctx
+			cancel := func() {}
+			if timeout > 0 {
+				vctx, cancel = context.WithTimeout(ctx, timeout)
+			}
+			res, err := v.Validate(vctx, pr)
+			cancel()
+			results <- result{pr: pr, res: res, err: err}
+		}(pr)
+	}
+	go func() {
+		wg.Wait()
+		close(results)
+	}()
+	accepted := make([]*Proxy, 0, len(candidates))
+	rejected := 0
+	for r := range results {
+		if r.err != nil {
+			rejected++
+			if ctx.Err() == nil {
+				logger.Debug("file proxy rejected", "proxy", r.pr.Label(), "error", r.err)
+			}
+			continue
+		}
+		r.pr.setEgress(r.res.EgressIP, r.res.Latency)
+		r.pr.markSuccess(time.Now(), r.res.Latency)
+		accepted = append(accepted, r.pr)
+	}
+	return accepted, rejected
+}
+
 func (v *Validator) attempt(ctx context.Context, pr *Proxy, realIP net.IP) (ValidationResult, error) {
 	res := ValidationResult{Attempts: 1}
 	attemptStarted := v.now()

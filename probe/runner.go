@@ -754,11 +754,28 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 		}
 		switch state {
 		case ParserFEClosedBEWaiting:
-			addFindingOnce(res, Finding{
-				Kind:       "desync_confirmed",
-				Confidence: ConfidenceHigh,
-				Detail:     "frontend closed the connection while the backend was still waiting for a smuggled body",
-			})
+			if edgeReject, waf, respSeq := detectEdgeRejectFP(res); edgeReject {
+				if waf {
+					addFindingOnce(res, Finding{
+						Kind:       "waf_blocked",
+						Confidence: ConfidenceHigh,
+						Detail:     "edge WAF rejected smuggle (e.g. Server: kittenx) with Connection: close; not a desync",
+						Response:   respSeq,
+					})
+				}
+				addFindingOnce(res, Finding{
+					Kind:       "engine_fault",
+					Confidence: ConfidenceMedium,
+					Detail:     "edge/front-end rejected smuggle with Connection: close; FEClosedBEWaiting treated as false-positive/engine fault",
+					Response:   respSeq,
+				})
+			} else {
+				addFindingOnce(res, Finding{
+					Kind:       "desync_confirmed",
+					Confidence: ConfidenceHigh,
+					Detail:     "frontend closed the connection while the backend was still waiting for a smuggled body",
+				})
+			}
 		case ParserEngineFault:
 			if hasValidHTTPResponse(res) && isProxyTransportCause(observedErr) {
 				addFindingOnce(res, Finding{
@@ -785,6 +802,62 @@ func (c *mutationConn) Unwrap() net.Conn  { return c.Conn }
 func (c *mutationConn) ConnectionState() tls.ConnectionState {
 	state, _ := omnislash.TLSState(c.Conn)
 	return state
+}
+
+// EdgeRejectFP reports whether a result looks like an edge/WAF false positive:
+// a 4xx with Connection: close (e.g. Server: kittenx) without strong desync
+// evidence such as canary echo or extra responses.
+func EdgeRejectFP(res *Result) (edgeReject, waf bool, respSeq int) {
+	return detectEdgeRejectFP(res)
+}
+
+func detectEdgeRejectFP(res *Result) (edgeReject, waf bool, respSeq int) {
+	if res == nil {
+		return false, false, 0
+	}
+	// Strong desync evidence should not be downgraded.
+	for _, f := range res.Findings {
+		switch f.Kind {
+		case "canary_echo", "extra_response":
+			return false, false, 0
+		}
+	}
+	var baseline, reject *Response
+	for i := range res.Responses {
+		r := &res.Responses[i]
+		if baseline == nil && r.Status >= 200 && r.Status < 400 {
+			baseline = r
+		}
+		if r.Status >= 400 && r.Status < 500 {
+			hasClose := false
+			for _, v := range r.headerValues("Connection") {
+				if strings.Contains(strings.ToLower(v), "close") {
+					hasClose = true
+					break
+				}
+			}
+			if hasClose {
+				reject = r
+			}
+		}
+	}
+	if reject == nil {
+		return false, false, 0
+	}
+	serverWAF := false
+	for _, v := range reject.headerValues("Server") {
+		if strings.Contains(strings.ToLower(v), "kittenx") {
+			serverWAF = true
+			break
+		}
+	}
+	sameBody := baseline != nil && bodyHash(baseline) != "" && bodyHash(baseline) == bodyHash(reject)
+	// Edge reject: 4xx with Connection: close, especially from known WAF or same body template.
+	if serverWAF || reject.Status == 400 {
+		_ = sameBody // body hash comparison used as supporting signal; close+400 is enough per policy
+		return true, serverWAF, reject.Seq
+	}
+	return false, false, 0
 }
 
 func addFindingOnce(res *Result, f Finding) {

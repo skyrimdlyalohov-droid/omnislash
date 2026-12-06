@@ -373,6 +373,7 @@ type ScraperConfig struct {
 	FetchTimeout    Duration         `json:"fetch_timeout"`
 	Concurrency     int              `json:"concurrency"`
 	MaxCandidates   int              `json:"max_candidates"`
+	MaxPerSource    int              `json:"max_per_source"`
 	MinPoolSize     int              `json:"min_pool_size"`
 	MaxBodyBytes    int64            `json:"max_body_bytes"`
 	UserAgent       string           `json:"user_agent,omitempty"`
@@ -507,6 +508,7 @@ func DefaultConfig() Config {
 			FetchTimeout:    Duration(20 * time.Second),
 			Concurrency:     50,
 			MaxCandidates:   1500,
+			MaxPerSource:    2000,
 			MinPoolSize:     1,
 			MaxBodyBytes:    4 << 20,
 			UserAgent:       "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/133.0.0.0 Safari/537.36",
@@ -766,6 +768,9 @@ func (c *Config) normalize() {
 	}
 	if c.Scraper.MaxCandidates == 0 {
 		c.Scraper.MaxCandidates = d.Scraper.MaxCandidates
+	}
+	if c.Scraper.MaxPerSource == 0 {
+		c.Scraper.MaxPerSource = d.Scraper.MaxPerSource
 	}
 	if c.Scraper.MinPoolSize == 0 {
 		c.Scraper.MinPoolSize = d.Scraper.MinPoolSize
@@ -1190,6 +1195,9 @@ func validateScraperConfig(c *Config) error {
 	if s.MaxCandidates < 1 {
 		add("max_candidates must be >= 1")
 	}
+	if s.MaxPerSource < 0 {
+		add("max_per_source must be >= 0")
+	}
 	if s.MinPoolSize < 0 {
 		add("min_pool_size must be >= 0")
 	}
@@ -1200,8 +1208,8 @@ func validateScraperConfig(c *Config) error {
 		add("user_agent must not be empty")
 	}
 	if s.Prefilter.Enabled {
-		if s.Prefilter.Concurrency < 1 || s.Prefilter.Concurrency > 150 {
-			add("prefilter.concurrency must be between 1 and 150")
+		if s.Prefilter.Concurrency < 1 || s.Prefilter.Concurrency > 600 {
+			add("prefilter.concurrency must be between 1 and 600")
 		}
 		if s.Prefilter.Timeout <= 0 {
 			add("prefilter.timeout must be > 0")

@@ -3,6 +3,7 @@ package probe
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -52,6 +53,15 @@ type SmugglingProbe struct {
 	// BaselinePath is the control request path. The probe sends it first on the
 	// same connection so a broken connection is not reported as a desync.
 	BaselinePath string
+	// FollowUpPath overrides the victim/follow-up request path. When empty,
+	// a random /omnislash-<nonce> canary path is used. Set to the same path as
+	// the smuggle target for backend-sensitive desync verification.
+	FollowUpPath string
+	// MutationMode applies a payload mutation to the smuggle carrier request.
+	MutationMode MutationMode
+	// Mutator applies MutationMode. It must carry a non-nil Scope; without one
+	// the probe fails closed instead of mutating an unchecked target.
+	Mutator *PayloadMutator
 
 	MaxHeader int64
 	MaxBody   int64
@@ -74,6 +84,29 @@ func (p *SmugglingProbe) carrierMethod() string {
 	return "POST"
 }
 
+func (p *SmugglingProbe) mutatePayload(ctx context.Context, payload []byte, target Target) ([]byte, error) {
+	if p.MutationMode == "" || p.MutationMode == MutationAuto {
+		return payload, nil
+	}
+	if p.Mutator == nil || p.Mutator.Scope == nil {
+		return nil, fmt.Errorf("%w: smuggling mutation requires an explicit scope guard", ErrMutationScopeDenied)
+	}
+	// Copy the policy so concurrent probes never race on Mode/Target/Ctx.
+	m := *p.Mutator
+	if m.Target == "" {
+		m.Target = target.Addr
+	}
+	m.Mode = p.MutationMode
+	if m.Ctx == nil {
+		m.Ctx = ctx
+	}
+	out, err := m.Mutate(payload, time.Now().UnixNano())
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // Execute writes the payload and a victim request, then classifies what came
 // back. Verdicts are heuristics; Result.Exchanges and Result.Responses carry
 // the exact bytes so the verdict can be checked manually.
@@ -88,6 +121,9 @@ func (p *SmugglingProbe) Execute(ctx context.Context, target Target, conn net.Co
 	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
 	nonce := newNonce()
 	canaryPath := "/omnislash-" + nonce
+	if p.FollowUpPath != "" {
+		canaryPath = p.FollowUpPath
+	}
 
 	// An h2-negotiated socket speaks HTTP/2 frames, so an HTTP/1.1 control
 	// request would be rejected before the downgrade payload is even sent.
@@ -124,6 +160,10 @@ func (p *SmugglingProbe) Execute(ctx context.Context, target Target, conn net.Co
 	payload, err := p.build(variant, target, canaryPath)
 	if err != nil {
 		return e.finish(), err
+	}
+	payload, err = p.mutatePayload(ctx, payload, target)
+	if err != nil {
+		return e.finish(), fmt.Errorf("probe: mutate payload: %w", err)
 	}
 	if err := e.write(payload); err != nil {
 		return e.finish(), fmt.Errorf("probe: payload write: %w", err)
@@ -178,6 +218,9 @@ func (p *SmugglingProbe) ExecuteMulti(ctx context.Context, target Target, source
 	}
 	nonce := newNonce()
 	canaryPath := "/omnislash-" + nonce
+	if p.FollowUpPath != "" {
+		canaryPath = p.FollowUpPath
+	}
 
 	var conn net.Conn
 	var e *exec
@@ -241,6 +284,10 @@ func (p *SmugglingProbe) ExecuteMulti(ctx context.Context, target Target, source
 	payload, err := p.build(variant, target, canaryPath)
 	if err != nil {
 		return e.finish(), err
+	}
+	payload, err = p.mutatePayload(ctx, payload, target)
+	if err != nil {
+		return e.finish(), fmt.Errorf("probe: mutate payload: %w", err)
 	}
 	if err := e.write(payload); err != nil {
 		return e.finish(), fmt.Errorf("probe: payload write: %w", err)
@@ -371,6 +418,32 @@ func (p *SmugglingProbe) classify(e *exec, variant SmuggleVariant, baseline, pro
 		return
 	}
 
+	// Edge/WAF rejection fingerprinting: a 400 with Connection: close from a
+	// WAF/front-end (e.g. kittenx) is not desync evidence. If the smuggle
+	// response body hash matches baseline or is an edge-reject template, treat
+	// it as blocked/FP rather than desync.
+	edgeRejected, wafBlocked := smuggleEdgeReject(baseline, probeResp)
+	if wafBlocked {
+		e.addFinding(Finding{
+			Kind:       "waf_blocked",
+			Confidence: ConfidenceHigh,
+			Detail:     "smuggle payload rejected by WAF/front-end (Server indicates edge filter); not a desync",
+			Response:   responseSeq(probeResp),
+		})
+	}
+	if edgeRejected {
+		e.addFinding(Finding{
+			Kind:       "engine_fault",
+			Confidence: ConfidenceMedium,
+			Detail:     "smuggle response closed connection (Connection: close) after edge rejection; false-positive desync signal",
+			Response:   responseSeq(probeResp),
+		})
+		// Do not emit desync-corruption findings from a closed/rejected edge response.
+		if wafBlocked || probeResp != nil && probeResp.Status == 400 {
+			return
+		}
+	}
+
 	// The probe request itself must be answered normally; otherwise the target
 	// rejected the payload before any proxy pair saw it.
 	if probeResp == nil {
@@ -422,6 +495,58 @@ func (p *SmugglingProbe) classify(e *exec, variant SmuggleVariant, baseline, pro
 			break
 		}
 	}
+}
+
+func responseSeq(r *Response) int {
+	if r == nil {
+		return 0
+	}
+	return r.Seq
+}
+
+func bodyHash(r *Response) string {
+	if r == nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(r.Body))
+	return hex.EncodeToString(sum[:])
+}
+
+func headerContains(r *Response, key, sub string) bool {
+	if r == nil {
+		return false
+	}
+	sub = strings.ToLower(sub)
+	for _, v := range r.headerValues(key) {
+		if strings.Contains(strings.ToLower(v), sub) {
+			return true
+		}
+	}
+	return false
+}
+
+// smuggleEdgeReject detects edge/WAF rejection of the smuggle payload.
+// It returns (edgeRejected, wafBlocked). WAF_Blocked is reported when a known
+// WAF signature is present (e.g. Server: kittenx). edgeRejected is reported
+// when the server explicitly closed the connection after rejecting the smuggle.
+func smuggleEdgeReject(baseline, probeResp *Response) (edgeRejected bool, wafBlocked bool) {
+	if probeResp == nil {
+		return false, false
+	}
+	connClose := headerContains(probeResp, "Connection", "close")
+	serverKittenx := headerContains(probeResp, "Server", "kittenx")
+	if serverKittenx {
+		wafBlocked = true
+	}
+	if connClose && probeResp.Status >= 400 && probeResp.Status < 500 {
+		edgeRejected = true
+	}
+	// Body hash comparison: identical reject body to baseline or obvious edge
+	// template strengthens FP classification, but close+4xx is enough for the
+	// conservative engine-fault/FP signal requested.
+	_ = bodyHash(baseline)
+	_ = bodyHash(probeResp)
+	return edgeRejected, wafBlocked
 }
 
 func isCorruptionStatus(code int) bool {

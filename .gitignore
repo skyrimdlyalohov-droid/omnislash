@@ -19,5 +19,10 @@ config.local.json
 __pycache__/
 *.pyc
 /omnislash-audit.jsonl
+/omnislash-start.log
+/omnislash-start.log.1
+/omnislash-start.out
 /runs/
 /state/omnislash-start.log
+/.run/
+/.gateway-token

@@ -1235,19 +1235,31 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			res.ParserDivergence = rec.ParserDivergence
 		}
 		if res.ParserDivergence == string(probe.FEClosedBEWaiting) {
-			hasDesync := false
-			for _, f := range res.Findings {
-				if f.Kind == "desync_confirmed" {
-					hasDesync = true
-					break
+			if edgeReject, waf, respSeq := probe.EdgeRejectFP(res); edgeReject {
+				kind := "engine_fault"
+				detail := "edge rejected smuggle with Connection: close; false-positive desync signal"
+				conf := probe.ConfidenceMedium
+				if waf {
+					kind = "waf_blocked"
+					detail = "edge WAF rejected smuggle (e.g. Server: kittenx) with Connection: close; not a desync"
+					conf = probe.ConfidenceHigh
 				}
-			}
-			if !hasDesync {
-				res.Findings = append(res.Findings, probe.Finding{
-					Kind:       "desync_confirmed",
-					Confidence: probe.ConfidenceHigh,
-					Detail:     "FSM classified the exchange as frontend closed / backend waiting",
-				})
+				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: conf, Detail: detail, Response: respSeq})
+			} else {
+				hasDesync := false
+				for _, f := range res.Findings {
+					if f.Kind == "desync_confirmed" {
+						hasDesync = true
+						break
+					}
+				}
+				if !hasDesync {
+					res.Findings = append(res.Findings, probe.Finding{
+						Kind:       "desync_confirmed",
+						Confidence: probe.ConfidenceHigh,
+						Detail:     "FSM classified the exchange as frontend closed / backend waiting",
+					})
+				}
 			}
 		}
 		if res.ParserDivergence == string(probe.EngineFault) {

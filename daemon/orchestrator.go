@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -292,6 +294,8 @@ type Orchestrator struct {
 	elite       probe.ElitePool
 	basePayload []byte
 	lastFeature string
+	connSource  probe.ConnSource
+	scope       probe.ScopeGuard
 }
 
 // NewOrchestrator attaches the FSM to a learning provider. A nil provider is
@@ -1396,4 +1400,228 @@ func parserStateOf(value string) (probe.ParserState, bool) {
 	default:
 		return "", false
 	}
+}
+
+// MutationFallbackResult captures the outcome of a WAF mutation fallback chain.
+type MutationFallbackResult struct {
+	WAFDetected      bool            `json:"waf_detected"`
+	WAFHash          string          `json:"waf_hash,omitempty"`
+	WAFServer        string          `json:"waf_server,omitempty"`
+	BypassedMutation string          `json:"bypassed_mutation,omitempty"`
+	DesyncConfirmed  bool            `json:"desync_confirmed"`
+	NoDesync         bool            `json:"mutation_bypassed_waf_but_no_desync"`
+	Findings         []probe.Finding `json:"findings,omitempty"`
+	Attempts         int             `json:"attempts"`
+}
+
+// SetConnSource sets a connection source used by mutation fallback execution.
+func (o *Orchestrator) SetConnSource(src probe.ConnSource) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.connSource = src
+}
+
+// SetScope installs the fail-closed target guard used by mutation fallback.
+// Without it the fallback refuses to run, so a mutation can never widen scope.
+func (o *Orchestrator) SetScope(scope probe.ScopeGuard) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.scope = scope
+}
+
+// ExecuteMutationFallback runs a closed-loop WAF block -> mutation -> same-path verification.
+// It uses the orchestrator's configured ConnSource (SetConnSource) and Scope (SetScope). The
+// signature keeps the requested target/path/wafHash form; policy is taken from orchestrator state.
+func (o *Orchestrator) ExecuteMutationFallback(ctx context.Context, target, path string, wafHash string) (MutationFallbackResult, error) {
+	o.mu.Lock()
+	src := o.connSource
+	scope := o.scope
+	o.mu.Unlock()
+	if src == nil {
+		return MutationFallbackResult{}, errors.New("orchestrator: no conn source configured for mutation fallback")
+	}
+	if scope == nil {
+		return MutationFallbackResult{}, errors.New("orchestrator: no scope configured for mutation fallback")
+	}
+	if target == "" {
+		return MutationFallbackResult{}, errors.New("orchestrator: target is required")
+	}
+	if path == "" {
+		path = "/"
+	}
+	checked, err := scope.CheckTarget(ctx, target)
+	if err != nil {
+		return MutationFallbackResult{}, fmt.Errorf("orchestrator: mutation fallback target denied: %w", err)
+	}
+
+	res := MutationFallbackResult{WAFHash: wafHash}
+	t := probe.Target{Addr: checked, Host: hostFromAddr(target), Path: path}
+	base := &probe.SmugglingProbe{
+		Variant:      probe.VariantCLTE,
+		Method:       "GET",
+		BaselinePath: path,
+		FollowUpPath: "/omnislash-" + fmt.Sprintf("%d", time.Now().UnixNano()),
+		Timeout:      8 * time.Second,
+		Idle:         500 * time.Millisecond,
+	}
+	// WAF_DETECTED: send base smuggle.
+	baseRes, err := base.ExecuteMulti(ctx, t, src)
+	res.Attempts++
+	if err != nil {
+		return res, err
+	}
+	res.Findings = append(res.Findings, baseRes.Findings...)
+	wafBlocked, obsHash, server := detectWAFBlocked(baseRes, wafHash)
+	res.WAFDetected = wafBlocked
+	if obsHash != "" {
+		res.WAFHash = obsHash
+	}
+	res.WAFServer = server
+	if !wafBlocked {
+		return res, nil
+	}
+
+	// MUTATE_EVOLVE: cycle through WAF-evasion mutations.
+	mutations := []probe.MutationMode{probe.MutationTETab, probe.MutationTEXChunked, probe.MutationCLLeadingZero, probe.MutationCaseMixing, "te_space_before_colon", "te_value_tab", "te_double"}
+	for _, mode := range mutations {
+		select {
+		case <-ctx.Done():
+			return res, ctx.Err()
+		default:
+		}
+		mutProbe := &probe.SmugglingProbe{
+			Variant:      probe.VariantCLTE,
+			Method:       "GET",
+			BaselinePath: path,
+			FollowUpPath: path, // VERIFY_ON_SAME_PATH
+			Timeout:      8 * time.Second,
+			Idle:         500 * time.Millisecond,
+		}
+		mutRes, err := executeMutatedSmuggle(ctx, t, src, mutProbe, mode, scope)
+		res.Attempts++
+		if err != nil {
+			o.recordMutationFeedback(target, path, string(mode), false, true)
+			continue
+		}
+		res.Findings = append(res.Findings, mutRes.Findings...)
+		blocked, _, _ := detectWAFBlocked(mutRes, wafHash)
+		if blocked {
+			o.recordMutationFeedback(target, path, string(mode), false, true)
+			continue
+		}
+		// Mutation bypassed WAF - check follow-up on same path.
+		followUpBroken, desync := verifyFollowUpDesync(mutRes, wafHash)
+		if desync {
+			res.DesyncConfirmed = true
+			res.BypassedMutation = string(mode)
+			res.Findings = append(res.Findings, probe.Finding{
+				Kind:       "desync_confirmed",
+				Confidence: probe.ConfidenceHigh,
+				Detail:     fmt.Sprintf("mutation %s bypassed WAF and follow-up on same path indicated desync", mode),
+			})
+			o.recordMutationFeedback(target, path, string(mode), true, false)
+			return res, nil
+		}
+		if !followUpBroken {
+			res.NoDesync = true
+			res.BypassedMutation = string(mode)
+			res.Findings = append(res.Findings, probe.Finding{
+				Kind:       "mutation_bypassed_waf_but_no_desync",
+				Confidence: probe.ConfidenceMedium,
+				Detail:     fmt.Sprintf("mutation %s bypassed WAF but follow-up matched baseline/no desync", mode),
+			})
+			o.recordMutationFeedback(target, path, string(mode), false, false)
+		}
+	}
+	return res, nil
+}
+
+func (o *Orchestrator) recordMutationFeedback(target, path, mutation string, success bool, wafBlocked bool) {
+	o.mu.Lock()
+	provider := o.provider
+	o.mu.Unlock()
+	if provider == nil {
+		return
+	}
+	label := OutcomeTargetResponse
+	if wafBlocked {
+		label = OutcomeWAFBlocked
+	}
+	rec := Record{
+		Time:     time.Now(),
+		Target:   target,
+		Host:     hostFromAddr(target),
+		Path:     path,
+		Probe:    "smuggle",
+		Success:  success,
+		Outcome:  string(label),
+		Learning: LearningMeta{Mutation: mutation, TechStack: target},
+	}
+	// Best-effort: record feedback if provider supports Observe.
+	type observer interface{ Observe(Record) }
+	if obs, ok := provider.(observer); ok {
+		obs.Observe(rec)
+	}
+}
+
+func detectWAFBlocked(res *probe.Result, knownHash string) (blocked bool, bodyHash string, server string) {
+	if res == nil {
+		return false, "", ""
+	}
+	for i := range res.Responses {
+		r := &res.Responses[i]
+		for _, h := range r.Headers {
+			if strings.EqualFold(h.Key, "Server") && strings.Contains(strings.ToLower(h.Value), "kittenx") {
+				server = h.Value
+			}
+		}
+		if r.Status == 400 {
+			h := bodyHashOfResponse(r)
+			if knownHash != "" && h == knownHash {
+				return true, h, server
+			}
+			if server != "" {
+				return true, h, server
+			}
+		}
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "waf_blocked" {
+			return true, "", server
+		}
+	}
+	return false, "", server
+}
+
+func bodyHashOfResponse(r *probe.Response) string {
+	if r == nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(r.Body))
+	return hex.EncodeToString(sum[:8])
+}
+
+func executeMutatedSmuggle(ctx context.Context, target probe.Target, source probe.ConnSource, p *probe.SmugglingProbe, mode probe.MutationMode, scope probe.ScopeGuard) (*probe.Result, error) {
+	p.MutationMode = mode
+	p.Mutator = &probe.PayloadMutator{Scope: scope, Target: target.Addr, Ctx: ctx}
+	return p.ExecuteMulti(ctx, target, source)
+}
+
+func verifyFollowUpDesync(res *probe.Result, wafHash string) (followUpBroken bool, desync bool) {
+	if res == nil || len(res.Responses) == 0 {
+		return false, false
+	}
+	last := res.Responses[len(res.Responses)-1]
+	h := bodyHashOfResponse(&last)
+	if last.Status >= 400 && last.Status <= 599 {
+		if wafHash == "" || h != wafHash {
+			return true, true
+		}
+		return true, false
+	}
+	// Baseline-like response means no desync observed.
+	if last.Status >= 200 && last.Status < 400 {
+		return false, false
+	}
+	return false, false
 }

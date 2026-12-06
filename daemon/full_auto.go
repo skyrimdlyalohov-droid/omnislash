@@ -517,7 +517,9 @@ func getOnlyMutation(name string) bool {
 	switch strings.TrimSpace(name) {
 	case "chunk_extensions", "boundary_shift",
 		"ctl_nul", "ctl_tab", "ctl_vtab", "ctl_ff", "ctl_del",
-		"unpaired_cr", "unpaired_lf", "space_before_colon":
+		"unpaired_cr", "unpaired_lf", "space_before_colon",
+		"te_tab", "te_xchunked", "cl_leading_zero", "case_mixing",
+		"te_space_before_colon", "te_value_tab", "te_double", "cl_te_smuggle":
 		return true
 	default:
 		return false
@@ -1239,6 +1241,12 @@ func fullAutoPrivateLiteral(host string) bool {
 func fullAutoFinding(res *probe.Result) (probe.Finding, bool) {
 	if res == nil {
 		return probe.Finding{}, false
+	}
+	if edgeReject, waf, _ := probe.EdgeRejectFP(res); edgeReject {
+		if waf {
+			return probe.Finding{Kind: "waf_blocked", Confidence: probe.ConfidenceHigh, Detail: "edge WAF rejected smuggle with Connection: close; not a desync"}, false
+		}
+		return probe.Finding{Kind: "engine_fault", Confidence: probe.ConfidenceMedium, Detail: "edge rejected smuggle with Connection: close; false-positive desync signal"}, false
 	}
 	if res.ParserDivergence == string(probe.FEClosedBEWaiting) {
 		for _, f := range res.Findings {

@@ -267,3 +267,34 @@ func TestSplitProxyCandidates(t *testing.T) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 }
+
+func TestScraperRespectsMaxPerSource(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		for i := 1; i <= 10; i++ {
+			fmt.Fprintf(w, "10.0.0.%d:8080\n", i)
+		}
+	}))
+	defer srv.Close()
+
+	cfg := scraperTestConfig(SourceConfig{URL: srv.URL, Type: "text", Scheme: "http"})
+	cfg.Scraper.MaxPerSource = 3
+	cfg.Scraper.MaxCandidates = 100
+	pool, err := NewPool(&cfg, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewScraper(pool, cfg.Scraper, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := s.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Candidates != 3 {
+		t.Fatalf("candidates = %d, want 3 (max_per_source cap)", stats.Candidates)
+	}
+	if pool.Len() != 3 {
+		t.Fatalf("pool len = %d, want 3", pool.Len())
+	}
+}

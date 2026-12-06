@@ -1,6 +1,8 @@
 package omnislash
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"fmt"
 	"log/slog"
@@ -354,43 +356,68 @@ func (s *Scraper) fetchSource(ctx context.Context, src SourceConfig) ([]*Proxy, 
 }
 
 func (s *Scraper) extractProxies(body []byte, typ, rawRegex, scheme string) []*Proxy {
-	var tokens []string
+	if scheme == "" {
+		scheme = s.pool.cfg.DefaultScheme
+	}
+	max := s.cfg.MaxPerSource
+	seen := make(map[string]struct{}, 1024)
+	out := make([]*Proxy, 0, 1024)
+	// add parses one token and reports whether the per-source budget remains.
+	add := func(token string) bool {
+		for _, candidate := range splitProxyCandidates(token) {
+			pr, err := NewProxy(candidate, scheme)
+			if err != nil {
+				continue
+			}
+			key := pr.key()
+			if _, ok := seen[key]; ok {
+				continue
+			}
+			seen[key] = struct{}{}
+			out = append(out, pr)
+			if max > 0 && len(out) >= max {
+				return false
+			}
+		}
+		return true
+	}
+
 	if typ == "regex" {
 		re, err := regexp.Compile(rawRegex)
 		if err != nil {
 			return nil
 		}
 		for _, m := range re.FindAllSubmatch(body, -1) {
+			var token string
 			if len(m) > 1 && len(m[1]) > 0 {
-				tokens = append(tokens, string(m[1]))
+				token = string(m[1])
 			} else {
-				tokens = append(tokens, string(m[0]))
+				token = string(m[0])
+			}
+			if !add(token) {
+				return out
 			}
 		}
-	} else {
-		tokens = append(tokens, strings.Split(string(body), "\n")...)
-		text := string(body)
-		tokens = append(tokens, proxyURLPattern.FindAllString(text, -1)...)
-		tokens = append(tokens, proxyHostPortPattern.FindAllString(text, -1)...)
-		tokens = append(tokens, proxyHostNamePattern.FindAllString(text, -1)...)
-	}
-	if scheme == "" {
-		scheme = s.pool.cfg.DefaultScheme
+		return out
 	}
 
-	seen := make(map[string]struct{}, len(tokens))
-	out := make([]*Proxy, 0, len(tokens))
-	for _, token := range tokens {
-		for _, candidate := range splitProxyCandidates(token) {
-			pr, err := NewProxy(candidate, scheme)
-			if err != nil {
-				continue
+	// Plain text: stream line by line so a multi-megabyte list does not
+	// materialize a token slice for every line at once. Stop as soon as the
+	// per-source budget is reached; MaxCandidates still bounds the final pool.
+	sc := bufio.NewScanner(bytes.NewReader(body))
+	sc.Buffer(make([]byte, 64*1024), int(s.cfg.MaxBodyBytes))
+	for sc.Scan() {
+		if !add(sc.Text()) {
+			return out
+		}
+	}
+	// Fallback for pages where proxies are embedded in HTML/JSON.
+	text := string(body)
+	for _, re := range []*regexp.Regexp{proxyURLPattern, proxyHostPortPattern, proxyHostNamePattern} {
+		for _, token := range re.FindAllString(text, -1) {
+			if !add(token) {
+				return out
 			}
-			if _, ok := seen[pr.key()]; ok {
-				continue
-			}
-			seen[pr.key()] = struct{}{}
-			out = append(out, pr)
 		}
 	}
 	return out
@@ -437,9 +464,10 @@ func (s *Scraper) prefilterTarget() string {
 	return net.JoinHostPort("1.1.1.1", "443")
 }
 
-// prefilter is the fast first stage of the funnel. It uses 100-150 workers with
-// an independent per-candidate budget, so thousands of dead public proxies do
-// not stall the expensive validation stage.
+// prefilter is the fast first stage of the funnel. It uses a configurable
+// worker pool (up to 600) with an independent per-candidate budget, so hundreds
+// of thousands of dead public proxies do not stall the expensive validation
+// stage.
 func (s *Scraper) prefilter(ctx context.Context, candidates []*Proxy) []*Proxy {
 	if len(candidates) == 0 {
 		return candidates
@@ -452,8 +480,8 @@ func (s *Scraper) prefilter(ctx context.Context, candidates []*Proxy) []*Proxy {
 	if concurrency < 1 {
 		concurrency = 128
 	}
-	if concurrency > 150 {
-		concurrency = 150
+	if concurrency > 600 {
+		concurrency = 600
 	}
 	target := s.prefilterTarget()
 	base := &net.Dialer{Timeout: timeout}

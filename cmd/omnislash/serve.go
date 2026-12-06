@@ -42,6 +42,35 @@ func cmdServe(args []string) error {
 		return err
 	}
 
+	ctx, stop := signalContext()
+	defer stop()
+
+	// File-loaded proxies must pass the same strict validation/admission funnel
+	// as scraper candidates. Without this, -proxies would be a way to inject an
+	// unchecked proxy into an otherwise strict pool.
+	if len(proxies) > 0 && cfg.Scraper.Validation.Enabled {
+		validator, err := omnislash.NewValidatorForTier(cfg.Scraper.Validation, cfg.TrustTier, logger)
+		if err != nil {
+			return err
+		}
+		logger.Info("admitting file-loaded proxies",
+			"candidates", len(proxies), "concurrency", cfg.Scraper.Validation.Concurrency)
+		accepted, rejected := validator.ValidateBatch(
+			ctx, proxies,
+			cfg.Scraper.Validation.Concurrency,
+			cfg.Scraper.Validation.Timeout.Std(),
+			logger,
+		)
+		logger.Info("file proxy admission finished", "accepted", len(accepted), "rejected", rejected)
+		proxies = accepted
+		if len(proxies) == 0 && !cfg.AllowDirect && !cfg.Scraper.Enabled {
+			return omnislash.ErrNoProxies
+		}
+		if len(proxies) == 0 {
+			logger.Warn("no file proxies passed admission; continuing with the scraper pool only")
+		}
+	}
+
 	pool, err := omnislash.NewPool(cfg, proxies, logger)
 	if err != nil {
 		return err
@@ -54,9 +83,6 @@ func cmdServe(args []string) error {
 	runners.SetLimits(cfg.Probe)
 	runners.H1.TLS = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
 	runners.H2.TLS = &tls.Config{NextProtos: []string{"h2"}, MinVersion: tls.VersionTLS12}
-
-	ctx, stop := signalContext()
-	defer stop()
 
 	// One loopback Python child supplies value-free skeletons for NCD. It is
 	// started once; no os/exec happens per HTTP response.

@@ -1,0 +1,1852 @@
+{
+  "sources": [
+    {
+      "name": "syscallh00k-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/Syscallh00k/proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fifzzsenze-master-proxy-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/FifzzSENZE/Master-Proxy/master/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fifzzsenze-master-proxy-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/FifzzSENZE/Master-Proxy/master/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "madeval-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "madeval-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "sevenworksdev-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/SevenworksDev/proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "solispirit-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/SoliSpirit/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "sevenworksdev-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/SevenworksDev/proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "solispirit-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/SoliSpirit/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "mzyui-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/mzyui/proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "murongpig-proxy-master-http-txt",
+      "url": "https://raw.githubusercontent.com/MuRongPIG/Proxy-Master/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "murongpig-proxy-master-socks5-txt",
+      "url": "https://raw.githubusercontent.com/MuRongPIG/Proxy-Master/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "javadbazokar-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/javadbazokar/PROXY-List/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "madeval-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/MADEVAL/free-proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ercindedeoglu-proxies-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mzyui-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/mzyui/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fifzzsenze-master-proxy-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/FifzzSENZE/Master-Proxy/master/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "likhonsheikhidk-proxy-http-txt",
+      "url": "https://raw.githubusercontent.com/likhonsheikhidk/proxy/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ercindedeoglu-proxies-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "likhonsheikhidk-proxy-https-txt",
+      "url": "https://raw.githubusercontent.com/likhonsheikhidk/proxy/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mzyui-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/mzyui/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "hproxy-com-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/hproxy-com/free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxy4parsing-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/proxy4parsing/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "geniuszly-genproxyjschecker-proxies-txt",
+      "url": "https://raw.githubusercontent.com/geniuszly/GenProxyJSChecker/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "likhonsheikhidk-proxy-socks5-txt",
+      "url": "https://raw.githubusercontent.com/likhonsheikhidk/proxy/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "syscallh00k-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/Syscallh00k/proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxio-io-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/proxio-io/proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "solispirit-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/SoliSpirit/proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "javadbazokar-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/javadbazokar/PROXY-List/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vann-dev-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vann-dev-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "xyzs996-free-proxy-health-list-all-txt",
+      "url": "https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "databay-labs-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/databay-labs/free-proxy-list/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "darlingsh1337-proxylist-http-txt",
+      "url": "https://raw.githubusercontent.com/DarlingSh1337/ProxyList/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "b4rc0de-tm-proxy-list-proxies-txt",
+      "url": "https://raw.githubusercontent.com/B4RC0DE-TM/proxy-list/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxio-io-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/proxio-io/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "sevenworksdev-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/SevenworksDev/proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vmheaven-vmheaven.io-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/vmheaven/VMHeaven.io-Free-Proxy-List/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vmheaven-vmheaven.io-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/vmheaven/VMHeaven.io-Free-Proxy-List/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "theriturajps-proxy-list-proxies-txt",
+      "url": "https://raw.githubusercontent.com/theriturajps/proxy-list/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "dpangestuw-free-proxy-http-proxies-txt",
+      "url": "https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/http_proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "nazavod777-proxy_list-all-txt",
+      "url": "https://raw.githubusercontent.com/nazavod777/proxy_list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "argh94-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/Argh94/Proxy-List/main/HTTP.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "kiran-kumar-k3-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/KIRAN-KUMAR-K3/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fusionproxies-free-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "hproxy-com-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/hproxy-com/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "b4rc0de-tm-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/B4RC0DE-TM/proxy-list/main/HTTP.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ercindedeoglu-proxies-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/ErcinDedeoglu/proxies/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "hproxy-com-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/hproxy-com/free-proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "kiran-kumar-k3-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/KIRAN-KUMAR-K3/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "xyzs996-free-proxy-health-list-https-txt",
+      "url": "https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "komutan234-proxy-list-free-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/komutan234/Proxy-List-Free/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vann-dev-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/Vann-Dev/proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "dahono-com-free-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "dpangestuw-free-proxy-socks5-proxies-txt",
+      "url": "https://raw.githubusercontent.com/dpangestuw/Free-Proxy/main/socks5_proxies.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "xyzs996-free-proxy-health-list-http-txt",
+      "url": "https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "dahono-com-free-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "jetkai-proxy-list-online-proxies-txt-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "sage520-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/Sage520/Proxy-List/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "komutan234-proxy-list-free-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/komutan234/Proxy-List-Free/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thespeedx-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "databay-labs-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/databay-labs/free-proxy-list/master/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxyscraper-proxyscraper-http-txt",
+      "url": "https://raw.githubusercontent.com/ProxyScraper/ProxyScraper/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "itzrazvyy-proxylist-http-txt",
+      "url": "https://raw.githubusercontent.com/ItzRazvyy/ProxyList/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "bes-js-public-proxy-list-proxies-txt",
+      "url": "https://raw.githubusercontent.com/Bes-js/public-proxy-list/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "monosans-proxy-list-proxies-all-txt",
+      "url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "jetkai-proxy-list-online-proxies-txt-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxyscraper-proxyscraper-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ProxyScraper/ProxyScraper/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thespeedx-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/TheSpeedX/PROXY-List/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "proxy-free-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "itzrazvyy-proxylist-https-txt",
+      "url": "https://raw.githubusercontent.com/ItzRazvyy/ProxyList/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "litportnet-free-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/litportnet/free-proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "sunny9577-proxy-scraper-proxies-txt",
+      "url": "https://raw.githubusercontent.com/sunny9577/proxy-scraper/master/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "nazavod777-proxy_list-http-txt",
+      "url": "https://raw.githubusercontent.com/nazavod777/proxy_list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mmpx12-proxy-list-proxies-txt",
+      "url": "https://raw.githubusercontent.com/mmpx12/proxy-list/master/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mrmarble-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/MrMarble/proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "monosans-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "nazavod777-proxy_list-https-txt",
+      "url": "https://raw.githubusercontent.com/nazavod777/proxy_list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fusionproxies-free-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/FusionProxies/free-proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "vmheaven-vmheaven.io-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/vmheaven/VMHeaven.io-Free-Proxy-List/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "nazavod777-proxy_list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/nazavod777/proxy_list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "argh94-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Argh94/Proxy-List/main/SOCKS5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "maximilianfeix-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxy-free-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "itzrazvyy-proxylist-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ItzRazvyy/ProxyList/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "zloi-user-hideip.me-https-txt",
+      "url": "https://raw.githubusercontent.com/zloi-user/hideip.me/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxio-io-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/proxio-io/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "litportnet-free-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/litportnet/free-proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "solproxy-sol-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/solproxy/sol-free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxylist-to-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/proxylist-to/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "solproxy-sol-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/solproxy/sol-free-proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "hproxy-com-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/hproxy-com/free-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "databay-labs-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/databay-labs/free-proxy-list/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "destronia-ultimateproxies-proxies-txt",
+      "url": "https://raw.githubusercontent.com/Destronia/UltimateProxies/master/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxy-free-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/proxy-free/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "dahono-com-free-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Dahono-com/free-proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "aliilapro-proxy-http-txt",
+      "url": "https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "6yyn-free-proxy-list-proxies-txt",
+      "url": "https://raw.githubusercontent.com/6yyn/free-proxy-list/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "6yyn-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/6yyn/free-proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "6yyn-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/6yyn/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "rdavydov-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/rdavydov/proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "maximilianfeix-free-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "xyzs996-free-proxy-health-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/xyzs996/free-proxy-health-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "proxmint-free-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mmpx12-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/mmpx12/proxy-list/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vakhov-fresh-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "aliilapro-proxy-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ALIILAPRO/Proxy/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thordata-awesome-free-proxy-list-proxies-all-txt",
+      "url": "https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-list-socks5-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-list-socks5/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-list-socks5-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-list-socks5/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-list-http-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-list-http/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-list-http-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-list-http/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-endpoints-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-endpoints-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-proxy-endpoints-free-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/proxy-endpoints-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-mass-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/mass-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-mass-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/mass-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-live-socks5-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/live-socks5-proxies/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-live-socks5-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/live-socks5-proxies/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-http-socks-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-socks-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-http-socks-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-socks-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-http-proxy-list-2026-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-proxy-list-2026/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-http-proxy-list-2026-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-proxy-list-2026/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-http-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-http-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/http-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-github-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/github-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-github-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/github-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-fresh-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/fresh-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-fresh-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/fresh-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-free-socks5-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-socks5-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-free-socks5-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-socks5-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-free-socks4-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-socks4-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-free-socks4-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-socks4-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-free-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-free-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-free-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-free-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-free-endpoint-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-endpoint-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-free-endpoint-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/free-endpoint-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-bulk-socks-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/bulk-socks-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-bulk-socks-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/bulk-socks-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gnxd3rftt2we-bulk-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/bulk-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gnxd3rftt2we-bulk-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gnxD3RfTT2WE/bulk-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-working-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/working-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-working-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/working-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-updated-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/updated-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-updated-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/updated-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-socks5-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/socks5-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-socks5-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/socks5-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-socks4-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/socks4-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-socks4-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/socks4-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-proxy-pool-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-pool-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-proxy-pool-free-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-pool-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-proxy-list-socks5-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-socks5/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-proxy-list-socks5-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-socks5/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-proxy-list-http-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-http/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-proxy-list-http-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-http/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-proxy-list-for-scraping-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-for-scraping/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-proxy-list-for-scraping-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-list-for-scraping/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-proxy-checker-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-checker-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-proxy-checker-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/proxy-checker-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-mass-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/mass-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-mass-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/mass-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-live-socks5-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/live-socks5-proxies/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-live-socks5-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/live-socks5-proxies/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-http-socks-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-socks-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-http-socks-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-socks-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-http-proxy-list-2026-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-proxy-list-2026/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-http-proxy-list-2026-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-proxy-list-2026/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-http-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-http-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/http-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-fresh-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/fresh-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-fresh-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/fresh-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-free-socks5-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-socks5-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-free-socks5-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-socks5-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-free-socks4-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-socks4-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-free-socks4-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-socks4-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-free-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-free-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-free-endpoint-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-endpoint-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-free-endpoint-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/free-endpoint-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-crawler-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/crawler-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-crawler-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/crawler-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-checked-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/checked-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-checked-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/checked-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-bulk-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/bulk-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-bulk-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/bulk-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "ahahaabas-bulk-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/bulk-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "ahahaabas-bulk-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ahahaabas/bulk-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-working-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/working-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-working-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/working-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-web-scraping-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/web-scraping-proxies/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-web-scraping-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/web-scraping-proxies/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-updated-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/updated-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-updated-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/updated-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-socks5-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks5-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-socks5-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks5-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-socks5-proxies-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks5-proxies-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-socks5-proxies-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks5-proxies-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-socks4-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks4-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-socks4-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks4-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-socks4-proxies-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks4-proxies-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-socks4-proxies-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks4-proxies-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-socks-proxy-list-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks-proxy-list-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-socks-proxy-list-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/socks-proxy-list-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-scraping-socks-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/scraping-socks-proxies/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-scraping-socks-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/scraping-socks-proxies/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-scraping-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/scraping-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-scraping-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/scraping-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-pool-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-pool-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-pool-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-pool-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-list-socks5-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-socks5/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-list-socks5-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-socks5/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-list-http-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-http/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-list-http-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-http/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-list-for-scraping-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-for-scraping/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-list-for-scraping-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-list-for-scraping/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-endpoints-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-endpoints-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-endpoints-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-endpoints-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxy-checker-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-checker-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxy-checker-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxy-checker-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxies-st-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxies-st-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxies-st-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxies-st-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-proxies-st-free-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxies-st-free-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-proxies-st-free-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/proxies-st-free-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-mass-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/mass-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-mass-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/mass-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-mass-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/mass-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-mass-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/mass-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-socks5-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-socks5-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-socks5-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-socks5-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-socks4-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-socks4-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-socks4-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-socks4-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-proxy-pool-2026-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-proxy-pool-2026/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-proxy-pool-2026-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-proxy-pool-2026/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-proxy-feed-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-proxy-feed/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-proxy-feed-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-proxy-feed/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-free-endpoint-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-endpoint-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-free-endpoint-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/free-endpoint-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-crawler-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/crawler-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-crawler-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/crawler-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-checked-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/checked-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-checked-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/checked-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-bulk-socks-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-socks-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-bulk-socks-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-socks-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-bulk-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-bulk-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-bulk-http-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-http-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-bulk-http-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/bulk-http-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-automation-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/automation-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-automation-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/automation-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "adasd223-anonymous-proxy-list-free-socks5-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/anonymous-proxy-list-free/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "adasd223-anonymous-proxy-list-free-http-txt",
+      "url": "https://raw.githubusercontent.com/adasd223/anonymous-proxy-list-free/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "stormsia-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/stormsia/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "im-razvan-proxy_list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/im-razvan/proxy_list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "maximilianfeix-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "mrmarble-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/MrMarble/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "litportnet-free-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/litportnet/free-proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "jetkai-proxy-list-online-proxies-txt-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/jetkai/proxy-list/main/online-proxies/txt/proxies-socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "clarketm-proxy-list-proxy-list-raw-txt",
+      "url": "https://raw.githubusercontent.com/clarketm/proxy-list/master/proxy-list-raw.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "relayglass-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/relayglass/free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "zloi-user-hideip.me-socks5-txt",
+      "url": "https://raw.githubusercontent.com/zloi-user/hideip.me/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thordata-awesome-free-proxy-list-proxies-http-txt",
+      "url": "https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mmpx12-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/mmpx12/proxy-list/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "shiftytr-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "fosterg4-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/FosterG4/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "im-razvan-proxy_list-http-txt",
+      "url": "https://raw.githubusercontent.com/im-razvan/proxy_list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "stormsia-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/stormsia/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "b4rc0de-tm-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/B4RC0DE-TM/proxy-list/main/SOCKS5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "rdavydov-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/rdavydov/proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "maximilianfeix-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/maximilianfeix/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "mrmarble-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/MrMarble/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "fosterg4-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/FosterG4/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxylist-to-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/proxylist-to/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gproxynet-free-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "zaeem20-free_proxies_list-https-txt",
+      "url": "https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxmint-free-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "zloi-user-hideip.me-http-txt",
+      "url": "https://raw.githubusercontent.com/zloi-user/hideip.me/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "gproxynet-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "roosterkid-openproxylist-https-txt",
+      "url": "https://raw.githubusercontent.com/roosterkid/openproxylist/main/HTTPS.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "monosans-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/monosans/proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thordata-awesome-free-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "sage520-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Sage520/Proxy-List/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "thordata-awesome-free-proxy-list-proxies-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Thordata/awesome-free-proxy-list/main/proxies/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "mmpx12-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/mmpx12/proxy-list/master/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "prxchk-proxy-list-all-txt",
+      "url": "https://raw.githubusercontent.com/prxchk/proxy-list/main/all.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "finalbuild-studio-socks5-socks5-txt",
+      "url": "https://raw.githubusercontent.com/FinalBuild-Studio/socks5/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "zaeem20-free_proxies_list-http-txt",
+      "url": "https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "zaeem20-free_proxies_list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/Zaeem20/FREE_PROXIES_LIST/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "prxchk-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/prxchk/proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "fosterg4-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/FosterG4/proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxmint-free-proxy-list-proxies-https-txt",
+      "url": "https://raw.githubusercontent.com/proxmint/free-proxy-list/main/proxies/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "kunaldharme-proxy-check-proxies-txt",
+      "url": "https://raw.githubusercontent.com/KunalDharme/Proxy-Check/main/proxies.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "solproxy-sol-free-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/solproxy/sol-free-proxy-list/main/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "shiftytr-proxy-list-http-txt",
+      "url": "https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/http.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "vakhov-fresh-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "gproxynet-free-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/gproxynet/free-proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "roosterkid-openproxylist-socks5-txt",
+      "url": "https://raw.githubusercontent.com/roosterkid/openproxylist/main/SOCKS5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "shiftytr-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/ShiftyTR/Proxy-List/master/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxio-io-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/proxio-io/proxy-list/main/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "prxchk-proxy-list-socks5-txt",
+      "url": "https://raw.githubusercontent.com/prxchk/proxy-list/main/socks5.txt",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "vakhov-fresh-proxy-list-https-txt",
+      "url": "https://raw.githubusercontent.com/vakhov/fresh-proxy-list/master/https.txt",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxyscrape-http",
+      "url": "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=http&proxy_format=protocolipport&format=text",
+      "type": "text",
+      "scheme": "http"
+    },
+    {
+      "name": "proxyscrape-socks5",
+      "url": "https://api.proxyscrape.com/v4/free-proxy-list/get?request=display_proxies&protocol=socks5&proxy_format=protocolipport&format=text",
+      "type": "text",
+      "scheme": "socks5"
+    },
+    {
+      "name": "proxyscrape-v2-http",
+      "url": "https://api.proxyscrape.com/v2/?request=displayproxies&protocol=http&timeout=10000&country=all&ssl=all&anonymity=all",
+      "type": "text",
+      "scheme": "http"
+    }
+  ]
+}
