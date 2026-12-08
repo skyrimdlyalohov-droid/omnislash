@@ -399,6 +399,12 @@ type JobConfig struct {
 	Path           string   `json:"path"`
 	SingleUse      bool     `json:"single_use"`
 
+	// CEGIS enables the online counterexample-guided grammar loop for
+	// smuggle-chain. Each candidate is sent over a fresh connection from the
+	// same pinned session; 400/501 grammars are excluded. Opt-in because it
+	// adds one request per candidate.
+	CEGIS bool `json:"cegis,omitempty"`
+
 	// Differential-fuzz fields.
 	Mutations        []string           `json:"mutations"`
 	TechStack        []string           `json:"tech_stack"`
@@ -634,6 +640,9 @@ func (c *Config) Validate() error {
 // It is shared by file configs and online-installed jobs so an invalid binary
 // mode or an OOB job without a collision domain cannot reach a transport.
 func validateProbeOptions(j *JobConfig) error {
+	if j.CEGIS && j.Probe != "smuggle-chain" {
+		return fmt.Errorf("cegis is only supported for smuggle-chain")
+	}
 	if j.OOB && probe.OOBHost() == "" {
 		return fmt.Errorf("oob requires a valid %s environment variable", probe.OOBHostEnv)
 	}

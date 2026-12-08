@@ -90,6 +90,12 @@ type SmuggleChainProbe struct {
 	GrammarVerdict obfuscation.GrammarOracle
 	MPSPairWeights map[string]float64
 	GrammarSignal  obfuscation.GrammarSignalOracle
+	// OnlineCEGIS builds the verdict from the probe's pinned ConnSource when no
+	// explicit GrammarVerdict is supplied. Every candidate is sent over a fresh
+	// connection from the same session, so proxy attribution is preserved and
+	// the probe never opens a socket on its own. Opt-in: it adds one request per
+	// grammar candidate.
+	OnlineCEGIS bool
 
 	// Final-stage escalation is opt-in as well. The probe only renders bytes;
 	// every transport decision stays with the injected callbacks, so no socket
@@ -127,6 +133,23 @@ func (p *SmuggleChainProbe) carrierMethod() string {
 // definition. Runner detects MultiConnProbe and calls ExecuteMulti.
 func (p *SmuggleChainProbe) Execute(ctx context.Context, target Target, conn net.Conn) (*Result, error) {
 	return nil, fmt.Errorf("%w: use ExecuteMulti", ErrMultiConn)
+}
+
+// grammarOracles resolves the CEGIS verdict/signal for this execution. An
+// explicit GrammarVerdict always wins; OnlineCEGIS builds a transport-backed
+// oracle from the pinned source, so every candidate shares the session's exit.
+func (p *SmuggleChainProbe) grammarOracles(ctx context.Context, source ConnSource, target Target) (obfuscation.GrammarOracle, obfuscation.GrammarSignalOracle) {
+	verdict, signal := p.GrammarVerdict, p.GrammarSignal
+	if p.OnlineCEGIS && verdict == nil && source != nil {
+		verdict = (&OnlineGrammarOracle{
+			Source:    source,
+			Target:    target,
+			Timeout:   p.Timeout,
+			MaxHeader: p.MaxHeader,
+			MaxBody:   p.MaxBody,
+		}).Oracle(ctx)
+	}
+	return verdict, signal
 }
 
 // ExecuteMulti plants the prefix, then sends the victim on a fresh connection.
@@ -185,12 +208,13 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	// Phase 3: counterexample-guided byte chimeras. A minimized poc replaces
 	// the carrier only after a positive confirmation signal.
 	var grammarDetail string
-	if p.GrammarVerdict != nil || len(p.MPSPairWeights) > 0 {
+	verdict, signal := p.grammarOracles(ctx, source, target)
+	if verdict != nil || len(p.MPSPairWeights) > 0 {
 		synthesis, err := (&obfuscation.GrammarCEGISSynthesizer{
 			Base:        payload,
 			PairWeights: p.MPSPairWeights,
-			Verdict:     p.GrammarVerdict,
-			Signal:      p.GrammarSignal,
+			Verdict:     verdict,
+			Signal:      signal,
 		}).Synthesize()
 		if err != nil {
 			return nil, fmt.Errorf("probe: grammar synthesis: %w", err)

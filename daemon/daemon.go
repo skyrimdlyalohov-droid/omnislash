@@ -1482,6 +1482,7 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			SmuggledHost:    j.SmuggledHost,
 			SmuggledBody:    j.SmuggledBody,
 			SuccessContains: j.SuccessContains,
+			OnlineCEGIS:     j.CEGIS,
 			Attempts:        j.attempts(),
 			Timeout:         timeout,
 			Idle:            idle,

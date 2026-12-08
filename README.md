@@ -220,6 +220,7 @@ scraper и статусу meta-ML модели без per-proxy labels. В ре�
 | `safety.*` | Stop-статусы, бюджет, cooldown, deception filter. |
 | `audit.path` | JSONL-доказательства без query/userinfo/секретов. |
 | `probe.mutation_enabled`, `probe.mutation_mode` | Opt-in raw-мутация с обязательным Scope. |
+| `cegis` (job) | Opt-in online CEGIS для `smuggle-chain`: кандидаты идут через ту же pinned-сессию, 400/501 отбрасываются. |
 
 ## Проверка
 
