@@ -208,6 +208,23 @@ scraper и статусу meta-ML модели без per-proxy labels. В ре�
 
 `/api/run` fail-closed: без scope и прохождения allowlist запрос не уйдёт.
 
+## UDP / QUIC транспорт
+
+`Session.ListenPacket(ctx, "udp", "host:port")` поднимает RFC 1928
+`UDP ASSOCIATE` через запиненный SOCKS5-прокси и возвращает `net.PacketConn`
+для QUIC. `Dialer.ListenPacket` делает то же самое через короткоживущую
+сессию.
+
+- ассоциация принимает и отправляет пакеты только на один target, проверенный
+  `Scope` при создании; `WriteTo` на другой адрес возвращает
+  `ErrUDPAddressMismatch`;
+- ответы принимаются только с адреса relay, сторонние пакеты отбрасываются;
+- HTTP/HTTPS CONNECT-прокси не умеют UDP и возвращают `ErrUDPUnsupported` —
+  direct fallback не выполняется;
+- контрольный TCP-сокет ассоциации живёт до `PacketConn.Close()`;
+- глобальный rate limit и `per_host_min_interval` применяются один раз на
+  ассоциацию, а не на каждый датаграмм.
+
 ## Ключи конфигурации
 
 | Ключ | Смысл |

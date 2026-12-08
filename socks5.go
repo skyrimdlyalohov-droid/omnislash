@@ -16,7 +16,8 @@ const (
 	socks5AuthPassword = 0x02
 	socks5AuthNoMethod = 0xff
 
-	socks5CmdConnect = 0x01
+	socks5CmdConnect      = 0x01
+	socks5CmdUDPAssociate = 0x03
 
 	socks5ATYPIPv4   = 0x01
 	socks5ATYPDomain = 0x03
@@ -26,12 +27,9 @@ const (
 // socks5Connect performs RFC 1928 CONNECT, optionally with RFC 1929 username
 // and password authentication. Domain names are resolved by the proxy, which
 // avoids DNS leaks and matches the socks5h convention.
-func socks5Connect(conn net.Conn, p *Proxy, target string) error {
-	host, port, err := splitHostPort(target)
-	if err != nil {
-		return err
-	}
-
+// socks5Handshake performs the RFC 1928 greeting and optional RFC 1929
+// username/password exchange. CONNECT and UDP ASSOCIATE share it.
+func socks5Handshake(conn net.Conn, p *Proxy) error {
 	method := byte(socks5AuthNone)
 	useAuth := p.Username != "" || p.Password != ""
 	if useAuth {
@@ -49,17 +47,26 @@ func socks5Connect(conn net.Conn, p *Proxy, target string) error {
 	}
 	switch greeting[1] {
 	case socks5AuthNone:
+		return nil
 	case socks5AuthPassword:
 		if !useAuth {
 			return errors.New("socks5: proxy requires username/password")
 		}
-		if err := socks5Auth(conn, p.Username, p.Password); err != nil {
-			return err
-		}
+		return socks5Auth(conn, p.Username, p.Password)
 	case socks5AuthNoMethod:
 		return errors.New("socks5: no acceptable authentication method")
 	default:
 		return fmt.Errorf("socks5: unsupported auth method %d", greeting[1])
+	}
+}
+
+func socks5Connect(conn net.Conn, p *Proxy, target string) error {
+	host, port, err := splitHostPort(target)
+	if err != nil {
+		return err
+	}
+	if err := socks5Handshake(conn, p); err != nil {
+		return err
 	}
 
 	req := []byte{socks5Version, socks5CmdConnect, 0x00}
@@ -183,4 +190,97 @@ func socks5ReplyText(code byte) string {
 	default:
 		return fmt.Sprintf("unknown reply %d", code)
 	}
+}
+
+// socks5UDPAssociate performs RFC 1928 UDP ASSOCIATE and returns the relay
+// address. The TCP control connection must stay open for the association
+// lifetime; closing it tears the relay down. The request advertises 0.0.0.0:0
+// because the local UDP socket is created after the relay is known.
+func socks5UDPAssociate(conn net.Conn, p *Proxy) (*net.UDPAddr, error) {
+	if err := socks5Handshake(conn, p); err != nil {
+		return nil, err
+	}
+	req := []byte{
+		socks5Version, socks5CmdUDPAssociate, 0x00,
+		socks5ATYPIPv4, 0, 0, 0, 0, 0, 0,
+	}
+	if _, err := conn.Write(req); err != nil {
+		return nil, fmt.Errorf("socks5 UDP ASSOCIATE: %w", err)
+	}
+	var head [4]byte
+	if _, err := io.ReadFull(conn, head[:]); err != nil {
+		return nil, fmt.Errorf("socks5 UDP ASSOCIATE response: %w", err)
+	}
+	if head[0] != socks5Version {
+		return nil, fmt.Errorf("socks5: unexpected response version %d", head[0])
+	}
+	if head[1] != 0x00 {
+		if head[1] == 0x07 {
+			return nil, ErrUDPUnsupported
+		}
+		return nil, fmt.Errorf("socks5 UDP ASSOCIATE rejected: %s", socks5ReplyText(head[1]))
+	}
+	host, port, err := readSocks5Addr(conn, head[3])
+	if err != nil {
+		return nil, err
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsUnspecified() {
+			// Some servers return 0.0.0.0; the relay is on the proxy host.
+			proxyHost, _, splitErr := net.SplitHostPort(p.Addr)
+			if splitErr != nil {
+				return nil, fmt.Errorf("socks5: relay host is unspecified and proxy address is invalid: %w", splitErr)
+			}
+			if pip := net.ParseIP(proxyHost); pip != nil {
+				ip = pip
+			} else {
+				raddr, resolveErr := net.ResolveUDPAddr("udp", net.JoinHostPort(proxyHost, strconv.Itoa(port)))
+				if resolveErr != nil {
+					return nil, fmt.Errorf("socks5: resolve relay host %q: %w", proxyHost, resolveErr)
+				}
+				return raddr, nil
+			}
+		}
+		return &net.UDPAddr{IP: ip, Port: port}, nil
+	}
+	raddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(host, strconv.Itoa(port)))
+	if err != nil {
+		return nil, fmt.Errorf("socks5: resolve relay %q: %w", host, err)
+	}
+	return raddr, nil
+}
+
+func readSocks5Addr(conn net.Conn, atyp byte) (string, int, error) {
+	var host string
+	switch atyp {
+	case socks5ATYPIPv4:
+		b := make([]byte, 4)
+		if _, err := io.ReadFull(conn, b); err != nil {
+			return "", 0, fmt.Errorf("socks5 bound address: %w", err)
+		}
+		host = net.IP(b).String()
+	case socks5ATYPIPv6:
+		b := make([]byte, 16)
+		if _, err := io.ReadFull(conn, b); err != nil {
+			return "", 0, fmt.Errorf("socks5 bound address: %w", err)
+		}
+		host = net.IP(b).String()
+	case socks5ATYPDomain:
+		var l [1]byte
+		if _, err := io.ReadFull(conn, l[:]); err != nil {
+			return "", 0, fmt.Errorf("socks5 bound domain length: %w", err)
+		}
+		b := make([]byte, int(l[0]))
+		if _, err := io.ReadFull(conn, b); err != nil {
+			return "", 0, fmt.Errorf("socks5 bound domain: %w", err)
+		}
+		host = string(b)
+	default:
+		return "", 0, fmt.Errorf("socks5: unsupported bound address type %d", atyp)
+	}
+	var pb [2]byte
+	if _, err := io.ReadFull(conn, pb[:]); err != nil {
+		return "", 0, fmt.Errorf("socks5 bound port: %w", err)
+	}
+	return host, int(binary.BigEndian.Uint16(pb[:])), nil
 }
