@@ -194,17 +194,19 @@ class Sampler(threading.Thread):
         self.stats_port = stats_port
         self.interval = interval
         self.samples: List[Dict[str, Optional[float]]] = []
-        self._stop = threading.Event()
+        # Do not name this ``_stop``: threading.Thread has an internal
+        # ``_stop`` method on Python 3.10 that join() calls.
+        self._stop_event = threading.Event()
 
     def run(self) -> None:
-        while not self._stop.wait(self.interval):
+        while not self._stop_event.wait(self.interval):
             try:
                 self.samples.append(snapshot(self.pid, self.stats_port))
             except Exception:  # noqa: BLE001 - sampling is observational
                 continue
 
     def stop(self) -> Dict[str, Optional[float]]:
-        self._stop.set()
+        self._stop_event.set()
         self.join(timeout=2)
         maxima: Dict[str, Optional[float]] = {
             "goroutines": None,
@@ -400,6 +402,9 @@ def start_gateway(
     proxy_lines: List[str],
 ) -> Dict[str, Any]:
     config_path = write_config(tmp, name, **config_overrides)
+    # Read the audit path before spawning so a config error cannot leak a
+    # gateway process that was already started.
+    audit_path = json.loads(config_path.read_text(encoding="utf-8"))["audit"]["path"]
     if proxy_lines:
         proxies_path = tmp / f"{name}-proxies.txt"
         proxies_path.write_text("\n".join(proxy_lines) + "\n", encoding="utf-8")
@@ -434,7 +439,6 @@ def start_gateway(
     except Exception:
         process.stop()
         raise
-    audit_path = json.loads(config_path.read_text(encoding="utf-8"))["audit"]["path"]
     return {
         "process": process,
         "gateway_port": gateway_port,
