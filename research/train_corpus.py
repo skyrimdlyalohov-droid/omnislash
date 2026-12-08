@@ -1,15 +1,20 @@
 #!/usr/bin/env python3
 """Deterministic offline warmup corpus for the OmniSlash inference brain.
 
-The trainer never opens a socket. It reads archived daemon JSONL (never
-``runs/active/*``), tolerantly reads optional local reference directories
+The default trainer never opens a socket. It reads archived daemon JSONL
+(never ``runs/active/*``), tolerantly reads optional local reference directories
 (nuclei templates, PayloadsAllTheThings, PortSwigger notes and HAR captures),
 adds a deterministic parser/WAF scenario corpus, and fits the same models used
 by the online loop: ExperienceLearner, MPSInteractionModel, CFR+, SCM, DMRG and
 the two proof builders. All inputs are local files and all outputs are stable
 for the same corpus, so a warmup can be replayed and diffed.
 
-Stdlib only. No network, Docker, Node.js or operator commands.
+Network access is opt-in only: the separate ``--fetch-public`` CLI action may
+download the four public corpora into ``state/public_corpora`` and caches them.
+``train_corpus()`` itself never dials out.
+
+Stdlib only. No network, Docker, Node.js or operator commands in the default
+path.
 """
 
 from __future__ import annotations

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-		"os"
+	"os"
 	"runtime"
 	"sort"
 	"sync"
@@ -78,10 +78,10 @@ func TestIndustryDeterministicBytes(t *testing.T) {
 	}
 
 	emitJSON(t, map[string]interface{}{
-		"test":               "TestIndustryDeterministicBytes",
-		"deterministic":      true,
-		"framing_modes_ok":   len(modes),
-		"split_bytes_match":  true,
+		"test":                 "TestIndustryDeterministicBytes",
+		"deterministic":        true,
+		"framing_modes_ok":     len(modes),
+		"split_bytes_match":    true,
 		"split_payload_intact": true,
 	})
 }
@@ -179,13 +179,13 @@ func TestIndustryObfuscationTailLatency(t *testing.T) {
 			"p99":   percentile(latencies, 99),
 			"p99.9": percentile(latencies, 99.9),
 		},
-		"samples":            len(latencies),
-		"workers":            workers,
+		"samples":             len(latencies),
+		"workers":             workers,
 		"proxy_rotation_keys": 4,
-		"singleflight_calls": sfCalls,
-		"goroutines_before":  goroutinesBefore,
-		"goroutines_after":   goroutinesAfter,
-		"goroutine_leak":     goroutinesAfter > goroutinesBefore+workers+5,
+		"singleflight_calls":  sfCalls,
+		"goroutines_before":   goroutinesBefore,
+		"goroutines_after":    goroutinesAfter,
+		"goroutine_leak":      goroutinesAfter > goroutinesBefore+workers+5,
 	}
 	emitJSON(t, res)
 	if res["goroutine_leak"].(bool) {

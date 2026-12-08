@@ -543,10 +543,10 @@ func (c *recordingSplitConn) Write(b []byte) (int, error) {
 	}
 	return len(b), nil
 }
-func (c *recordingSplitConn) Close() error                     { return c.conn.Close() }
-func (c *recordingSplitConn) LocalAddr() net.Addr              { return c.conn.LocalAddr() }
-func (c *recordingSplitConn) RemoteAddr() net.Addr             { return c.conn.RemoteAddr() }
-func (c *recordingSplitConn) SetDeadline(t time.Time) error   { return c.conn.SetDeadline(t) }
+func (c *recordingSplitConn) Close() error                       { return c.conn.Close() }
+func (c *recordingSplitConn) LocalAddr() net.Addr                { return c.conn.LocalAddr() }
+func (c *recordingSplitConn) RemoteAddr() net.Addr               { return c.conn.RemoteAddr() }
+func (c *recordingSplitConn) SetDeadline(t time.Time) error      { return c.conn.SetDeadline(t) }
 func (c *recordingSplitConn) SetReadDeadline(t time.Time) error  { return c.conn.SetReadDeadline(t) }
 func (c *recordingSplitConn) SetWriteDeadline(t time.Time) error { return c.conn.SetWriteDeadline(t) }
 func (c *recordingSplitConn) SetNoDelay(noDelay bool) error {

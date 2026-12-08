@@ -280,9 +280,9 @@ const (
 	MutationChunkBoundaryExt   = MutationMode(obfuscation.FramingChunkBoundary)
 
 	// WAF-evasion framing mutations used by mutation fallback. Opt-in only.
-	MutationTETab          MutationMode = "te_tab"
-	MutationTEXChunked     MutationMode = "te_xchunked"
-	MutationCLLeadingZero  MutationMode = "cl_leading_zero"
+	MutationTETab         MutationMode = "te_tab"
+	MutationTEXChunked    MutationMode = "te_xchunked"
+	MutationCLLeadingZero MutationMode = "cl_leading_zero"
 )
 
 var mutationModeOrder = []MutationMode{
@@ -635,12 +635,16 @@ func mutateCLLeadingZero(raw []byte) []byte {
 
 func mutateTESpaceBeforeColon(raw []byte) []byte {
 	at := bytes.Index(raw, requestSeparator)
-	if at < 0 { return raw }
+	if at < 0 {
+		return raw
+	}
 	head, body := raw[:at], raw[at+len(requestSeparator):]
 	lines := bytes.Split(head, []byte("\r\n"))
 	out := make([]byte, 0, len(raw)+1)
 	for i, line := range lines {
-		if i > 0 { out = append(out, '\r', '\n') }
+		if i > 0 {
+			out = append(out, '\r', '\n')
+		}
 		colon := bytes.IndexByte(line, ':')
 		if colon > 0 && asciiEqualFold(line[:colon], []byte("Transfer-Encoding")) {
 			out = append(out, line[:colon]...)
@@ -656,7 +660,9 @@ func mutateTESpaceBeforeColon(raw []byte) []byte {
 
 func mutateTEValueTab(raw []byte) []byte {
 	return rewriteRequestHeaders(raw, func(key, value []byte) ([]byte, []byte) {
-		if !asciiEqualFold(key, []byte("Transfer-Encoding")) { return key, value }
+		if !asciiEqualFold(key, []byte("Transfer-Encoding")) {
+			return key, value
+		}
 		if bytes.HasPrefix(value, []byte(" ")) {
 			return key, append([]byte("\t"), bytes.TrimLeft(value, " ")...)
 		}
@@ -666,13 +672,17 @@ func mutateTEValueTab(raw []byte) []byte {
 
 func mutateTEDouble(raw []byte) []byte {
 	at := bytes.Index(raw, requestSeparator)
-	if at < 0 { return raw }
+	if at < 0 {
+		return raw
+	}
 	head, body := raw[:at], raw[at+len(requestSeparator):]
 	lines := bytes.Split(head, []byte("\r\n"))
 	out := make([]byte, 0, len(raw)+64)
 	inserted := false
 	for i, line := range lines {
-		if i > 0 { out = append(out, '\r', '\n') }
+		if i > 0 {
+			out = append(out, '\r', '\n')
+		}
 		out = append(out, line...)
 		colon := bytes.IndexByte(line, ':')
 		if !inserted && colon > 0 && asciiEqualFold(line[:colon], []byte("Transfer-Encoding")) {

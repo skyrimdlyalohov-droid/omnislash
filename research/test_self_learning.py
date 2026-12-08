@@ -24,6 +24,7 @@ from research.self_learning import (
     local_simulations,
     outcome_label,
     split_by_host,
+    preserve_auxiliary_models,
     trainable_outcome,
 )
 
@@ -254,6 +255,19 @@ class TestOutcomeAwareLearning(unittest.TestCase):
         self.assertEqual(strong["attempts"], cell["attempts"])
         self.assertAlmostEqual(strong["successes"], 1.0)
         self.assertGreater(strong["ema"], cell["ema"])
+
+    def test_recalibration_preserves_trainer_owned_forests(self):
+        previous = {
+            "schema": "omnislash.learned-weights/v1",
+            "gbdt_forest": {"trees": [{"leaf": True, "weight": 1.0}]},
+            "iso_forest": {"trees": [{"leaf": True, "size": 1}]},
+        }
+        fresh = ExperienceLearner(alpha=0.3).fit(local_simulations())
+        self.assertNotIn("gbdt_forest", fresh)
+        merged = preserve_auxiliary_models(previous, fresh)
+        self.assertEqual(merged["gbdt_forest"], previous["gbdt_forest"])
+        self.assertEqual(merged["iso_forest"], previous["iso_forest"])
+        self.assertEqual(merged["examples"], fresh["examples"])
 
 
 if __name__ == "__main__":

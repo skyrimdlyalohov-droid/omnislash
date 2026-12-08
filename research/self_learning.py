@@ -45,6 +45,12 @@ except ImportError:  # pragma: no cover - direct script execution
 DEFAULT_WEIGHTS_PATH = os.path.join("state", "learned_weights.json")
 WEIGHTS_SCHEMA = "omnislash.learned-weights/v1"
 
+# Auxiliary deterministic models are trained by research/train_corpus.py and
+# embedded in the same weights document. Self-learning owns the ranking cells
+# only, so a calibration pass must carry these models forward instead of
+# silently dropping them (which would neutralise MetaML in the Go daemon).
+PRESERVED_MODEL_KEYS = ("gbdt_forest", "iso_forest")
+
 DEFAULT_CANDIDATE_PATHS = [
     "/", "/resources", "/static", "/assets", "/login", "/api/status",
     "/api/health", "/api/*", "/favicon.ico",
@@ -1244,6 +1250,21 @@ def apply_online_example(
     }
 
 
+def preserve_auxiliary_models(
+    previous: Dict[str, Any], weights: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Carry trainer-owned models across a self-learning rewrite.
+
+    ``ExperienceLearner.fit`` returns only ranking cells. The GBDT and
+    isolation forests are produced by ``train_corpus`` and consumed by the Go
+    daemon, so they must survive recalibration under identical serialisation.
+    """
+    for key in PRESERVED_MODEL_KEYS:
+        if key in previous and key not in weights:
+            weights[key] = previous[key]
+    return weights
+
+
 def load_weights(path: str) -> Dict[str, Any]:
     if not os.path.exists(path):
         return {"schema": WEIGHTS_SCHEMA, "version": 1, "global": {}, "hosts": {}, "tech": {}}
@@ -1315,7 +1336,14 @@ def main() -> None:  # pragma: no cover - CLI glue
             training_jsonl=args.training_jsonl,
         )
         learner = ExperienceLearner(alpha=args.alpha, exact_weight=args.exact_weight)
+        previous: Dict[str, Any] = {}
+        if os.path.exists(weights_path):
+            try:
+                previous = load_weights(weights_path)
+            except (OSError, ValueError):
+                previous = {}
         weights = learner.fit(examples, holdout_fraction=args.holdout)
+        weights = preserve_auxiliary_models(previous, weights)
         save_weights(weights, weights_path)
         print(json.dumps({
             "examples": len(examples),

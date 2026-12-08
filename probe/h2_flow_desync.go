@@ -48,10 +48,37 @@ func (p *H2FlowDesyncProbe) attempts() int {
 }
 func (p *H2FlowDesyncProbe) mode() string {
 	m := strings.ToLower(strings.TrimSpace(p.Mode))
+	m = strings.ReplaceAll(m, "_", "-")
 	if m == "" {
 		return "window-stall"
 	}
 	return m
+}
+
+func (p *H2FlowDesyncProbe) validateMode(mode string) error {
+	switch mode {
+	case "window-stall", "settings-jitter":
+		return nil
+	default:
+		return fmt.Errorf("probe: unsupported h2-flow-desync mode %q", mode)
+	}
+}
+
+// jitterSettings returns two SETTINGS payloads with conflicting flow-control
+// parameters. Sending them around the request window probes whether the peer
+// applies window updates atomically or permits a transient zero-window state.
+func jitterSettings() ([]http2.Setting, []http2.Setting) {
+	first := []http2.Setting{
+		{ID: http2.SettingInitialWindowSize, Val: 0},
+		{ID: http2.SettingMaxConcurrentStreams, Val: 1},
+		{ID: http2.SettingMaxFrameSize, Val: 16384},
+	}
+	second := []http2.Setting{
+		{ID: http2.SettingInitialWindowSize, Val: 65535},
+		{ID: http2.SettingMaxConcurrentStreams, Val: 1<<31 - 1},
+		{ID: http2.SettingMaxFrameSize, Val: 16384},
+	}
+	return first, second
 }
 
 func (p *H2FlowDesyncProbe) dial(ctx context.Context, source ConnSource) (net.Conn, error) {
@@ -81,6 +108,9 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		path = target.RequestPath()
 	}
 	mode := p.mode()
+	if err := p.validateMode(mode); err != nil {
+		return nil, err
+	}
 	hold := p.Hold
 	if hold <= 0 {
 		hold = 200 * time.Millisecond
@@ -174,7 +204,7 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			}
 			if signal && w2.Source != "proxy_noise" {
 				e.addFinding(Finding{Kind: "h2_flow_timing_shift", Confidence: ConfidenceMedium,
-					Detail: fmt.Sprintf("shift_ms=%.2f w2=%.4f src=%s", shift, w2.W2Sq, w2.Source), Score: clamp01(mathAbs(shift)/maxFloat(anomalyMS, 1))})
+					Detail: fmt.Sprintf("shift_ms=%.2f w2=%.4f src=%s", shift, w2.W2Sq, w2.Source), Score: clamp01(mathAbs(shift) / maxFloat(anomalyMS, 1))})
 				e.res.TimingDivergence = "h2_window_stall"
 				confirmed = true
 			}
@@ -184,7 +214,11 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		}
 	}
 	e.res.Mutation = "h2_flow/" + mode
-	e.res.Burst = &Burst{Mode: "h2-window-pacer", HoldMS: float64(hold.Microseconds()) / 1000.0, Requests: 1}
+	burstMode := "h2-window-pacer"
+	if mode == "settings-jitter" {
+		burstMode = "h2-settings-jitter"
+	}
+	e.res.Burst = &Burst{Mode: burstMode, HoldMS: float64(hold.Microseconds()) / 1000.0, Requests: 1}
 	if e.res.ParserDivergence == "" {
 		if confirmed {
 			e.res.ParserDivergence = string(ParserFEClosedBEWaiting)
@@ -203,6 +237,11 @@ func (p *H2FlowDesyncProbe) robustAlphaOrDefault() float64 {
 }
 
 func (p *H2FlowDesyncProbe) runFlowCase(ctx context.Context, conn net.Conn, e *exec, tun *h2Tunnel, mode, authority, path string, hold, idle time.Duration) (*h2StreamResponse, error) {
+	if mode == "settings-jitter" {
+		if err := p.writeJitterSettings(ctx, tun, hold); err != nil {
+			return nil, err
+		}
+	}
 	// Send HEADERS with END_HEADERS but no END_STREAM.
 	var hb bytes.Buffer
 	enc := hpack.NewEncoder(&hb)
@@ -236,6 +275,28 @@ func (p *H2FlowDesyncProbe) runFlowCase(ctx context.Context, conn net.Conn, e *e
 		return nil, err
 	}
 	return tun.readStream(ctx, tun.nextID, idle)
+}
+
+func (p *H2FlowDesyncProbe) writeJitterSettings(ctx context.Context, tun *h2Tunnel, hold time.Duration) error {
+	first, second := jitterSettings()
+	if err := tun.control(func(fr *http2.Framer) error {
+		return fr.WriteSettings(first...)
+	}); err != nil {
+		return fmt.Errorf("probe: h2 settings-jitter first frame: %w", err)
+	}
+	delay := hold
+	if delay <= 0 || delay > 250*time.Millisecond {
+		delay = 50 * time.Millisecond
+	}
+	if err := sleepContext(ctx, delay); err != nil {
+		return err
+	}
+	if err := tun.control(func(fr *http2.Framer) error {
+		return fr.WriteSettings(second...)
+	}); err != nil {
+		return fmt.Errorf("probe: h2 settings-jitter second frame: %w", err)
+	}
+	return nil
 }
 
 func zeroCentered(v []float64) []float64 {

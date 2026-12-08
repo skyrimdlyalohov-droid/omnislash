@@ -128,7 +128,7 @@ func TestIndustryDifferentialParserReplay(t *testing.T) {
 
 	// Build a minimal result with significant finding and exact bytes
 	res := &probe.Result{
-		Probe: "CL.TE",
+		Probe:  "CL.TE",
 		Target: "lab.local:8080",
 		Responses: []probe.Response{
 			{Status: 200, Body: "ok"},
@@ -186,17 +186,17 @@ func TestIndustryDifferentialParserReplay(t *testing.T) {
 	}
 
 	emitIndustryJSON(t, map[string]interface{}{
-		"test":                 "TestIndustryDifferentialParserReplay",
+		"test":                  "TestIndustryDifferentialParserReplay",
 		"differential_detected": differentialDetected,
-		"strict_status":        strictStatus,
-		"strict_err":           fmt.Sprintf("%v", strictErr),
-		"tolerant_status":      tolerantStatus,
-		"tolerant_err":         fmt.Sprintf("%v", tolerantErr),
-		"http_exported":        exported,
-		"exported_path":        exportedPath,
-		"replay_fidelity_pct":  replayFidelity,
-		"replay_total":         replayTotal,
-		"replay_ok":            replayOK,
+		"strict_status":         strictStatus,
+		"strict_err":            fmt.Sprintf("%v", strictErr),
+		"tolerant_status":       tolerantStatus,
+		"tolerant_err":          fmt.Sprintf("%v", tolerantErr),
+		"http_exported":         exported,
+		"exported_path":         exportedPath,
+		"replay_fidelity_pct":   replayFidelity,
+		"replay_total":          replayTotal,
+		"replay_ok":             replayOK,
 	})
 	if !differentialDetected {
 		t.Fatalf("expected differential detection strict=%d err=%v tolerant=%d err=%v", strictStatus, strictErr, tolerantStatus, tolerantErr)

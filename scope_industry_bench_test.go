@@ -46,7 +46,7 @@ func TestIndustryScopeSSRFRebinding0Byte(t *testing.T) {
 	}
 	defer forbiddenLn.Close()
 	forbiddenAddr := forbiddenLn.Addr().String()
-	
+
 	go func() {
 		for {
 			c, err := forbiddenLn.Accept()

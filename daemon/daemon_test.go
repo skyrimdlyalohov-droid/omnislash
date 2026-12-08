@@ -205,6 +205,9 @@ func TestBuildProbeTypes(t *testing.T) {
 		{"race", "race/single-packet"},
 		{"h2race", "race/h2-last-frame"},
 		{"h2-tunnel", "cache/h2-request-tunnel"},
+		{"pause-desync", "desync-pause/0cl"},
+		{"h2c-smuggle", "h2c-smuggle"},
+		{"h2-flow-desync", "h2-flow-desync"},
 	}
 	for _, tc := range cases {
 		j := JobConfig{Name: "x", Target: TargetConfig{Addr: "a:1"}, Probe: tc.probe}

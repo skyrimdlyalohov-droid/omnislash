@@ -142,13 +142,13 @@ func TestIndustryMetaMLTailLatencyAndGoroutines(t *testing.T) {
 			"p99":   percentileFloat(latencies, 99),
 			"p99.9": percentileFloat(latencies, 99.9),
 		},
-		"samples":            len(latencies),
-		"workers":            workers,
+		"samples":             len(latencies),
+		"workers":             workers,
 		"proxy_rotation_keys": 4,
-		"singleflight_execs": sfExec.Load(),
-		"goroutines_before":  goroutinesBefore,
-		"goroutines_after":   goroutinesAfter,
-		"goroutine_leak":     goroutinesAfter > goroutinesBefore+workers+8,
+		"singleflight_execs":  sfExec.Load(),
+		"goroutines_before":   goroutinesBefore,
+		"goroutines_after":    goroutinesAfter,
+		"goroutine_leak":      goroutinesAfter > goroutinesBefore+workers+8,
 	}
 	emitIndustryJSON(t, res)
 	if res["goroutine_leak"].(bool) {
