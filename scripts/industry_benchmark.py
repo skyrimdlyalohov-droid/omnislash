@@ -173,16 +173,159 @@ def _gen_traps(rng: random.Random, n: int) -> List[Dict[str, Any]]:
     return out
 
 
+def _gen_adversarial_positives(rng: random.Random, n: int) -> List[Dict[str, Any]]:
+    """True bugs that sit near the noise floor or masquerade as benign traffic.
+
+    These are still real positive labels, but the signal is weak, confined to a
+    single channel, buried under heavy confounders, or shaped like a WAF stub.
+    A benchmark that only rewards strong-signal synthetic cases hides the real
+    ceiling of the detector.
+    """
+    out = []
+    kinds = ["weak_signal", "single_channel", "confounded", "boundary", "waf_mimic"]
+    for i in range(n):
+        kind = kinds[i % len(kinds)]
+        base = {name: rng.uniform(0.0, 0.12) for name in FEATURE_NAMES}
+        if kind == "weak_signal":
+            base.update({
+                "w2_shape_score": rng.uniform(0.25, 0.5),
+                "mdl_delta_bits": rng.uniform(0.2, 0.45),
+                "jsd_tokens": rng.uniform(0.2, 0.45),
+                "tda_max_persistence": rng.uniform(0.2, 0.5),
+            })
+        elif kind == "single_channel":
+            channel = rng.choice(["w2_shape_score", "mdl_delta_bits", "jsd_tokens", "tda_max_persistence"])
+            base[channel] = rng.uniform(0.7, 1.4)
+        elif kind == "confounded":
+            base.update({
+                "w2_shape_score": rng.uniform(0.3, 0.6),
+                "mdl_delta_bits": rng.uniform(0.25, 0.5),
+                "jsd_tokens": rng.uniform(0.25, 0.5),
+                "tda_max_persistence": rng.uniform(0.3, 0.6),
+                "hinf_baseline_ms": rng.uniform(0.8, 2.2),
+                "mahalanobis_d": rng.uniform(0.8, 2.0),
+                "bell_chsh_s": rng.uniform(0.5, 1.5),
+                "koopman_period_ms": rng.uniform(0.4, 1.2),
+            })
+        elif kind == "boundary":
+            for k in ["w2_shape_score", "mdl_delta_bits", "jsd_tokens", "tda_max_persistence"]:
+                base[k] = rng.uniform(0.35, 0.55)
+        else:  # waf_mimic: a real bug whose response looks like a low-signal stub
+            base.update({
+                "w2_location_ms": rng.uniform(0.3, 0.7),
+                "w2_shape_score": rng.uniform(0.1, 0.35),
+                "hinf_baseline_ms": rng.uniform(0.4, 1.2),
+                "mahalanobis_d": rng.uniform(0.3, 1.0),
+            })
+        out.append({"telemetry": _make_telemetry(base), "label": 1, "kind": "adv_" + kind})
+    return out
+
+
+def _gen_adversarial_negatives(rng: random.Random, n: int) -> List[Dict[str, Any]]:
+    """Benign flows that excite the same signal channels as a real bug.
+
+    Proxy jitter, legitimate chunked uploads, slow backends and heavy-tailed
+    latency all raise the W2/MDL/JSD/TDA coordinates. If the detector scores
+    them as attacks, that is exactly the false positive a real deployment sees.
+    """
+    out = []
+    kinds = ["proxy_jitter", "benign_chunked", "slow_backend", "boundary_negative", "pareto_tail"]
+    for i in range(n):
+        kind = kinds[i % len(kinds)]
+        base = {name: rng.uniform(0.0, 0.12) for name in FEATURE_NAMES}
+        if kind == "proxy_jitter":
+            base.update({
+                "w2_location_ms": rng.uniform(0.6, 1.8),
+                "w2_scale_ms": rng.uniform(0.5, 1.5),
+                "w2_shape_score": rng.uniform(0.4, 0.9),
+                "hinf_baseline_ms": rng.uniform(0.5, 1.5),
+            })
+        elif kind == "benign_chunked":
+            base.update({
+                "mdl_delta_bits": rng.uniform(0.4, 0.8),
+                "jsd_tokens": rng.uniform(0.4, 0.9),
+                "bdm_score": rng.uniform(0.3, 0.7),
+            })
+        elif kind == "slow_backend":
+            base.update({
+                "tda_max_persistence": rng.uniform(0.4, 0.9),
+                "tda_beta1": rng.uniform(0.2, 0.6),
+                "granger_f_stat": rng.uniform(0.3, 0.8),
+            })
+        elif kind == "boundary_negative":
+            for k in ["w2_shape_score", "mdl_delta_bits", "jsd_tokens", "tda_max_persistence"]:
+                base[k] = rng.uniform(0.3, 0.5)
+        else:  # pareto_tail: heavy-tailed latency spilling into signal channels
+            base["w2_shape_score"] = min(abs(rng.gauss(0, 0.5)), 1.2)
+            base["w2_location_ms"] = min(abs(rng.gauss(0, 0.6)), 1.5)
+            base["hinf_baseline_ms"] = min(abs(rng.gauss(0, 0.8)), 2.0)
+        out.append({"telemetry": _make_telemetry(base), "label": 0, "kind": "adv_" + kind})
+    return out
+
+
+def _confusion_for(bf: "LogBayesFactor", cf: "ConfounderFilter",
+                   items: Sequence[Dict[str, Any]], threshold: float) -> Tuple[Dict[str, int], Dict[str, Dict[str, int]]]:
+    tp = fp = tn = fn = 0
+    per_kind: Dict[str, Dict[str, int]] = {}
+    for item in items:
+        x6 = cf.filter(extract_telemetry_features_6(item["telemetry"]))
+        pred = 1 if bf.score(x6) >= threshold else 0
+        actual = item["label"]
+        kind = item["kind"]
+        per_kind.setdefault(kind, {"tp": 0, "fp": 0, "tn": 0, "fn": 0})
+        if pred == 1 and actual == 1:
+            tp += 1
+            per_kind[kind]["tp"] += 1
+        elif pred == 1 and actual == 0:
+            fp += 1
+            per_kind[kind]["fp"] += 1
+        elif pred == 0 and actual == 0:
+            tn += 1
+            per_kind[kind]["tn"] += 1
+        else:
+            fn += 1
+            per_kind[kind]["fn"] += 1
+    return {"tp": tp, "fp": fp, "tn": tn, "fn": fn}, per_kind
+
+
+def _metrics_for(confusion: Dict[str, int]) -> Dict[str, float]:
+    tp, fp = confusion["tp"], confusion["fp"]
+    tn, fn = confusion["tn"], confusion["fn"]
+    tpr = tp / (tp + fn) if (tp + fn) > 0 else 0.0
+    fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
+    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
+    recall = tpr
+    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
+    return {
+        "TPR": round(tpr, 6),
+        "FPR": round(fpr, 6),
+        "Precision": round(precision, 6),
+        "Recall": round(recall, 6),
+        "F1": round(f1, 6),
+        "Youden_J": round(tpr - fpr, 6),
+    }
+
+
 def run_standard_1_owasp(seed: int = 7) -> Dict[str, Any]:
     rng = random.Random(seed)
     n_per_class = 200
-    positives = _gen_true_positives(rng, n_per_class)
-    traps = _gen_traps(rng, n_per_class)
-    # Shuffle combined dataset deterministically
+    n_adversarial = 200
+
+    easy_pos = _gen_true_positives(rng, n_per_class)
+    easy_neg = _gen_traps(rng, n_per_class)
+    for item in easy_pos + easy_neg:
+        item["stratum"] = "easy"
+    adv_pos = _gen_adversarial_positives(rng, n_adversarial)
+    adv_neg = _gen_adversarial_negatives(rng, n_adversarial)
+    for item in adv_pos + adv_neg:
+        item["stratum"] = "adversarial"
+
+    positives = easy_pos + adv_pos
+    traps = easy_neg + adv_neg
     dataset = positives + traps
     rng.shuffle(dataset)
 
-    # Split: 60% train, 40% test (stratified by label)
+    # Split: 60% train, 40% test (stratified by label, both strata together).
     pos = [d for d in dataset if d["label"] == 1]
     neg = [d for d in dataset if d["label"] == 0]
     rng.shuffle(pos)
@@ -197,14 +340,15 @@ def run_standard_1_owasp(seed: int = 7) -> Dict[str, Any]:
     cf = ConfounderFilter(enabled=True)
     bf = LogBayesFactor(dim=6, seed=seed)
 
-    # Train
+    # Train on both strata so the threshold sees the noisy ceiling, not just
+    # the easy synthetic core.
     for item in train:
         x6 = extract_telemetry_features_6(item["telemetry"])
         x6 = cf.filter(x6)
         y = 1 if item["label"] == 1 else -1
         bf.fit_one(x6, y)
 
-    # Calibrate threshold on training set (maximize Youden J)
+    # Calibrate threshold on training set (maximize Youden J).
     train_scores = []
     for item in train:
         x6 = cf.filter(extract_telemetry_features_6(item["telemetry"]))
@@ -221,35 +365,19 @@ def run_standard_1_owasp(seed: int = 7) -> Dict[str, Any]:
         if j > best_j:
             best_j, threshold = j, cand
 
-    # Evaluate on test
-    tp = fp = tn = fn = 0
-    per_kind: Dict[str, Dict[str, int]] = {}
-    for item in test:
-        x6 = cf.filter(extract_telemetry_features_6(item["telemetry"]))
-        score = bf.score(x6)
-        pred = 1 if score >= threshold else 0
-        actual = item["label"]
-        kind = item["kind"]
-        per_kind.setdefault(kind, {"tp": 0, "fp": 0, "tn": 0, "fn": 0})
-        if pred == 1 and actual == 1:
-            tp += 1
-            per_kind[kind]["tp"] += 1
-        elif pred == 1 and actual == 0:
-            fp += 1
-            per_kind[kind]["fp"] += 1
-        elif pred == 0 and actual == 0:
-            tn += 1
-            per_kind[kind]["tn"] += 1
-        else:
-            fn += 1
-            per_kind[kind]["fn"] += 1
+    confusion, per_kind = _confusion_for(bf, cf, test, threshold)
+    overall = _metrics_for(confusion)
 
-    tpr = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    fpr = fp / (fp + tn) if (fp + tn) > 0 else 0.0
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-    recall = tpr
-    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-    youden_j = tpr - fpr
+    strata: Dict[str, Any] = {}
+    for name in ("easy", "adversarial"):
+        subset = [d for d in test if d.get("stratum") == name]
+        sub_conf, sub_kinds = _confusion_for(bf, cf, subset, threshold)
+        strata[name] = {
+            "test": len(subset),
+            "confusion": sub_conf,
+            "metrics": _metrics_for(sub_conf),
+            "per_kind": sub_kinds,
+        }
 
     return {
         "standard": "OWASP Benchmark Methodology",
@@ -260,18 +388,18 @@ def run_standard_1_owasp(seed: int = 7) -> Dict[str, Any]:
             "negatives": len(traps),
             "train": len(train),
             "test": len(test),
+            "easy": len(easy_pos) + len(easy_neg),
+            "adversarial": len(adv_pos) + len(adv_neg),
             "positive_kinds": ["CL.TE", "TE.CL", "H2.CL", "WCD"],
             "trap_kinds": ["cauchy_noise", "pareto_noise", "waf_400", "waf_403"],
+            "adversarial_kinds": [
+                "weak_signal", "single_channel", "confounded", "boundary", "waf_mimic",
+                "proxy_jitter", "benign_chunked", "slow_backend", "pareto_tail",
+            ],
         },
-        "confusion": {"tp": tp, "fp": fp, "tn": tn, "fn": fn},
-        "metrics": {
-            "TPR": round(tpr, 6),
-            "FPR": round(fpr, 6),
-            "Precision": round(precision, 6),
-            "Recall": round(recall, 6),
-            "F1": round(f1, 6),
-            "Youden_J": round(youden_j, 6),
-        },
+        "confusion": confusion,
+        "metrics": overall,
+        "strata": strata,
         "per_kind": per_kind,
         "threshold": threshold,
     }
@@ -530,8 +658,24 @@ def print_summary(report: Dict[str, Any]) -> None:
     lines.append("-" * 112)
 
     m1 = s1["metrics"]
-    s1_status = "PASS" if m1["TPR"] > 0 and m1["Youden_J"] > 0 else "WARN"
-    lines.append(f"{'1. OWASP (Youden J / F1)':<42} {'TPR='+_fmt_pct(m1['TPR'])+' FPR='+_fmt_pct(m1['FPR'])+' F1='+_fmt_pct(m1['F1'])+' J='+f'{m1["Youden_J"]:.4f}':<52} {s1_status:<10}")
+    easy = s1.get("strata", {}).get("easy", {}).get("metrics", {})
+    adv = s1.get("strata", {}).get("adversarial", {}).get("metrics", {})
+    # Honest gate: easy stratum must separate cleanly; adversarial stratum must
+    # beat random (J>0) but is allowed to expose the real ceiling.
+    s1_status = "PASS" if (
+        easy.get("TPR", 0) > 0.95 and easy.get("FPR", 1) < 0.10
+        and adv.get("Youden_J", -1) > 0
+        and m1["Youden_J"] > 0
+    ) else "WARN"
+    lines.append(
+        f"{'1. OWASP (Youden J / F1)':<42} "
+        f"{'TPR='+_fmt_pct(m1['TPR'])+' FPR='+_fmt_pct(m1['FPR'])+' F1='+_fmt_pct(m1['F1'])+' J='+f'{m1["Youden_J"]:.4f}':<52} {s1_status:<10}"
+    )
+    if easy and adv:
+        lines.append(
+            f"{'   easy / adversarial':<42} "
+            f"{'easy J='+f'{easy.get("Youden_J",0):.4f}'+' adv J='+f'{adv.get("Youden_J",0):.4f}'+' adv FPR='+_fmt_pct(adv.get('FPR',0)):<52} {'':<10}"
+        )
 
     m2 = s2["metrics"]
     s2_status = "PASS" if m2["deterministic"] and m2["differential_detected"] and m2["http_exported"] else "FAIL"
@@ -561,6 +705,18 @@ def print_summary(report: Dict[str, Any]) -> None:
     c = s1["confusion"]
     lines.append(f"Std1 confusion: TP={c['tp']} FP={c['fp']} TN={c['tn']} FN={c['fn']}  threshold={s1['threshold']}")
     lines.append(f"Std1 dataset: {s1['dataset']['total']} samples (train={s1['dataset']['train']}, test={s1['dataset']['test']})")
+    strata = s1.get("strata", {})
+    for name, label in (("easy", "easy  "), ("adversarial", "adv   ")):
+        sub = strata.get(name)
+        if not sub:
+            continue
+        sm = sub["metrics"]
+        sc = sub["confusion"]
+        lines.append(
+            f"Std1 {label}: TPR={_fmt_pct(sm['TPR'])} FPR={_fmt_pct(sm['FPR'])} "
+            f"F1={_fmt_pct(sm['F1'])} J={sm['Youden_J']:.4f} "
+            f"(TP={sc['tp']} FP={sc['fp']} TN={sc['tn']} FN={sc['fn']}, test={sub['test']})"
+        )
     lines.append(f"Std3 goroutines meta: {s3['meta_ml'].get('goroutines_before')}->{s3['meta_ml'].get('goroutines_after')} leak={s3['meta_ml'].get('goroutine_leak')}")
     lines.append(f"Std3 goroutines obf:  {s3['obfuscation'].get('goroutines_before')}->{s3['obfuscation'].get('goroutines_after')} leak={s3['obfuscation'].get('goroutine_leak')}")
     lines.append(f"Report: {report.get('report_path', '')}")
@@ -569,9 +725,22 @@ def print_summary(report: Dict[str, Any]) -> None:
     print("\n".join(lines))
 
 
-def main() -> int:
+def main(argv: List[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Omnislash industry benchmark")
+    parser.add_argument(
+        "--output",
+        default=os.environ.get("OMNISLASH_BENCH_REPORT", ""),
+        help="Report JSON path (default: $OMNISLASH_BENCH_REPORT or state/industry_benchmark_report.json)",
+    )
+    args = parser.parse_args(argv)
+
     repo = REPO_ROOT
-    report_path = repo / "state" / "industry_benchmark_report.json"
+    out = args.output.strip()
+    report_path = Path(out) if out else repo / "state" / "industry_benchmark_report.json"
+    if not report_path.is_absolute():
+        report_path = repo / report_path
     report_path.parent.mkdir(parents=True, exist_ok=True)
 
     started = time.time()

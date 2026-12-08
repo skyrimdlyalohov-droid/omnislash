@@ -5,6 +5,7 @@ import (
 	"math"
 	"math/rand"
 	"testing"
+	"time"
 )
 
 func TestGrangerCausalitySeparatesBackendQueueFromJitter(t *testing.T) {
@@ -91,5 +92,47 @@ func TestComputeTDAShortSeriesIsSafe(t *testing.T) {
 	summary := ComputeTDA([]float64{1, 2}, 1)
 	if summary.Beta0 != 0 || summary.Beta1 != 0 || len(summary.Pairs) != 0 {
 		t.Fatalf("short series produced topological features: %+v", summary)
+	}
+}
+
+// TestComputeTDABoundsLargeWindows pins the hard input cap: a 64/128/4096-point
+// window must be downsampled to maxTDAPoints before the cubic filtration, and
+// must stay well under the worker budget. This is the regression guard for the
+// p99 blow-up that a naive 2x window would cause.
+func TestComputeTDABoundsLargeWindows(t *testing.T) {
+	for _, n := range []int{64, 128, 512, 4096} {
+		latencies := make([]float64, n)
+		for i := range latencies {
+			latencies[i] = 100 + 20*math.Sin(float64(i)/5)
+		}
+		started := time.Now()
+		summary := ComputeTDA(latencies, 14)
+		elapsed := time.Since(started)
+
+		if got := len(summary.Points); got > maxTDAPoints {
+			t.Fatalf("n=%d: delay cloud has %d points, cap is %d", n, got, maxTDAPoints)
+		}
+		if summary.Samples != n {
+			t.Fatalf("n=%d: Samples = %d", n, summary.Samples)
+		}
+		if elapsed > 2*time.Second {
+			t.Fatalf("n=%d: ComputeTDA took %s, cap is not bounding the reducer", n, elapsed)
+		}
+	}
+}
+
+func TestDelayCloudResamplesMonotonically(t *testing.T) {
+	// A window far above the cap is sampled across its whole span, not just
+	// its prefix, so a late stall is still visible to the filtration.
+	latencies := make([]float64, 4096)
+	for i := range latencies {
+		latencies[i] = float64(i)
+	}
+	points := delayCloud(latencies)
+	if len(points) != maxTDAPoints {
+		t.Fatalf("delayCloud returned %d points, want %d", len(points), maxTDAPoints)
+	}
+	if first, last := points[0][0], points[len(points)-1][0]; first != 0 || last < float64(len(latencies)-maxTDAPoints) {
+		t.Fatalf("sampling did not cover the window: first=%v last=%v", first, last)
 	}
 }

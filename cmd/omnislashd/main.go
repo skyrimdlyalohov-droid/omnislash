@@ -32,6 +32,10 @@ import (
 
 var version = "0.1.0"
 
+// notifyContext is the signal-aware context constructor used by run(). Tests
+// override it to exercise the shutdown path without sending OS signals.
+var notifyContext = signal.NotifyContext
+
 func main() {
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
@@ -39,37 +43,57 @@ func main() {
 	}
 }
 
-func run() error {
-	var (
-		configPath    = flag.String("config", "", "daemon config file")
-		once          = flag.Bool("once", false, "run every job once and exit")
-		jobName       = flag.String("job", "", "run only this job once and exit")
-		jobPrefix     = flag.String("job-prefix", "", "run all jobs whose names start with this prefix, sequentially, then exit")
-		logLevel      = flag.String("log-level", "info", "debug|info|warn|error")
-		versionOut    = flag.Bool("version", false, "print version")
-		onlineFlag    = flag.String("online-learning", "", "override config online_learning (true|false)")
-		orchestrator  = flag.Bool("orchestrator", false, "enable the top-level Go FSM / Thompson orchestrator")
-		fullAuto      = flag.Bool("full-auto", false, "run the safety-gated recon -> learn -> controlled attack pipeline")
-		forceImpact   = flag.Bool("force-impact", false, "allow full-auto escalation to impact paths such as /pay or /admin")
-		playbookPaths []string
-	)
-	flag.Func("playbook", "curated playbook case JSON; seeds experience with a provenance-tagged prior (repeatable)", func(path string) error {
-		playbookPaths = append(playbookPaths, path)
+// options is the parsed command line. It is a plain struct so flag parsing and
+// validation can be exercised without spawning the daemon.
+type options struct {
+	configPath    string
+	once          bool
+	jobName       string
+	jobPrefix     string
+	logLevel      string
+	versionOut    bool
+	onlineFlag    string
+	orchestrator  bool
+	fullAuto      bool
+	forceImpact   bool
+	playbookPaths []string
+}
+
+// parseOptions binds a fresh FlagSet to opts so tests can call it repeatedly
+// without touching the global flag.CommandLine.
+func parseOptions(args []string) (*options, error) {
+	opts := &options{}
+	fs := flag.NewFlagSet("omnislashd", flag.ContinueOnError)
+	fs.StringVar(&opts.configPath, "config", "", "daemon config file")
+	fs.BoolVar(&opts.once, "once", false, "run every job once and exit")
+	fs.StringVar(&opts.jobName, "job", "", "run only this job once and exit")
+	fs.StringVar(&opts.jobPrefix, "job-prefix", "", "run all jobs whose names start with this prefix, sequentially, then exit")
+	fs.StringVar(&opts.logLevel, "log-level", "info", "debug|info|warn|error")
+	fs.BoolVar(&opts.versionOut, "version", false, "print version")
+	fs.StringVar(&opts.onlineFlag, "online-learning", "", "override config online_learning (true|false)")
+	fs.BoolVar(&opts.orchestrator, "orchestrator", false, "enable the top-level Go FSM / Thompson orchestrator")
+	fs.BoolVar(&opts.fullAuto, "full-auto", false, "run the safety-gated recon -> learn -> controlled attack pipeline")
+	fs.BoolVar(&opts.forceImpact, "force-impact", false, "allow full-auto escalation to impact paths such as /pay or /admin")
+	fs.Func("playbook", "curated playbook case JSON; seeds experience with a provenance-tagged prior (repeatable)", func(path string) error {
+		opts.playbookPaths = append(opts.playbookPaths, path)
 		return nil
 	})
-	flag.Parse()
-	if *versionOut {
-		fmt.Println("omnislashd", version)
-		return nil
+	if err := fs.Parse(args); err != nil {
+		return nil, err
 	}
-	if *configPath == "" {
+	return opts, nil
+}
+
+// validate enforces the mutually exclusive run modes before any socket opens.
+func (o *options) validate() error {
+	if o.configPath == "" {
 		return errors.New("omnislashd: -config is required")
 	}
-	if *fullAuto && (*jobName != "" || *once || *jobPrefix != "") {
+	if o.fullAuto && (o.jobName != "" || o.once || o.jobPrefix != "") {
 		return errors.New("omnislashd: -full-auto cannot be combined with -job, -job-prefix or -once")
 	}
 	oneShot := 0
-	for _, set := range []bool{*jobName != "", *jobPrefix != "", *once} {
+	for _, set := range []bool{o.jobName != "", o.jobPrefix != "", o.once} {
 		if set {
 			oneShot++
 		}
@@ -77,27 +101,53 @@ func run() error {
 	if oneShot > 1 {
 		return errors.New("omnislashd: choose exactly one of -job, -job-prefix or -once")
 	}
-	if *forceImpact && !*fullAuto {
+	if o.forceImpact && !o.fullAuto {
 		return errors.New("omnislashd: -force-impact requires -full-auto")
 	}
+	return nil
+}
 
-	logger := newLogger(*logLevel)
-	cfg, err := daemon.LoadConfig(*configPath)
+// applyOnlineFlag overrides cfg.OnlineLearning from -online-learning. A value
+// that is not a bool is rejected rather than silently ignored.
+func applyOnlineFlag(cfg *daemon.Config, value string) error {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return fmt.Errorf("omnislashd: invalid -online-learning value %q: %w", value, err)
+	}
+	cfg.OnlineLearning = &enabled
+	return nil
+}
+
+func run() error {
+	opts, err := parseOptions(os.Args[1:])
 	if err != nil {
 		return err
 	}
-	if *fullAuto {
+	if opts.versionOut {
+		fmt.Println("omnislashd", version)
+		return nil
+	}
+	if err := opts.validate(); err != nil {
+		return err
+	}
+
+	logger := newLogger(opts.logLevel)
+	cfg, err := daemon.LoadConfig(opts.configPath)
+	if err != nil {
+		return err
+	}
+	if opts.fullAuto {
 		cfg.FullAuto.Enabled = true
 	}
-	if *forceImpact {
+	if opts.forceImpact {
 		cfg.FullAuto.ForceImpact = true
 	}
-	if value := strings.TrimSpace(*onlineFlag); value != "" {
-		enabled, err := strconv.ParseBool(value)
-		if err != nil {
-			return fmt.Errorf("omnislashd: invalid -online-learning value %q: %w", value, err)
-		}
-		cfg.OnlineLearning = &enabled
+	if err := applyOnlineFlag(cfg, opts.onlineFlag); err != nil {
+		return err
 	}
 	transport, err := omnislash.LoadConfig(cfg.OmnislashConfig)
 	if err != nil {
@@ -145,11 +195,11 @@ func run() error {
 		ui.AuditPaths = []string{cfg.LogFile}
 	}
 	d.SetUI(ui)
-	if *orchestrator {
+	if opts.orchestrator {
 		d.EnableOrchestrator()
 		logger.Info("top-level orchestrator enabled", "beta_source", cfg.OnlinePaths.WeightsPath)
 	}
-	for _, path := range playbookPaths {
+	for _, path := range opts.playbookPaths {
 		caseFile, err := playbook.Load(path)
 		if err != nil {
 			return err
@@ -158,7 +208,7 @@ func run() error {
 		logger.Info("playbook loaded", "path", path, "id", caseFile.ID, "provenance", caseFile.Provenance.Kind)
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	// Resolve the run's unique hosts before the first job gets a context. A
@@ -213,7 +263,7 @@ func run() error {
 		}
 	}
 
-	if *fullAuto {
+	if opts.fullAuto {
 		if err := d.EnableFullAuto(); err != nil {
 			return err
 		}
@@ -225,8 +275,8 @@ func run() error {
 		return nil
 	}
 
-	if *jobPrefix != "" {
-		outcomes, err := d.RunJobPrefix(ctx, *jobPrefix)
+	if opts.jobPrefix != "" {
+		outcomes, err := d.RunJobPrefix(ctx, opts.jobPrefix)
 		if err != nil {
 			return err
 		}
@@ -240,10 +290,10 @@ func run() error {
 		return nil
 	}
 
-	if *jobName != "" || *once {
+	if opts.jobName != "" || opts.once {
 		var outcomes []daemon.Outcome
-		if *jobName != "" {
-			out, err := d.RunJob(ctx, *jobName)
+		if opts.jobName != "" {
+			out, err := d.RunJob(ctx, opts.jobName)
 			if err != nil {
 				return err
 			}

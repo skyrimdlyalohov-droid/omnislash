@@ -113,6 +113,12 @@ func residualSumSquares(design [][]float64, targets []float64) (float64, bool) {
 }
 
 const (
+	// maxTDAPoints is a hard bound on the delay cloud. The Vietoris-Rips
+	// filtration is super-cubic in the number of points, so a 64/128/1024
+	// sample window must never reach the reducer directly: delayCloud
+	// resamples to at most this many points before any quadratic allocation.
+	// Worst case is ~4 ms for 32 points; anything larger is deliberately
+	// downsampled instead of blocking a worker or blowing the p99 budget.
 	maxTDAPoints      = 32
 	maxTDAEdges       = 1800
 	maxTDATriangles   = 6000

@@ -19,7 +19,10 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 ALLOWED_EXTERNAL = {"z3"}
-LOCAL_MODULE_DIRS = {"research", "osint"}
+# First-party module directories. ``scripts`` is local tooling (no packaged
+# dependencies), so a test may import the benchmark from it without being
+# mistaken for a third-party package.
+LOCAL_MODULE_DIRS = {"research", "osint", "scripts"}
 
 
 def _parse(name):

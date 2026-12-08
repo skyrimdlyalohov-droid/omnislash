@@ -26,3 +26,12 @@ __pycache__/
 /state/omnislash-start.log
 /.run/
 /.gateway-token
+
+# Runtime state (generated locally; do not commit)
+/state/online_loop_offset.json
+/state/online_status.json
+/state/online_loop_control.json
+/state/native_pair_corpus.jsonl
+/state/zero_day_vault.json
+/state/public_corpora/
+/state/*.tmp
