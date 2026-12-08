@@ -44,7 +44,23 @@ func ServeStats(ctx context.Context, addr string, pool *Pool, logger *slog.Logge
 		if uiOpts.MathRoutes != nil {
 			stats.MathRoutes = uiOpts.MathRoutes()
 		}
+		if uiOpts.ModelStatus != nil {
+			stats.ModelStatus = uiOpts.ModelStatus()
+		}
 		_ = enc.Encode(stats)
+	})
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", http.MethodGet)
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var model any
+		if uiOpts.ModelStatus != nil {
+			model = uiOpts.ModelStatus()
+		}
+		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		_, _ = w.Write([]byte(renderMetrics(pool.Stats(), model)))
 	})
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")

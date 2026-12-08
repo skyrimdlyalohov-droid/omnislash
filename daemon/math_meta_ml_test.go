@@ -181,3 +181,35 @@ func TestMetaMLLocationShiftIsNotExported(t *testing.T) {
 		t.Fatalf("quarantined location shift wrote %v", files)
 	}
 }
+
+func TestDaemonExposesIncompatibleModelStatus(t *testing.T) {
+	dir := t.TempDir()
+	weightsPath := filepath.Join(dir, "weights.json")
+	doc := `{
+  "gbdt_forest": {"base_logit": 0, "learning_rate": 0.15, "trees": [{"leaf": true, "weight": 0}]},
+  "iso_forest": {"subsample": 1, "sample_size": 1, "trees": [{"leaf": true, "height": 0, "size": 1}]},
+  "model_manifest": {"schema": "omnislash.model-manifest/v1", "model_id": "bad",
+    "gbdt_trees": 1, "iso_trees": 1, "feature_count": 17}
+}`
+	if err := os.WriteFile(weightsPath, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := testConfig(prefixJob("meta-ml-status", "ml.example.test:443"))
+	d, err := New(cfg, &orderExec{}, nil, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.reloadMetaML(weightsPath); err != nil {
+		t.Fatal(err)
+	}
+	summary, ok := d.ModelStatus().(map[string]any)
+	if !ok {
+		t.Fatalf("status type = %T", d.ModelStatus())
+	}
+	if summary["status"] != string(probe.ModelStatusNeutralIncompatible) {
+		t.Fatalf("status = %v", summary["status"])
+	}
+	if summary["model_id"] != "bad" {
+		t.Fatalf("model_id = %v", summary["model_id"])
+	}
+}

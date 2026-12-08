@@ -10,9 +10,11 @@ explicitly so Python and Go can agree to 1e-6 without retraining.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import random
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
@@ -472,3 +474,44 @@ def save_iso_forest(forest: IsolationForest, path: Path) -> None:
 def load_iso_forest(path: Path) -> IsolationForest:
     """Deserialise an isolation forest."""
     return IsolationForest.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+
+
+MODEL_MANIFEST_SCHEMA = "omnislash.model-manifest/v1"
+
+
+def _canonical_model_bytes(value: Any) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+
+
+def build_model_manifest(
+    gbdt: ShallowGBDT, iso: IsolationForest, created_at: Optional[str] = None
+) -> Dict[str, Any]:
+    """Build the integrity manifest shared with the Go loader.
+
+    The manifest is descriptive and integrity-checking, not a new model format:
+    it records the exact tree payload hashes, counts and feature contract so a
+    partially written or mismatched document is rejected instead of scored.
+    ``created_at`` is injectable so deterministic trainers emit byte-identical
+    documents across runs.
+    """
+    gbdt_payload = gbdt.to_dict()
+    iso_payload = iso.to_dict()
+    gbdt_sha = hashlib.sha256(_canonical_model_bytes(gbdt_payload)).hexdigest()
+    iso_sha = hashlib.sha256(_canonical_model_bytes(iso_payload)).hexdigest()
+    model_id = hashlib.sha256(
+        _canonical_model_bytes({"gbdt_sha256": gbdt_sha, "iso_sha256": iso_sha})
+    ).hexdigest()
+    return {
+        "schema": MODEL_MANIFEST_SCHEMA,
+        "model_id": model_id,
+        "gbdt_sha256": gbdt_sha,
+        "iso_sha256": iso_sha,
+        "gbdt_trees": len(gbdt.trees),
+        "iso_trees": len(iso.trees),
+        "feature_count": len(FEATURE_NAMES),
+        "feature_names": list(FEATURE_NAMES),
+        "created_at": created_at
+        or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }

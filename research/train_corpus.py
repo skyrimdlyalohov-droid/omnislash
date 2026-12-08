@@ -42,6 +42,7 @@ try:
         IsolationForest,
         RegressionGate,
         ShallowGBDT,
+        build_model_manifest,
         extract_telemetry_features,
         load_gbdt,
         load_iso_forest,
@@ -55,6 +56,7 @@ except ImportError:  # pragma: no cover - direct script execution
         IsolationForest,
         RegressionGate,
         ShallowGBDT,
+        build_model_manifest,
         extract_telemetry_features,
         load_gbdt,
         load_iso_forest,
@@ -791,6 +793,9 @@ def train_corpus(
 
     weights["gbdt_forest"] = gbdt.to_dict()
     weights["iso_forest"] = iso.to_dict()
+    weights["model_manifest"] = build_model_manifest(
+        gbdt, iso, created_at=DETERMINISTIC_TIMESTAMP
+    )
 
     mps, mps_updates = fit_mps(combined, seed=seed)
     cfr, cfr_stats = fit_cfr(combined)

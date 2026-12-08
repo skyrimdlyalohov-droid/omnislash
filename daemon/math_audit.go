@@ -41,7 +41,28 @@ func (d *Daemon) reloadMetaML(path string) error {
 	d.mathMu.Lock()
 	d.metaML = model
 	d.mathMu.Unlock()
+	if d.log != nil {
+		status := model.Status()
+		fields := []any{"status", string(status), "path", path}
+		if manifest := model.Manifest(); manifest != nil {
+			fields = append(fields, "model_id", manifest.ModelID,
+				"gbdt_trees", manifest.GBDTTrees, "iso_trees", manifest.ISOTrees)
+		}
+		if status == probe.ModelStatusLoaded {
+			d.log.Info("meta-ML model loaded", fields...)
+		} else {
+			d.log.Warn("meta-ML model is neutral", fields...)
+		}
+	}
 	return nil
+}
+
+// ModelStatus is the score-only manifest/health view exposed on /stats.
+func (d *Daemon) ModelStatus() any {
+	if d == nil {
+		return map[string]any{"status": string(probe.ModelStatusNeutralMissing)}
+	}
+	return d.metaModel().Summary()
 }
 
 func (d *Daemon) metaModel() *probe.MetaML {

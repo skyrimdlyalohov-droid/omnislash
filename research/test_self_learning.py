@@ -261,12 +261,14 @@ class TestOutcomeAwareLearning(unittest.TestCase):
             "schema": "omnislash.learned-weights/v1",
             "gbdt_forest": {"trees": [{"leaf": True, "weight": 1.0}]},
             "iso_forest": {"trees": [{"leaf": True, "size": 1}]},
+            "model_manifest": {"schema": "omnislash.model-manifest/v1", "model_id": "abc"},
         }
         fresh = ExperienceLearner(alpha=0.3).fit(local_simulations())
         self.assertNotIn("gbdt_forest", fresh)
         merged = preserve_auxiliary_models(previous, fresh)
         self.assertEqual(merged["gbdt_forest"], previous["gbdt_forest"])
         self.assertEqual(merged["iso_forest"], previous["iso_forest"])
+        self.assertEqual(merged["model_manifest"], previous["model_manifest"])
         self.assertEqual(merged["examples"], fresh["examples"])
 
 

@@ -197,9 +197,14 @@ omnislash check|scrape|fetch|serve|healthcheck
 omnislashd -config <daemon.json> [-once] [-job NAME] [-orchestrator] [-playbook FILE]
 ```
 
-Локальные слушатели (`serve` / `omnislashd`): `/stats`, `/status`, `/healthz`,
-`/readyz`, `/experience`, `/api/dashboard`, `/api/learning/status`,
+Локальные слушатели (`serve` / `omnislashd`): `/stats`, `/metrics`, `/status`,
+`/healthz`, `/readyz`, `/experience`, `/api/dashboard`, `/api/learning/status`,
 `/api/learning/toggle`, `/api/learning/feedback`, `/api/run`, `/api/caido/push`.
+
+`/metrics` отдаёт Prometheus-совместимые gauge/counter по пулу, circuit breaker,
+scraper и статусу meta-ML модели без per-proxy labels. В режиме `omnislashd`
+`/stats` дополнительно содержит `model_status` (manifest, `model_id`, статус
+загрузки лесов).
 
 `/api/run` fail-closed: без scope и прохождения allowlist запрос не уйдёт.
 

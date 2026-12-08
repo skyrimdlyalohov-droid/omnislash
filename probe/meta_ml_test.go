@@ -1,7 +1,10 @@
 package probe
 
 import (
+	"encoding/json"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
@@ -134,5 +137,107 @@ func BenchmarkMetaML(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = m.Run(telemetry)
+	}
+}
+
+func writeMetaMLWeights(t *testing.T, manifest map[string]any) string {
+	t.Helper()
+	gbdt := map[string]any{
+		"base_logit":    0.0,
+		"learning_rate": 0.15,
+		"trees":         []any{map[string]any{"leaf": true, "weight": 0.0}},
+	}
+	iso := map[string]any{
+		"subsample":   1,
+		"sample_size": 1,
+		"trees":       []any{map[string]any{"leaf": true, "height": 0, "size": 1}},
+	}
+	doc := map[string]any{"gbdt_forest": gbdt, "iso_forest": iso}
+	if manifest != nil {
+		doc["model_manifest"] = manifest
+	}
+	path := filepath.Join(t.TempDir(), "weights.json")
+	encoded, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, encoded, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func validManifest() map[string]any {
+	return map[string]any{
+		"schema":        modelManifestSchema,
+		"model_id":      "test-model",
+		"gbdt_trees":    1,
+		"iso_trees":     1,
+		"feature_count": metaMLFeatureCount,
+		"created_at":    "2026-01-01T00:00:00Z",
+	}
+}
+
+func TestMetaMLLoadsCompatibleManifest(t *testing.T) {
+	m, err := NewMetaML(writeMetaMLWeights(t, validManifest()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status() != ModelStatusLoaded {
+		t.Fatalf("status = %s (%s)", m.Status(), m.note)
+	}
+	if m.Manifest() == nil || m.Manifest().ModelID != "test-model" {
+		t.Fatalf("manifest = %+v", m.Manifest())
+	}
+}
+
+func TestMetaMLLegacyWeightsWithoutManifestStillLoad(t *testing.T) {
+	m, err := NewMetaML(writeMetaMLWeights(t, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status() != ModelStatusLoaded {
+		t.Fatalf("status = %s", m.Status())
+	}
+	if m.gbdt == nil || m.iso == nil {
+		t.Fatal("legacy forests were not loaded")
+	}
+}
+
+func TestMetaMLIncompatibleManifestFailsClosed(t *testing.T) {
+	manifest := validManifest()
+	manifest["feature_count"] = metaMLFeatureCount - 1
+	m, err := NewMetaML(writeMetaMLWeights(t, manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status() != ModelStatusNeutralIncompatible {
+		t.Fatalf("status = %s", m.Status())
+	}
+	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", true), 0, 0.5, false)
+	if summary := m.Summary(); summary["status"] != string(ModelStatusNeutralIncompatible) {
+		t.Fatalf("summary = %+v", summary)
+	}
+}
+
+func TestMetaMLTreeCountMismatchFailsClosed(t *testing.T) {
+	manifest := validManifest()
+	manifest["gbdt_trees"] = 2
+	m, err := NewMetaML(writeMetaMLWeights(t, manifest))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status() != ModelStatusNeutralIncompatible {
+		t.Fatalf("status = %s", m.Status())
+	}
+}
+
+func TestMetaMLMissingFileStatus(t *testing.T) {
+	m, err := NewMetaML(filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Status() != ModelStatusNeutralMissing {
+		t.Fatalf("status = %s", m.Status())
 	}
 }

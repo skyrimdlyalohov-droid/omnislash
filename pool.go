@@ -581,6 +581,9 @@ type Stats struct {
 	// daemon's score-only, per-route audit. Both are omitted when absent.
 	MathTelemetry *MathTelemetry            `json:"math_telemetry,omitempty"`
 	MathRoutes    map[string]*MathTelemetry `json:"math_routes,omitempty"`
+	// ModelStatus is attached by the /stats handler from the daemon's meta-ML
+	// loader. It is score-only manifest/health data, never tree payloads.
+	ModelStatus any `json:"model_status,omitempty"`
 }
 
 // Stats returns a snapshot of all proxies.

@@ -14,7 +14,34 @@ const (
 	defaultGBDTLearningRate = 0.15
 	defaultISOSubsample     = 64
 	eulerGamma              = 0.5772156649
+	metaMLFeatureCount      = 18
+	modelManifestSchema     = "omnislash.model-manifest/v1"
 )
+
+// ModelStatus is the explicit load state of the meta-ML forest pair. An
+// incompatible model is never silently scored: the loader keeps neutral scores
+// and exposes the reason to the daemon and /stats.
+type ModelStatus string
+
+const (
+	ModelStatusLoaded              ModelStatus = "loaded"
+	ModelStatusNeutralMissing      ModelStatus = "neutral_missing"
+	ModelStatusNeutralIncompatible ModelStatus = "neutral_incompatible"
+)
+
+// ModelManifest mirrors research/meta_ml.py build_model_manifest. It carries
+// integrity and feature-contract metadata only, never training data.
+type ModelManifest struct {
+	Schema       string   `json:"schema"`
+	ModelID      string   `json:"model_id"`
+	GBDTSHA256   string   `json:"gbdt_sha256"`
+	ISOSHA256    string   `json:"iso_sha256"`
+	GBDTTrees    int      `json:"gbdt_trees"`
+	ISOTrees     int      `json:"iso_trees"`
+	FeatureCount int      `json:"feature_count"`
+	FeatureNames []string `json:"feature_names"`
+	CreatedAt    string   `json:"created_at"`
+}
 
 // MetaMLResult holds the computed meta-ML scores.
 type MetaMLResult struct {
@@ -73,8 +100,48 @@ type isoForestData struct {
 // MetaML is the Go mirror of research/meta_ml.py. It loads the exact trees
 // produced by the python trainer and evaluates the same 18-feature telemetry.
 type MetaML struct {
-	gbdt *gbdtForest
-	iso  *isoForest
+	gbdt     *gbdtForest
+	iso      *isoForest
+	status   ModelStatus
+	manifest *ModelManifest
+	note     string
+}
+
+// Status reports the explicit load state of the forest pair.
+func (m *MetaML) Status() ModelStatus {
+	if m == nil || m.status == "" {
+		return ModelStatusNeutralMissing
+	}
+	return m.status
+}
+
+// Manifest returns a copy of the integrity manifest, if one was present.
+func (m *MetaML) Manifest() *ModelManifest {
+	if m == nil || m.manifest == nil {
+		return nil
+	}
+	copy := *m.manifest
+	copy.FeatureNames = append([]string(nil), m.manifest.FeatureNames...)
+	return &copy
+}
+
+// Summary is the score-only view exposed on /stats. It never includes trees or
+// raw telemetry.
+func (m *MetaML) Summary() map[string]any {
+	status := m.Status()
+	summary := map[string]any{"status": string(status)}
+	if m != nil && m.note != "" {
+		summary["note"] = m.note
+	}
+	if manifest := m.Manifest(); manifest != nil {
+		summary["schema"] = manifest.Schema
+		summary["model_id"] = manifest.ModelID
+		summary["gbdt_trees"] = manifest.GBDTTrees
+		summary["iso_trees"] = manifest.ISOTrees
+		summary["feature_count"] = manifest.FeatureCount
+		summary["created_at"] = manifest.CreatedAt
+	}
+	return summary
 }
 
 // NewMetaML loads gbdt_forest and iso_forest from a learned-weights document.
@@ -91,7 +158,7 @@ func NewMetaML(weightsPath string) (*MetaML, error) {
 	data, err := os.ReadFile(resolved)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return &MetaML{}, nil
+			return &MetaML{status: ModelStatusNeutralMissing, note: "weights file missing"}, nil
 		}
 		return nil, fmt.Errorf("read meta-ML weights: %w", err)
 	}
@@ -100,7 +167,14 @@ func NewMetaML(weightsPath string) (*MetaML, error) {
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return nil, fmt.Errorf("parse meta-ML weights: %w", err)
 	}
-	m := &MetaML{}
+	m := &MetaML{status: ModelStatusNeutralMissing, note: "forest pair missing"}
+	if encoded, ok := raw["model_manifest"]; ok {
+		var manifest ModelManifest
+		if err := json.Unmarshal(encoded, &manifest); err != nil {
+			return nil, fmt.Errorf("parse model_manifest: %w", err)
+		}
+		m.manifest = &manifest
+	}
 	if encoded, ok := raw["gbdt_forest"]; ok {
 		forest, err := parseGBDTForest(encoded)
 		if err != nil {
@@ -115,7 +189,45 @@ func NewMetaML(weightsPath string) (*MetaML, error) {
 		}
 		m.iso = forest
 	}
+	m.applyStatus()
 	return m, nil
+}
+
+// applyStatus validates the manifest against the parsed forests. Legacy files
+// without a manifest still load (the committed warmup predates the manifest),
+// but a present-and-mismatched manifest fails closed to neutral scores.
+func (m *MetaML) applyStatus() {
+	if m.gbdt == nil || m.iso == nil {
+		m.status = ModelStatusNeutralMissing
+		m.note = "forest pair missing"
+		return
+	}
+	if m.manifest == nil {
+		m.status = ModelStatusLoaded
+		m.note = "legacy model without manifest"
+		return
+	}
+	manifest := m.manifest
+	switch {
+	case manifest.Schema != modelManifestSchema:
+		m.neutralise("manifest schema mismatch")
+	case manifest.FeatureCount != metaMLFeatureCount:
+		m.neutralise("manifest feature_count mismatch")
+	case manifest.GBDTTrees != len(m.gbdt.Trees):
+		m.neutralise("manifest gbdt_trees mismatch")
+	case manifest.ISOTrees != len(m.iso.Trees):
+		m.neutralise("manifest iso_trees mismatch")
+	default:
+		m.status = ModelStatusLoaded
+		m.note = ""
+	}
+}
+
+func (m *MetaML) neutralise(reason string) {
+	m.gbdt = nil
+	m.iso = nil
+	m.status = ModelStatusNeutralIncompatible
+	m.note = reason
 }
 
 // resolveWeightsPath lets package tests run from any package directory while

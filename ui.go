@@ -54,6 +54,8 @@ type UIOptions struct {
 	// to /stats; both are optional and never contain raw traffic.
 	MathTelemetry func() *MathTelemetry
 	MathRoutes    func() map[string]*MathTelemetry
+	// ModelStatus supplies score-only meta-ML manifest/health data to /stats.
+	ModelStatus func() any
 
 	// OnlineOptions names the files shared with research/online_loop.py.
 	// Zero values fall back to WorkDir-relative defaults.

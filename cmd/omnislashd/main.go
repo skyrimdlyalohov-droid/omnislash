@@ -138,6 +138,7 @@ func run() error {
 		TDASummary:    d.LatestTDA,
 		MathTelemetry: d.LatestMath,
 		MathRoutes:    d.LatestMathRoutes,
+		ModelStatus:   d.ModelStatus,
 	}
 	ui.CaidoPush = omnislash.NewCaidoPushClient(ui)
 	if cfg.LogFile != "" {

@@ -49,7 +49,7 @@ WEIGHTS_SCHEMA = "omnislash.learned-weights/v1"
 # embedded in the same weights document. Self-learning owns the ranking cells
 # only, so a calibration pass must carry these models forward instead of
 # silently dropping them (which would neutralise MetaML in the Go daemon).
-PRESERVED_MODEL_KEYS = ("gbdt_forest", "iso_forest")
+PRESERVED_MODEL_KEYS = ("gbdt_forest", "iso_forest", "model_manifest")
 
 DEFAULT_CANDIDATE_PATHS = [
     "/", "/resources", "/static", "/assets", "/login", "/api/status",
