@@ -41,6 +41,14 @@ jobs:
       - name: Go Build
         run: go build ./...
 
+      - name: Cross-build
+        run: |
+          for target in "linux amd64" "linux arm64" "darwin arm64" "windows amd64"; do
+            set -- $target
+            echo "GOOS=$1 GOARCH=$2"
+            GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build ./...
+          done
+
       - name: Staticcheck
         run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
 
@@ -59,7 +67,7 @@ jobs:
           HTTPS_PROXY: ""
           ALL_PROXY: ""
           NO_PROXY: "127.0.0.1,localhost"
-        run: go test -race ./... -count=1
+        run: go test -race -shuffle=on -vet=all ./... -count=1
 
       - name: Python Tests (research)
         env:
