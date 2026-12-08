@@ -88,6 +88,13 @@ func TestSmuggleChainGrammarOraclesPrefersExplicitVerdict(t *testing.T) {
 	}
 }
 
+func TestSmuggleChainOnlineCEGISRejectsNilSource(t *testing.T) {
+	p := &SmuggleChainProbe{OnlineCEGIS: true}
+	if _, err := p.ExecuteMulti(context.Background(), Target{Addr: "example.test:80"}, nil); err == nil {
+		t.Fatal("nil source accepted with OnlineCEGIS")
+	}
+}
+
 func TestSmuggleChainOnlineCEGISUsesPinnedSource(t *testing.T) {
 	// Every candidate is a 400, so the CEGIS loop should reject the grammar
 	// classes but still record that it ran. The server accepts connections from

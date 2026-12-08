@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand"
@@ -158,6 +159,9 @@ func (p *SmuggleChainProbe) grammarOracles(ctx context.Context, source ConnSourc
 func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, source ConnSource) (*Result, error) {
 	if target.Addr == "" {
 		return nil, fmt.Errorf("probe: target address is required")
+	}
+	if p.OnlineCEGIS && source == nil {
+		return nil, errors.New("probe: online CEGIS requires a connection source")
 	}
 	attempts := p.Attempts
 	if attempts <= 0 {
