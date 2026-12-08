@@ -230,6 +230,7 @@ env -u HTTPS_PROXY -u HTTP_PROXY -u ALL_PROXY -u NO_PROXY -u no_proxy \
 python3 -m unittest discover -s research -p 'test_*.py'
 python3 -m unittest discover -s osint -p 'test_*.py'
 bash lab/e2e_smoke_test.sh
+python3 scripts/load_soak.py   # p99/RSS/goroutines/fds + proxy/circuit gate
 ```
 
 ## Структура репозитория

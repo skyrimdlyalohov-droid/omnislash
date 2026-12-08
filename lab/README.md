@@ -74,6 +74,30 @@ and a separate gateway on `127.0.0.1:3129`, then checks:
 
 Use `lab/verify.sh --no-nuclei` if Nuclei is not installed.
 
+### Load and soak regression gate
+
+`scripts/load_soak.py` drives the same gateway with concurrent clients and
+samples the process while it runs. It is stdlib-only and loopback-only, and it
+reuses `lab/fallback-target` plus `lab/bin/omnislash`.
+
+```bash
+python3 scripts/load_soak.py                     # smoke gate (~200 requests)
+python3 scripts/load_soak.py --profile load      # 1000 requests, 32 workers
+python3 scripts/load_soak.py --profile soak --duration 60
+```
+
+The report includes client-side p50/p95/p99/p99.9, throughput, RSS, goroutine
+count and open fds. The gate fails on any of:
+
+- non-2xx load responses, or p99/p99.9 above the configured budget;
+- RSS, goroutine or fd growth past the configured ceilings;
+- a dead upstream proxy that falls back direct instead of returning `502`;
+- a `403` storm that does not trip the circuit (`503`), or does not recover.
+
+Artifacts and the JSON report go to a temporary directory; pass `--output` to
+keep a copy and `--keep` to preserve the logs. Nothing outside `127.0.0.1` is
+contacted.
+
 ## Nuclei
 
 Only the local lab URLs and the local templates are allowed:

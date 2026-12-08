@@ -88,3 +88,17 @@ jobs:
           NO_PROXY: "127.0.0.1,localhost"
           no_proxy: "127.0.0.1,localhost"
         run: python3 -m unittest discover -s osint -p "test_*.py"
+
+      # Loopback-only load/soak regression gate: p99/p99.9, RSS, goroutines,
+      # fds, dead-proxy fail-closed and the 403 circuit storm.
+      - name: Load/soak smoke
+        env:
+          HTTP_PROXY: ""
+          HTTPS_PROXY: ""
+          ALL_PROXY: ""
+          http_proxy: ""
+          https_proxy: ""
+          all_proxy: ""
+          NO_PROXY: "127.0.0.1,localhost"
+          no_proxy: "127.0.0.1,localhost"
+        run: python3 scripts/load_soak.py --profile smoke
