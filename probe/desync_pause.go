@@ -400,7 +400,7 @@ func (p *PauseDesyncProbe) buildCarrier(target Target, mode PauseMode) ([]byte, 
 		// before pause; the remaining bytes complete a smuggled-prefix shape.
 		// We keep it conservative/read-only: smuggled victim marker is a GET line
 		// in the body tail that only a desynced backend would interpret.
-		smuggled := fmt.Sprintf("G")
+		smuggled := "G"
 		bodyFull := "0\r\n\r\n" + smuggled
 		raw := fmt.Sprintf("%s %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: %d\r\nTransfer-Encoding: chunked\r\nConnection: keep-alive\r\nX-Omnislash-Probe: %s\r\n\r\n%s",
 			method, path, host, len(bodyFull), nonce, bodyFull)

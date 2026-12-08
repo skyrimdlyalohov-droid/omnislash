@@ -18,7 +18,8 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: '1.27.4'
+          check-latest: true
           cache: true
 
       - name: Set up Python
@@ -36,6 +37,18 @@ jobs:
 
       - name: Go Vet
         run: go vet ./...
+
+      - name: Go Build
+        run: go build ./...
+
+      - name: Staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
+
+      - name: Govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+      - name: Fuzz smoke (untrusted parsers)
+        run: go test ./probe -run '^$' -fuzz 'FuzzParseValidationError' -fuzztime=5s
 
       # The test suites are loopback-only. Clearing proxy variables makes a
       # runner with a corporate proxy behave like a hermetic local machine;
