@@ -667,19 +667,30 @@ def print_summary(report: Dict[str, Any]) -> None:
         and adv.get("Youden_J", -1) > 0
         and m1["Youden_J"] > 0
     ) else "WARN"
-    lines.append(
-        f"{'1. OWASP (Youden J / F1)':<42} "
-        f"{'TPR='+_fmt_pct(m1['TPR'])+' FPR='+_fmt_pct(m1['FPR'])+' F1='+_fmt_pct(m1['F1'])+' J='+f'{m1["Youden_J"]:.4f}':<52} {s1_status:<10}"
+    m1_key = (
+        "TPR=" + _fmt_pct(m1["TPR"])
+        + " FPR=" + _fmt_pct(m1["FPR"])
+        + " F1=" + _fmt_pct(m1["F1"])
+        + " J=" + f"{m1['Youden_J']:.4f}"
     )
+    lines.append(f"{'1. OWASP (Youden J / F1)':<42} {m1_key:<52} {s1_status:<10}")
     if easy and adv:
-        lines.append(
-            f"{'   easy / adversarial':<42} "
-            f"{'easy J='+f'{easy.get("Youden_J",0):.4f}'+' adv J='+f'{adv.get("Youden_J",0):.4f}'+' adv FPR='+_fmt_pct(adv.get('FPR',0)):<52} {'':<10}"
+        strata_key = (
+            "easy J=" + f"{easy.get('Youden_J', 0):.4f}"
+            + " adv J=" + f"{adv.get('Youden_J', 0):.4f}"
+            + " adv FPR=" + _fmt_pct(adv.get("FPR", 0))
         )
+        lines.append(f"{'   easy / adversarial':<42} {strata_key:<52} {'':<10}")
 
     m2 = s2["metrics"]
     s2_status = "PASS" if m2["deterministic"] and m2["differential_detected"] and m2["http_exported"] else "FAIL"
-    lines.append(f"{'2. Differential Parser & Replay':<42} {'det='+str(m2['deterministic'])+' diff='+str(m2['differential_detected'])+' .http='+str(m2['http_exported'])+' replay='+f'{m2["replay_fidelity_pct"]:.1f}%':<52} {s2_status:<10}")
+    m2_key = (
+        "det=" + str(m2["deterministic"])
+        + " diff=" + str(m2["differential_detected"])
+        + " .http=" + str(m2["http_exported"])
+        + " replay=" + f"{m2['replay_fidelity_pct']:.1f}%"
+    )
+    lines.append(f"{'2. Differential Parser & Replay':<42} {m2_key:<52} {s2_status:<10}")
 
     meta_b = s3["meta_ml"].get("bench", {})
     obf_b = s3["obfuscation"].get("bench", {})
