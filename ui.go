@@ -994,8 +994,8 @@ func uiDefaultCalibrate(o UIOptions) func(context.Context) (string, error) {
 		weights := uiResolve(o.WorkDir, o.WeightsPath)
 
 		// The shell entrypoint is the full native cycle (local Go/Python pairs,
-		// WAF negatives and all runs/* audits). A .py override remains supported
-		// for callers that deliberately want the bare learner.
+		// WAF negatives and all runs/* audits). A .py override must point at the
+		// offline train_corpus entrypoint.
 		if strings.HasSuffix(strings.ToLower(script), ".sh") {
 			cmd := exec.CommandContext(ctx, "bash", script)
 			cmd.Dir = o.WorkDir
@@ -1011,15 +1011,10 @@ func uiDefaultCalibrate(o UIOptions) func(context.Context) (string, error) {
 		}
 
 		args := []string{
-			script, "--weights", weights, "train",
-			"--audit-glob", o.TrainAuditGlob,
-			"--simulate",
-			"--out", weights,
-		}
-		for _, path := range o.AuditPaths {
-			if path != "" && path != "-" {
-				args = append(args, "--audit", path)
-			}
+			script,
+			"--runs", uiResolve(o.WorkDir, "runs"),
+			"--weights", weights,
+			"--report", uiResolve(o.WorkDir, "state/train_corpus_report.json"),
 		}
 		cmd := exec.CommandContext(ctx, "python3", args...)
 		cmd.Dir = o.WorkDir
