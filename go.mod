@@ -6,6 +6,7 @@ toolchain go1.27.4
 
 require (
 	github.com/bogdanfinn/fhttp v0.7.3
+	github.com/bogdanfinn/quic-go-utls v1.0.13-utls
 	github.com/bogdanfinn/tls-client v1.18.1
 	github.com/gocolly/colly/v2 v2.3.0
 	github.com/projectdiscovery/networkpolicy v0.1.59
@@ -25,7 +26,6 @@ require (
 	github.com/bdandy/go-errors v1.2.2 // indirect
 	github.com/bdandy/go-socks4 v1.2.3 // indirect
 	github.com/bits-and-blooms/bitset v1.24.4 // indirect
-	github.com/bogdanfinn/quic-go-utls v1.0.13-utls // indirect
 	github.com/bogdanfinn/utls v1.8.2-barnius // indirect
 	github.com/bogdanfinn/websocket v1.5.9-barnius // indirect
 	github.com/gaissmai/bart v0.30.0 // indirect

@@ -224,30 +224,72 @@ func socks5UDPAssociate(conn net.Conn, p *Proxy) (*net.UDPAddr, error) {
 	if err != nil {
 		return nil, err
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsUnspecified() {
-			// Some servers return 0.0.0.0; the relay is on the proxy host.
-			proxyHost, _, splitErr := net.SplitHostPort(p.Addr)
-			if splitErr != nil {
-				return nil, fmt.Errorf("socks5: relay host is unspecified and proxy address is invalid: %w", splitErr)
-			}
-			if pip := net.ParseIP(proxyHost); pip != nil {
-				ip = pip
-			} else {
-				raddr, resolveErr := net.ResolveUDPAddr("udp", net.JoinHostPort(proxyHost, strconv.Itoa(port)))
-				if resolveErr != nil {
-					return nil, fmt.Errorf("socks5: resolve relay host %q: %w", proxyHost, resolveErr)
-				}
-				return raddr, nil
+	return socks5RelayAddr(host, port, controlPeerIP(conn, p))
+}
+
+// socks5RelayAddr chooses the UDP relay address without a second DNS lookup.
+//
+// RFC 1928 servers frequently return 0.0.0.0, 127.0.0.1 or an RFC 1918 address
+// in BND.ADDR because they do not know their public address. Sending datagrams
+// to that private address sends them into the proxy's internal network, not to
+// the relay. The TCP control connection already proves which peer address is
+// reachable, so it wins for unspecified, loopback, link-local and private BND
+// addresses. A public BND.ADDR is kept because it may be a relay on another
+// host. A domain in BND.ADDR is never resolved locally: the peer IP with the
+// returned port is used instead.
+func socks5RelayAddr(bndHost string, port int, peer net.IP) (*net.UDPAddr, error) {
+	bnd := net.ParseIP(bndHost)
+	switch {
+	case bnd == nil:
+		if peer == nil {
+			return nil, fmt.Errorf("socks5: relay host %q is a domain and the control peer has no IP", bndHost)
+		}
+		return &net.UDPAddr{IP: peer, Port: port}, nil
+	case bnd.IsUnspecified() || bnd.IsLoopback() || bnd.IsPrivate() || bnd.IsLinkLocalUnicast():
+		if peer != nil {
+			return &net.UDPAddr{IP: peer, Port: port}, nil
+		}
+		return &net.UDPAddr{IP: bnd, Port: port}, nil
+	default:
+		return &net.UDPAddr{IP: bnd, Port: port}, nil
+	}
+}
+
+// controlPeerIP returns the IP actually used by the authenticated TCP control
+// connection. It never resolves a proxy hostname: the kernel already did that,
+// and a second lookup could land on a different backend behind round-robin DNS.
+func controlPeerIP(conn net.Conn, p *Proxy) net.IP {
+	if conn != nil {
+		if ip := ipFromNetAddr(conn.RemoteAddr()); ip != nil {
+			return ip
+		}
+	}
+	if p != nil {
+		host, _, err := net.SplitHostPort(p.Addr)
+		if err == nil {
+			if ip := net.ParseIP(host); ip != nil {
+				return ip
 			}
 		}
-		return &net.UDPAddr{IP: ip, Port: port}, nil
 	}
-	raddr, err := net.ResolveUDPAddr("udp", net.JoinHostPort(host, strconv.Itoa(port)))
+	return nil
+}
+
+func ipFromNetAddr(addr net.Addr) net.IP {
+	if addr == nil {
+		return nil
+	}
+	switch a := addr.(type) {
+	case *net.TCPAddr:
+		return a.IP
+	case *net.UDPAddr:
+		return a.IP
+	}
+	host, _, err := net.SplitHostPort(addr.String())
 	if err != nil {
-		return nil, fmt.Errorf("socks5: resolve relay %q: %w", host, err)
+		return nil
 	}
-	return raddr, nil
+	return net.ParseIP(host)
 }
 
 func readSocks5Addr(conn net.Conn, atyp byte) (string, int, error) {

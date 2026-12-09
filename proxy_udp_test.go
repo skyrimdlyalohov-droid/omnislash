@@ -625,3 +625,79 @@ func TestUDPRelayCarries1200ByteInitial(t *testing.T) {
 		}
 	}
 }
+
+type remoteAddrConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c remoteAddrConn) RemoteAddr() net.Addr { return c.remote }
+
+func pipeUDPAssociate(t *testing.T, reply []byte) net.Conn {
+	t.Helper()
+	client, server := net.Pipe()
+	t.Cleanup(func() { _ = server.Close() })
+	go func() {
+		br := make([]byte, 2)
+		_, _ = io.ReadFull(server, br)
+		_, _ = io.ReadFull(server, make([]byte, int(br[1])))
+		_, _ = server.Write([]byte{5, 0})
+		req := make([]byte, 10)
+		_, _ = io.ReadFull(server, req)
+		_, _ = server.Write(reply)
+	}()
+	return client
+}
+
+func TestSocks5UDPRelayAddressSelection(t *testing.T) {
+	peer := &net.TCPAddr{IP: net.ParseIP("203.0.113.10"), Port: 1080}
+	cases := []struct {
+		name     string
+		reply    []byte
+		wantIP   string
+		wantPort int
+	}{
+		{
+			name:     "private BND uses control peer",
+			reply:    []byte{5, 0, 0, 1, 10, 1, 2, 3, 0x12, 0x34},
+			wantIP:   "203.0.113.10",
+			wantPort: 0x1234,
+		},
+		{
+			name:     "unspecified BND uses control peer",
+			reply:    []byte{5, 0, 0, 1, 0, 0, 0, 0, 0x12, 0x34},
+			wantIP:   "203.0.113.10",
+			wantPort: 0x1234,
+		},
+		{
+			name:     "loopback BND never points at the client",
+			reply:    []byte{5, 0, 0, 1, 127, 0, 0, 1, 0x12, 0x34},
+			wantIP:   "203.0.113.10",
+			wantPort: 0x1234,
+		},
+		{
+			name:     "public BND is kept",
+			reply:    []byte{5, 0, 0, 1, 203, 0, 113, 20, 0x12, 0x34},
+			wantIP:   "203.0.113.20",
+			wantPort: 0x1234,
+		},
+		{
+			name:     "domain BND is not resolved locally",
+			reply:    []byte{5, 0, 0, 3, 13, 'r', 'e', 'l', 'a', 'y', '.', 'i', 'n', 'v', 'a', 'l', 'i', 'd', 0x12, 0x34},
+			wantIP:   "203.0.113.10",
+			wantPort: 0x1234,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn := remoteAddrConn{Conn: pipeUDPAssociate(t, tc.reply), remote: peer}
+			relay, err := socks5UDPAssociate(conn, &Proxy{Scheme: "socks5", Addr: "proxy.invalid:1080"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if relay.IP.String() != tc.wantIP || relay.Port != tc.wantPort {
+				t.Fatalf("relay = %s, want %s:%d", relay, tc.wantIP, tc.wantPort)
+			}
+		})
+	}
+}

@@ -219,11 +219,19 @@ scraper и статусу meta-ML модели без per-proxy labels. В ре�
   `Scope` при создании; `WriteTo` на другой адрес возвращает
   `ErrUDPAddressMismatch`;
 - ответы принимаются только с адреса relay, сторонние пакеты отбрасываются;
+- если `BND.ADDR` равен `0.0.0.0`, loopback, RFC 1918/ULA или пришёл домен,
+  relay берётся с IP контрольного TCP-соединения (без второго DNS-запроса);
+  публичный `BND.ADDR` сохраняется;
+- контрольный TCP-сокет мониторится: его закрытие даёт `ErrUDPControlClosed`,
+  а не ожидание QUIC idle timeout;
 - HTTP/HTTPS CONNECT-прокси не умеют UDP и возвращают `ErrUDPUnsupported` —
   direct fallback не выполняется;
 - контрольный TCP-сокет ассоциации живёт до `PacketConn.Close()`;
 - глобальный rate limit и `per_host_min_interval` применяются один раз на
-  ассоциацию, а не на каждый датаграмм.
+  ассоциацию, а не на каждый датаграмм;
+- QUIC-проба использует `InitialPacketSize=1200` и
+  `DisablePathMTUDiscovery=true`: SOCKS5 UDP relay не передаёт ICMP
+  Packet Too Big, поэтому DPLPMTUD выше 1200 байт — чёрная дыра.
 
 ## Ключи конфигурации
 
