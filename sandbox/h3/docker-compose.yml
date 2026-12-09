@@ -1,0 +1,33 @@
+# Local HTTP/3 front-end -> HTTP/1.1 origin. The origin records the raw bytes
+# it receives, which is the ground truth for the H3 frame probe.
+name: omnislash-h3lab
+
+services:
+  backend:
+    build:
+      context: ./backend
+    environment:
+      LISTEN: ":8081"
+      RAW_LOG: "/data/raw.log"
+    volumes:
+      - ../../runs/h3-stand:/data
+    networks: [h3lab]
+
+  caddy:
+    image: caddy:2.8-alpine
+    depends_on: [backend]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    ports:
+      - "127.0.0.1:8443:8443/tcp"
+      - "127.0.0.1:8443:8443/udp"
+    networks: [h3lab]
+
+volumes:
+  caddy_data:
+
+networks:
+  h3lab:
+    driver: bridge
