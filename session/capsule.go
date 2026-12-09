@@ -395,6 +395,15 @@ func (c *Capsule) refreshAfter(ctx context.Context, seen uint64) error {
 		if !c.barrier.CompareAndSwap(nil, candidate) {
 			continue
 		}
+		// The snapshot above may be stale: another leader can commit and drop
+		// the barrier between our Load and our CAS, letting us win a barrier
+		// for an already-refreshed generation. Re-check after winning so a late
+		// follower never issues a second Tier-1 request.
+		if current := c.state.Load(); current.Generation > candidate.generation && !c.Expired() {
+			close(candidate.done)
+			c.barrier.Store(nil)
+			continue
+		}
 		err := c.leadRefresh(ctx, candidate.generation)
 		candidate.err = err
 		close(candidate.done)
