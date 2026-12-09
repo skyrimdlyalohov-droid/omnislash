@@ -50,6 +50,14 @@ func serve(conn net.Conn, f *os.File) {
 	for {
 		raw, candidate, victim, err := readRequest(br)
 		if err != nil {
+			if raw != "" {
+				logMu.Lock()
+				_, _ = f.WriteString(fmt.Sprintf("--- malformed %d bytes ---\n%s\n", len(raw), raw))
+				_ = f.Sync()
+				logMu.Unlock()
+				writeResponse(conn, "400 Bad Request", "h3lab malformed framing")
+				continue
+			}
 			return
 		}
 		logMu.Lock()
@@ -63,16 +71,14 @@ func serve(conn net.Conn, f *os.File) {
 			status = "400 Bad Request"
 			body = "h3lab malformed request line"
 		}
-		resp := fmt.Sprintf("HTTP/1.1 %s\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", status, len(body), body)
-		if _, err := io.WriteString(conn, resp); err != nil {
-			return
-		}
+		writeResponse(conn, status, body)
 	}
 }
 
 func readRequest(br *bufio.Reader) (string, string, string, error) {
 	var head strings.Builder
 	contentLength := 0
+	chunked := false
 	candidate, victim := "", ""
 	for {
 		line, err := br.ReadString('\n')
@@ -85,6 +91,9 @@ func readRequest(br *bufio.Reader) (string, string, string, error) {
 			v := strings.TrimSpace(strings.TrimPrefix(lower, "content-length:"))
 			contentLength, _ = strconv.Atoi(v)
 		}
+		if strings.HasPrefix(lower, "transfer-encoding:") && strings.Contains(lower, "chunked") {
+			chunked = true
+		}
 		if strings.HasPrefix(lower, "x-omni-h3-candidate:") {
 			candidate = strings.TrimSpace(strings.TrimPrefix(lower, "x-omni-h3-candidate:"))
 		}
@@ -95,7 +104,41 @@ func readRequest(br *bufio.Reader) (string, string, string, error) {
 			break
 		}
 	}
-	if contentLength > 0 {
+	if chunked {
+		for {
+			sizeLine, err := br.ReadString('\n')
+			if err != nil {
+				return head.String(), candidate, victim, err
+			}
+			head.WriteString(sizeLine)
+			text := strings.TrimSpace(sizeLine)
+			if i := strings.IndexByte(text, ';'); i >= 0 {
+				text = text[:i]
+			}
+			size, err := strconv.ParseInt(strings.TrimSpace(text), 16, 64)
+			if err != nil || size < 0 {
+				return head.String(), candidate, victim, fmt.Errorf("bad chunk size %q", text)
+			}
+			if size == 0 {
+				for {
+					trailer, err := br.ReadString('\n')
+					if err != nil {
+						return head.String(), candidate, victim, err
+					}
+					head.WriteString(trailer)
+					if trailer == "\r\n" || trailer == "\n" {
+						break
+					}
+				}
+				break
+			}
+			chunk := make([]byte, size+2)
+			if _, err := io.ReadFull(br, chunk); err != nil {
+				return head.String(), candidate, victim, err
+			}
+			head.Write(chunk)
+		}
+	} else if contentLength > 0 {
 		body := make([]byte, contentLength)
 		if _, err := io.ReadFull(br, body); err != nil {
 			return head.String(), candidate, victim, err
@@ -103,6 +146,11 @@ func readRequest(br *bufio.Reader) (string, string, string, error) {
 		head.Write(body)
 	}
 	return head.String(), candidate, victim, nil
+}
+
+func writeResponse(conn net.Conn, status, body string) {
+	resp := fmt.Sprintf("HTTP/1.1 %s\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", status, len(body), body)
+	_, _ = io.WriteString(conn, resp)
 }
 
 func validRequestLine(raw string) bool {

@@ -22,16 +22,23 @@ import (
 )
 
 type h3TestServer struct {
-	listener    *quic.Listener
-	leakCanary  bool
-	mu          sync.Mutex
-	lastCanary  string
-	maxTableCap uint64
-	blocked     uint64
-	settingsSet bool
+	listener       *quic.Listener
+	leakCanary     bool
+	dynamic        bool
+	wafOnCandidate bool
+	mu             sync.Mutex
+	lastCanary     string
+	maxTableCap    uint64
+	blocked        uint64
+	settingsSet    bool
+	banned         bool
 }
 
 func newH3TestServer(t *testing.T, leakCanary bool) *h3TestServer {
+	return newH3TestServerMode(t, leakCanary, false, false)
+}
+
+func newH3TestServerMode(t *testing.T, leakCanary, dynamic, wafOnCandidate bool) *h3TestServer {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -57,7 +64,7 @@ func newH3TestServer(t *testing.T, leakCanary bool) *h3TestServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &h3TestServer{listener: ln, leakCanary: leakCanary}
+	s := &h3TestServer{listener: ln, leakCanary: leakCanary, dynamic: dynamic, wafOnCandidate: wafOnCandidate}
 	t.Cleanup(func() { _ = ln.Close() })
 	go s.serve()
 	return s
@@ -133,12 +140,11 @@ func (s *h3TestServer) readUni(stream *quic.ReceiveStream) {
 func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	defer stream.Close()
 	var headers []H3Header
+	// Respond after HEADERS (or the first DATA frame) instead of waiting for
+	// END_STREAM: the H3.CL candidate deliberately keeps its stream open.
 	for {
 		frameType, payload, err := readH3Frame(stream, h3MaxFrame)
 		if err != nil {
-			if err == io.EOF {
-				break
-			}
 			return
 		}
 		if frameType == H3FrameHeaders {
@@ -147,23 +153,47 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 				return
 			}
 			headers = append(headers, fields...)
+			if len(fields) > 0 {
+				break
+			}
+			continue
+		}
+		if frameType == H3FrameData {
+			break
 		}
 	}
 	path := H3HeaderValue(headers, ":path")
 	candidate := H3HeaderValue(headers, "x-omni-h3-candidate")
 	victim := H3HeaderValue(headers, "x-omni-h3-victim")
+	contentLength := H3HeaderValue(headers, "content-length")
+	transferEncoding := H3HeaderValue(headers, "transfer-encoding")
 	status := 200
 	for _, h := range headers {
 		if h.Name == ":path" && h.Value == "/h3-shadow" {
 			status = 400
 		}
 	}
+
+	s.mu.Lock()
+	if s.wafOnCandidate && (transferEncoding != "" || contentLength == "64") {
+		s.banned = true
+	}
+	banned := s.banned
+	s.mu.Unlock()
+	if banned {
+		status = 403
+	}
+
 	if candidate != "" {
 		s.mu.Lock()
 		s.lastCanary = candidate
 		s.mu.Unlock()
 	}
 	body := fmt.Sprintf("ok path=%s candidate=%s victim=%s", path, candidate, victim)
+	if s.dynamic {
+		body = fmt.Sprintf("<html><body><p>nonce=%s ts=%d</p><p>candidate=%s victim=%s</p></body></html>",
+			probeTestNonce(), time.Now().UnixNano(), candidate, victim)
+	}
 	if s.leakCanary && victim != "" {
 		s.mu.Lock()
 		leak := s.lastCanary
@@ -173,6 +203,7 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	var block bytes.Buffer
 	enc := qpack.NewEncoder(&block)
 	_ = enc.WriteField(qpack.HeaderField{Name: ":status", Value: fmt.Sprintf("%d", status)})
+	_ = enc.WriteField(qpack.HeaderField{Name: "content-type", Value: "text/html"})
 	_ = enc.Close()
 	if err := writeH3Frame(stream, H3FrameHeaders, block.Bytes()); err != nil {
 		return
@@ -180,11 +211,28 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	_ = writeH3Frame(stream, H3FrameData, []byte(body))
 }
 
-type loopbackPacketDialer struct{}
-
-func (loopbackPacketDialer) ListenPacket(context.Context, string, string) (net.PacketConn, error) {
-	return net.ListenPacket("udp", "127.0.0.1:0")
+func probeTestNonce() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return fmt.Sprintf("%x", b[:])
 }
+
+type loopbackPacketDialer struct{ remote net.Addr }
+
+func (d loopbackPacketDialer) ListenPacket(context.Context, string, string) (net.PacketConn, error) {
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	return &loopbackRemoteConn{PacketConn: pc, remote: d.remote}, nil
+}
+
+type loopbackRemoteConn struct {
+	net.PacketConn
+	remote net.Addr
+}
+
+func (c *loopbackRemoteConn) RemoteAddr() net.Addr { return c.remote }
 
 func h3TestTarget(addr string) Target {
 	return Target{Addr: addr, Host: "localhost", Path: "/"}
@@ -227,7 +275,7 @@ func TestH3QUICHandshakeAndStaticQPACK(t *testing.T) {
 func TestH3ProbeNoEffectWithCleanVictim(t *testing.T) {
 	srv := newH3TestServer(t, false)
 	p := &H3DifferentialProbe{Timeout: 2 * time.Second, Insecure: true}
-	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{})
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +287,7 @@ func TestH3ProbeNoEffectWithCleanVictim(t *testing.T) {
 func TestH3ProbeDetectsCanaryLeak(t *testing.T) {
 	srv := newH3TestServer(t, true)
 	p := &H3DifferentialProbe{Timeout: 2 * time.Second, Insecure: true, MaxCases: 1}
-	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{})
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +302,7 @@ func TestH3ProbeReportsFrontendRejectWithoutFinding(t *testing.T) {
 		Timeout: 2 * time.Second, Insecure: true,
 		Cases: []H3Mutation{{Name: "duplicate-path", Pseudo: []H3Header{{Name: ":path", Value: "/h3-shadow"}}}},
 	}
-	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{})
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,5 +311,64 @@ func TestH3ProbeReportsFrontendRejectWithoutFinding(t *testing.T) {
 	}
 	if !hasFinding(res, FindingTargetRejected) {
 		t.Fatalf("missing target_rejected finding: %+v", res.Findings)
+	}
+}
+
+func TestH3CLProbeDynamicBodyIsStable(t *testing.T) {
+	srv := newH3TestServerMode(t, false, true, false)
+	p := &H3CLProbe{Timeout: 2 * time.Second, Insecure: true, VictimBurst: 4}
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "h3_cl_desync" || f.Kind == "h3_te_desync" || f.Kind == "h3_control_unstable" {
+			t.Fatalf("dynamic HTML produced a false finding: %+v", f)
+		}
+	}
+}
+
+func TestH3CLProbeUniformWAFIsNotDesync(t *testing.T) {
+	srv := newH3TestServerMode(t, false, false, true)
+	p := &H3CLProbe{Timeout: 2 * time.Second, Insecure: true, VictimBurst: 4}
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 {
+		t.Fatalf("uniform 403 batch must not produce a finding: %+v", res.Findings)
+	}
+}
+
+type fakeRemotePacketConn struct {
+	remote net.Addr
+}
+
+func (c *fakeRemotePacketConn) ReadFrom([]byte) (int, net.Addr, error) { return 0, nil, io.EOF }
+func (c *fakeRemotePacketConn) WriteTo([]byte, net.Addr) (int, error)  { return 0, io.EOF }
+func (c *fakeRemotePacketConn) Close() error                           { return nil }
+func (c *fakeRemotePacketConn) LocalAddr() net.Addr                    { return c.remote }
+func (c *fakeRemotePacketConn) RemoteAddr() net.Addr                   { return c.remote }
+func (c *fakeRemotePacketConn) SetDeadline(time.Time) error            { return nil }
+func (c *fakeRemotePacketConn) SetReadDeadline(time.Time) error        { return nil }
+func (c *fakeRemotePacketConn) SetWriteDeadline(time.Time) error       { return nil }
+
+type fakeNoRemotePacketConn struct{ fakeRemotePacketConn }
+
+func (c *fakeNoRemotePacketConn) RemoteAddr() net.Addr { return nil }
+
+func TestH3PinnedAddrDoesNotResolveHostname(t *testing.T) {
+	remote := &net.UDPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 443}
+	pc := &fakeRemotePacketConn{remote: remote}
+	addr, err := h3PinnedPacketAddr(pc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if addr.String() != remote.String() {
+		t.Fatalf("pinned addr = %s, want %s", addr, remote)
+	}
+
+	if _, err := h3PinnedPacketAddr(&fakeNoRemotePacketConn{}); err == nil {
+		t.Fatal("a packet conn without RemoteAddr must fail closed, not fall back to DNS")
 	}
 }

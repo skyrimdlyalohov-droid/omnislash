@@ -83,10 +83,6 @@ func (p *H3DifferentialProbe) ExecutePacket(ctx context.Context, target Target, 
 	if dialer == nil {
 		return nil, errors.New("probe: h3 probe needs a packet dialer")
 	}
-	addr, err := net.ResolveUDPAddr("udp", target.Addr)
-	if err != nil {
-		return nil, fmt.Errorf("probe: h3 target address: %w", err)
-	}
 	timeout := p.Timeout
 	if timeout <= 0 {
 		timeout = h3DefaultTimeout
@@ -127,6 +123,11 @@ func (p *H3DifferentialProbe) ExecutePacket(ctx context.Context, target Target, 
 		if err != nil {
 			return nil, nil, err
 		}
+		addr, err := h3PinnedPacketAddr(pc)
+		if err != nil {
+			_ = pc.Close()
+			return nil, nil, err
+		}
 		tr, err := DialH3(ctx, pc, addr, target.HostHeader(), p.Insecure)
 		if err != nil {
 			_ = pc.Close()
@@ -141,7 +142,10 @@ func (p *H3DifferentialProbe) ExecutePacket(ctx context.Context, target Target, 
 		return &link{pc: pc, tr: tr}, baseline, nil
 	}
 
-	var baseline *H3Response
+	var (
+		baseline *H3Response
+		err      error
+	)
 	current, baseline, err = openLink()
 	if err != nil {
 		return res, fmt.Errorf("probe: h3 baseline unavailable: %w", err)

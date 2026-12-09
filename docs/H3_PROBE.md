@@ -44,25 +44,55 @@ blocks waiting for the missing body, so the probe times out and reconnects; the
 victim is then sent on a new connection. If the front-end returned 502 the case
 is simply ignored, and if it blocked there is no finding at all.
 
-`H3CLProbe` uses the real shape instead:
+`H3CLProbe` uses the real shape instead. Each vector gets a fresh QUIC
+connection:
 
 ```
-baseline victim (valid)  ->  clean candidate + control victim
-                         ->  candidate HEADERS with CL=64 + DATA="short"
-                             (stream kept open, no FIN)
-                         ->  burst of valid victim streams
-                         ->  read victim responses, then the candidate response
+baseline victim (valid)
+control: clean candidate (matching framing) + the same victim burst
+attack:   candidate with CL=64 + DATA="short" (stream kept open, no FIN)
+          or Transfer-Encoding: chunked with a missing terminal chunk
+          -> the same victim burst
+          -> read victim responses, then the candidate response
 ```
 
-A finding requires a **valid victim** to differ from its baseline (status or
-body), for example `200 -> 400 Bad Request` or a truncated body. A connection
-error alone is not a confirmed desync. A clean-candidate control must leave the
-victim identical, otherwise the probe reports `h3_control_unstable` and refuses
-to claim anything.
+The control and the attack run the **same parallel victim burst**. A single
+sterile control request would pass while a production front-end with a
+per-connection stream limit throttles the fourth parallel victim; that is why
+the control is a burst too.
 
-The canary is deliberately not the detector: in H3.CL the victim is truncated
-or answered with 400/404, and the candidate canary never reaches the victim
-response.
+A finding requires a **heterogeneous** result: at least one victim stays at the
+baseline and at least one shifts to `400/404/405/421/431/501` or a normalized
+body change. A uniform `403/429` (WAF), a uniform abort, or a uniform shift is
+`target_rejected` with **no finding**. A connection error alone is not a
+confirmed desync.
+
+The primary vector is `POST`; `GET` is secondary. `H3.TE` uses
+`Transfer-Encoding: chunked` with a missing terminal chunk in the same
+pipeline.
+
+### Body comparison
+
+`normalizeH3Response` is used everywhere instead of raw body equality:
+
+- JSON: keys and structure, scalar values replaced by `v`;
+- HTML: tag/attribute names only, text and attribute values ignored;
+- other: UUID/hex/URL-safe-token/digit runs replaced by placeholders;
+- a coarse length bucket catches truncation.
+
+Dynamic nonces, CSRF tokens and timestamps therefore compare equal.
+
+### Pinned target address
+
+The probe never calls `net.ResolveUDPAddr` on `target.Addr`. It asks the pinned
+`PacketConn` for `RemoteAddr()` (added to both SOCKS5 UDP and direct UDP
+connections) and fails closed if the conn does not expose one. A local DNS
+lookup would leak the query and can disagree with the proxy-side resolution,
+which then trips `ErrUDPAddressMismatch`.
+
+The canary is deliberately not the detector: in H3.CL/H3.TE the victim is
+truncated or answered with 400/404, and the candidate canary never reaches the
+victim response.
 
 Default mutation cases: duplicate `content-length`, `transfer-encoding`,
 `connection`, duplicate `:path`, DATA-before-HEADERS, CRLF in a header value,
@@ -96,25 +126,41 @@ The script runs both:
 bash lab/run-h3-stand.sh
 ```
 
-Observed on the live stand:
+Observed on the live stand after the fixes:
 
 ```
-safe Caddy  H3.CL: findings=0  (all four victims identical to baseline)
-vuln        H3.CL: findings=1  h3_cl_desync: victim[3] 200 -> 400
+safe Caddy  H3.CL: findings=0  (all four victims stable)
+vuln        findings=3
+  [high] h3_cl_desync  (POST)
+  [high] h3_cl_desync  (GET, secondary)
+  [high] h3_te_desync  (Transfer-Encoding: chunked)
 ```
 
-The vulnerable origin log shows the glue directly:
+Each vuln finding is heterogeneous (`3 stable, 1 shifted`), not a uniform
+WAF/abort.
+
+The vulnerable origin log shows the CL glue directly:
 
 ```
-GET /stand HTTP/1.1
+POST /stand HTTP/1.1
 ...
 Content-Length: 64
 
 shortGET /stand HTTP/1.1
 Host: localhost
-User-Agent: omnislash
---- 62 bytes ---
--probe/1
+...
+```
+
+and the TE glue:
+
+```
+POST /stand HTTP/1.1
+...
+transfer-encoding: chunked
+
+5
+short
+GET /stand HTTP/1.1
 ...
 ```
 
@@ -124,8 +170,13 @@ Candidate and victims are separate bidirectional QUIC streams. Caddy/Envoy may
 route each stream through an upstream connection pool, so one victim is **not**
 guaranteed to land on the same TCP socket as the candidate. `H3CLProbe` sends a
 burst (`VictimBurst`, default 4) of valid victim streams immediately after the
-candidate and flags the first one whose response deviates. The positive-control
-run above hit `victim[3]`, which is exactly why a single victim is insufficient.
+candidate and flags the first one whose response deviates.
+
+The positive-control translator has an intentional goroutine race between the
+candidate body writer and the victim handlers, so the consumed victim index is
+not deterministic (`victim[0]`..`victim[3]`). The detector scans every victim in
+the burst, so it does not depend on the index; the stand does not select a
+favourable victim.
 
 ## Opt-in UDP proxy matrix
 

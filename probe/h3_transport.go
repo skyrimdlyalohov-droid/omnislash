@@ -56,6 +56,22 @@ type H3Response struct {
 	HeaderBlocks int
 }
 
+// h3PinnedPacketAddr returns the target address owned by the pinned
+// PacketConn. It never resolves a hostname locally: a SOCKS5 UDP association
+// already checked the target, and a local DNS lookup would leak the query and
+// can disagree with the proxy-side resolution.
+func h3PinnedPacketAddr(pc net.PacketConn) (net.Addr, error) {
+	if pc == nil {
+		return nil, errors.New("probe: nil packet conn")
+	}
+	if remote, ok := pc.(interface{ RemoteAddr() net.Addr }); ok {
+		if addr := remote.RemoteAddr(); addr != nil {
+			return addr, nil
+		}
+	}
+	return nil, errors.New("probe: packet conn does not expose a pinned remote address")
+}
+
 // H3PacketDialer is the transport seam. *omnislash.Session and
 // *omnislash.Dialer both satisfy it via ListenPacket, so every datagram still
 // goes through the pinned SOCKS5 UDP association and scope check.

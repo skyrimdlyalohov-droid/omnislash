@@ -15,11 +15,22 @@ import (
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
-type directDialer struct{}
+type directDialer struct{ remote net.Addr }
 
-func (directDialer) ListenPacket(context.Context, string, string) (net.PacketConn, error) {
-	return net.ListenPacket("udp", "0.0.0.0:0")
+func (d directDialer) ListenPacket(context.Context, string, string) (net.PacketConn, error) {
+	pc, err := net.ListenPacket("udp", "0.0.0.0:0")
+	if err != nil {
+		return nil, err
+	}
+	return &remotePacketConn{PacketConn: pc, remote: d.remote}, nil
 }
+
+type remotePacketConn struct {
+	net.PacketConn
+	remote net.Addr
+}
+
+func (c *remotePacketConn) RemoteAddr() net.Addr { return c.remote }
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8443", "H3 front-end UDP address")
@@ -45,9 +56,16 @@ func main() {
 		fmt.Fprintln(os.Stderr, "unknown -mode:", *mode)
 		os.Exit(2)
 	}
+	// The lab CLI resolves its own operator-supplied address once; the probe
+	// itself only consumes the pinned PacketConn remote address.
+	udpAddr, err := net.ResolveUDPAddr("udp", *addr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "h3-probe:", err)
+		os.Exit(2)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout+10*time.Second)
 	defer cancel()
-	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, directDialer{})
+	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, directDialer{remote: udpAddr})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "h3-probe:", err)
 		os.Exit(1)

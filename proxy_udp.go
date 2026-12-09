@@ -347,6 +347,7 @@ func (c *udpProxyConn) Close() error {
 }
 
 func (c *udpProxyConn) LocalAddr() net.Addr                { return c.pc.LocalAddr() }
+func (c *udpProxyConn) RemoteAddr() net.Addr               { return udpTargetAddr(c.target) }
 func (c *udpProxyConn) SetDeadline(t time.Time) error      { return c.pc.SetDeadline(t) }
 func (c *udpProxyConn) SetReadDeadline(t time.Time) error  { return c.pc.SetReadDeadline(t) }
 func (c *udpProxyConn) SetWriteDeadline(t time.Time) error { return c.pc.SetWriteDeadline(t) }
@@ -384,6 +385,7 @@ func (c *directUDPConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 
 func (c *directUDPConn) Close() error                       { return c.pc.Close() }
 func (c *directUDPConn) LocalAddr() net.Addr                { return c.pc.LocalAddr() }
+func (c *directUDPConn) RemoteAddr() net.Addr               { return udpTargetAddr(c.target) }
 func (c *directUDPConn) SetDeadline(t time.Time) error      { return c.pc.SetDeadline(t) }
 func (c *directUDPConn) SetReadDeadline(t time.Time) error  { return c.pc.SetReadDeadline(t) }
 func (c *directUDPConn) SetWriteDeadline(t time.Time) error { return c.pc.SetWriteDeadline(t) }
