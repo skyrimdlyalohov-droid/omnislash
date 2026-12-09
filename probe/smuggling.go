@@ -62,6 +62,9 @@ type SmugglingProbe struct {
 	// Mutator applies MutationMode. It must carry a non-nil Scope; without one
 	// the probe fails closed instead of mutating an unchecked target.
 	Mutator *PayloadMutator
+	// Canary, when set, is placed in the inner smuggled request. It must never
+	// be added to the outer carrier headers.
+	Canary string
 
 	MaxHeader int64
 	MaxBody   int64
@@ -358,7 +361,11 @@ func (p *SmugglingProbe) build(variant SmuggleVariant, target Target, canaryPath
 			Body: []byte("0\r\n\r\nG"),
 		})
 	case VariantTECL:
-		smuggled := "GET " + canaryPath + " HTTP/1.1\r\nHost: " + host + "\r\nX-Omnislash-Smuggled: 1\r\n\r\n"
+		extra := ""
+		if p.Canary != "" {
+			extra = "X-Omni-Cegis: " + p.Canary + "\r\n"
+		}
+		smuggled := "GET " + canaryPath + " HTTP/1.1\r\nHost: " + host + "\r\nX-Omnislash-Smuggled: 1\r\n" + extra + "\r\n"
 		body := fmt.Sprintf("%x\r\n%s\r\n0\r\n\r\n", len(smuggled), smuggled)
 		// Only the first bytes of the body travel inside Content-Length; the TE
 		// side parses the chunk and returns to the request loop early.

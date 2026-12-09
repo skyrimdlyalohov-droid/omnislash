@@ -2,10 +2,16 @@ package obfuscation
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
 )
+
+// ErrCEGISAbort stops the synthesis loop. The oracle uses it when the pinned
+// session is no longer usable; continuing would burn the exit IP with
+// candidates that cannot be measured.
+var ErrCEGISAbort = errors.New("obfuscation: CEGIS aborted")
 
 // This file is the byte-grammar half of the request synthesizer. Every rule is
 // an equivalence transformation of HTTP/1.1 syntax under RFC 9112, applied to
@@ -48,6 +54,11 @@ func allGrammarRules() []GrammarRule {
 // 400 and 501 are counterexamples; err means the measurement was inconclusive.
 type GrammarOracle func(candidate []byte) (status int, err error)
 
+// GrammarRuleOracle is the rule-aware form of GrammarOracle. The rule names let
+// a transport-close counter be scoped to one equivalence class without
+// guessing from the candidate bytes.
+type GrammarRuleOracle func(candidate []byte, rules []GrammarRule) (status int, err error)
+
 // GrammarSignal carries the three confirmation channels used by the chain:
 // quadratic Wasserstein distance, topological persistence (TDA) and MDL shift.
 type GrammarSignal struct {
@@ -74,6 +85,7 @@ type GrammarCEGISSynthesizer struct {
 	MaxCandidates   int                // verification budget
 	SignalThreshold float64            // default 0.05
 	Verdict         GrammarOracle
+	RuleVerdict     GrammarRuleOracle // preferred over Verdict when set
 	Signal          GrammarSignalOracle
 }
 
@@ -98,6 +110,12 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 	verdict := s.Verdict
 	if verdict == nil {
 		verdict = func([]byte) (int, error) { return 200, nil }
+	}
+	ruleVerdict := s.RuleVerdict
+	if ruleVerdict == nil {
+		ruleVerdict = func(candidate []byte, _ []GrammarRule) (int, error) {
+			return verdict(candidate)
+		}
 	}
 	signalFn := s.Signal
 	if signalFn == nil {
@@ -136,13 +154,16 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 		if !ok {
 			continue
 		}
-		status, err := verdict(payload)
-		if err == nil && grammarRejected(status) {
+		status, err := ruleVerdict(payload, []GrammarRule{rule})
+		if err != nil {
+			if errors.Is(err, ErrCEGISAbort) {
+				return GrammarSynthesis{}, err
+			}
+			continue // inconclusive: do not claim either acceptance or rejection
+		}
+		if grammarRejected(status) {
 			rejected = append(rejected, rule)
 			continue
-		}
-		if err != nil {
-			continue // inconclusive: do not claim either acceptance or rejection
 		}
 		survivors = append(survivors, rule)
 		candidates = append(candidates, candidate{rules: []GrammarRule{rule}, payload: payload})
@@ -181,8 +202,14 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 		if !ok {
 			continue
 		}
-		status, err := verdict(payload)
-		if err != nil || grammarRejected(status) {
+		status, err := ruleVerdict(payload, combo.rules)
+		if err != nil {
+			if errors.Is(err, ErrCEGISAbort) {
+				return GrammarSynthesis{}, err
+			}
+			continue // inconclusive
+		}
+		if grammarRejected(status) {
 			continue // CEGIS counterexample: this equivalence class is excluded
 		}
 		combo.payload = payload
@@ -277,6 +304,13 @@ func canonicalRules(rules []GrammarRule) []GrammarRule {
 	}
 	sort.SliceStable(out, func(i, j int) bool { return grammarRuleRank[out[i]] < grammarRuleRank[out[j]] })
 	return out
+}
+
+// ApplyGrammarRules applies an equivalence-class mutation to a clean request.
+// It is used by the online oracle's clean-mutation control, not by the CEGIS
+// loop itself.
+func ApplyGrammarRules(base []byte, rules []GrammarRule) ([]byte, bool) {
+	return (&GrammarCEGISSynthesizer{Base: base}).applyRules(rules)
 }
 
 // applyRules composes rules in canonical order so a rule pair is independent

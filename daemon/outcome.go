@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
+	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -14,10 +15,12 @@ import (
 type OutcomeLabel string
 
 const (
-	OutcomeProxyFailed    OutcomeLabel = "Proxy Failed"
-	OutcomeWAFBlocked     OutcomeLabel = "WAF Blocked"
-	OutcomeTargetRejected OutcomeLabel = "Target Rejected"
-	OutcomeTargetResponse OutcomeLabel = "Target Response"
+	OutcomeProxyFailed      OutcomeLabel = "Proxy Failed"
+	OutcomeWAFBlocked       OutcomeLabel = "WAF Blocked"
+	OutcomeFrontendRejected OutcomeLabel = "Frontend Rejected"
+	OutcomeInconclusive     OutcomeLabel = "Inconclusive"
+	OutcomeTargetRejected   OutcomeLabel = "Target Rejected"
+	OutcomeTargetResponse   OutcomeLabel = "Target Response"
 	// OutcomeEngineFault is a local correctness failure: a recovered panic or
 	// a mandatory deception check that could not run. It is never a target
 	// verdict and is never trainable.
@@ -25,21 +28,25 @@ const (
 )
 
 var outcomeLabels = map[string]OutcomeLabel{
-	"proxy failed":    OutcomeProxyFailed,
-	"proxy-failed":    OutcomeProxyFailed,
-	"proxy_failed":    OutcomeProxyFailed,
-	"waf blocked":     OutcomeWAFBlocked,
-	"waf-blocked":     OutcomeWAFBlocked,
-	"waf_blocked":     OutcomeWAFBlocked,
-	"target rejected": OutcomeTargetRejected,
-	"target-rejected": OutcomeTargetRejected,
-	"target_rejected": OutcomeTargetRejected,
-	"target response": OutcomeTargetResponse,
-	"target-response": OutcomeTargetResponse,
-	"target_response": OutcomeTargetResponse,
-	"engine fault":    OutcomeEngineFault,
-	"engine-fault":    OutcomeEngineFault,
-	"engine_fault":    OutcomeEngineFault,
+	"proxy failed":      OutcomeProxyFailed,
+	"proxy-failed":      OutcomeProxyFailed,
+	"proxy_failed":      OutcomeProxyFailed,
+	"waf blocked":       OutcomeWAFBlocked,
+	"waf-blocked":       OutcomeWAFBlocked,
+	"waf_blocked":       OutcomeWAFBlocked,
+	"frontend rejected": OutcomeFrontendRejected,
+	"frontend-rejected": OutcomeFrontendRejected,
+	"frontend_rejected": OutcomeFrontendRejected,
+	"inconclusive":      OutcomeInconclusive,
+	"target rejected":   OutcomeTargetRejected,
+	"target-rejected":   OutcomeTargetRejected,
+	"target_rejected":   OutcomeTargetRejected,
+	"target response":   OutcomeTargetResponse,
+	"target-response":   OutcomeTargetResponse,
+	"target_response":   OutcomeTargetResponse,
+	"engine fault":      OutcomeEngineFault,
+	"engine-fault":      OutcomeEngineFault,
+	"engine_fault":      OutcomeEngineFault,
 }
 
 // ParseOutcomeLabel accepts the canonical label or its slug from an audit line.
@@ -53,7 +60,7 @@ func ParseOutcomeLabel(value string) (OutcomeLabel, bool) {
 // are weak negative evidence, never positive proof.
 func (l OutcomeLabel) Trainable() bool {
 	switch l {
-	case OutcomeWAFBlocked, OutcomeTargetRejected, OutcomeTargetResponse:
+	case OutcomeWAFBlocked, OutcomeFrontendRejected, OutcomeTargetRejected, OutcomeTargetResponse:
 		return true
 	default:
 		return false
@@ -98,6 +105,17 @@ func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
 	// become WAF or target evidence.
 	if errors.Is(err, omnislash.ErrPrecisionLost) || errors.Is(err, omnislash.ErrDeceptionUncertain) {
 		return OutcomeEngineFault
+	}
+	// A healthy baseline plus a repeated edge close/parse reject is a target
+	// observation, not a dead proxy. Check it before the generic transport
+	// branch so it cannot be retired as OutcomeProxyFailed.
+	if errors.Is(err, obfuscation.ErrCEGISAbort) {
+		// Three consecutive transport failures are proxy/session degradation,
+		// not proof that the front-end parser rejected a grammar class.
+		return OutcomeInconclusive
+	}
+	if errors.Is(err, probe.ErrFrontendRejected) {
+		return OutcomeFrontendRejected
 	}
 	if errors.Is(err, probe.ErrNoH2ALPN) {
 		if hasResp {

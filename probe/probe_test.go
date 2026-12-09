@@ -488,7 +488,7 @@ func TestSmuggleChainTECLPayloadBytes(t *testing.T) {
 		SmuggledPath:   "/admin/delete?username=carlos",
 		SmuggledHost:   "localhost",
 	}
-	got, err := p.buildTECL(Target{Addr: "lab.test:443", Host: "lab.test"})
+	got, err := p.buildTECL(Target{Addr: "lab.test:443", Host: "lab.test"}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

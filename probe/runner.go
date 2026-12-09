@@ -496,6 +496,25 @@ func (s *sessionSource) Rotate(ctx context.Context, cause error) error {
 }
 
 func (s *sessionSource) Dial(ctx context.Context) (net.Conn, error) {
+	return s.dial(ctx, true)
+}
+
+// DialOracle returns a pinned connection that is never wrapped by the mutation
+// FSM and is never registered in s.mutation. CEGIS candidate traffic must not
+// be fed into finishAll: it would fabricate parser findings for the outer
+// chain.
+func (s *sessionSource) DialOracle(ctx context.Context) (net.Conn, error) {
+	return s.dial(ctx, false)
+}
+
+// MutationEnabled reports whether Dial would wrap the socket. It lets the
+// online oracle fail closed when it is given a source that cannot bypass the
+// mutation pass.
+func (s *sessionSource) MutationEnabled() bool {
+	return s != nil && s.runner != nil && s.runner.mutation != nil && s.runner.mutation.Enabled
+}
+
+func (s *sessionSource) dial(ctx context.Context, mutate bool) (net.Conn, error) {
 	// Snapshot session inside the lock to avoid data race
 	// with Rotate/RecordFailure which modify s.session under the same mutex.
 	s.mu.Lock()
@@ -505,18 +524,24 @@ func (s *sessionSource) Dial(ctx context.Context) (net.Conn, error) {
 		return nil, errors.New("probe: session source has no session")
 	}
 
-	if conn, ok := s.runner.takeWarm(ctx, session, s.target); ok {
-		conn = s.runner.guardConn(conn, s.race)
-		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-			conn = mc
-			s.mu.Lock()
-			s.mutation = append(s.mutation, mc)
-			s.mu.Unlock()
-		}
+	track := func(conn net.Conn) (net.Conn, error) {
 		s.mu.Lock()
 		s.conn = append(s.conn, conn)
 		s.mu.Unlock()
 		return conn, nil
+	}
+
+	if conn, ok := s.runner.takeWarm(ctx, session, s.target); ok {
+		conn = s.runner.guardConn(conn, s.race)
+		if mutate {
+			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+				conn = mc
+				s.mu.Lock()
+				s.mutation = append(s.mutation, mc)
+				s.mu.Unlock()
+			}
+		}
+		return track(conn)
 	}
 
 	var (
@@ -533,17 +558,16 @@ func (s *sessionSource) Dial(ctx context.Context) (net.Conn, error) {
 	}
 	if s.runner != nil {
 		conn = s.runner.guardConn(conn, s.race)
-		if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
-			conn = mc
-			s.mu.Lock()
-			s.mutation = append(s.mutation, mc)
-			s.mu.Unlock()
+		if mutate {
+			if mc := s.runner.wrapMutation(s.ctx, s.target, conn); mc != nil {
+				conn = mc
+				s.mu.Lock()
+				s.mutation = append(s.mutation, mc)
+				s.mu.Unlock()
+			}
 		}
 	}
-	s.mu.Lock()
-	s.conn = append(s.conn, conn)
-	s.mu.Unlock()
-	return conn, nil
+	return track(conn)
 }
 
 // finishAll runs the FSM over every mutated connection in a multi-connection
