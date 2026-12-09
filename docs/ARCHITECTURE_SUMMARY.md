@@ -157,9 +157,6 @@ make radar TARGET=example.com RADAR_ARGS="--skip-notify"
 ```bash
 # Локальный инкубатор (нулевая стоимость)
 make incubate INCUBATE_ARGS="--skip-docker"
-
-# Глобальная проекция Universal Key
-make project TECH="nginx+python+h1.1" PROJECT_ARGS="--targets ./targets_verified.json --skip-notify"
 ```
 
 ## Echelon 3 (Two-Tier Pool, N×M Matrix, Layer Differential)
@@ -186,7 +183,7 @@ make project TECH="nginx+python+h1.1" PROJECT_ARGS="--targets ./targets_verified
 |---|---|---|
 | Adaptive probing | Go `probe/runner.go` | Python `adaptive_prober.py` removed; Go owns probe scheduling and budgets |
 | Caido handoff | `osint/caido_bridge.py`, `osint/notifier.py` | External utilities only |
-| Radar flow | `lab/run-radar.sh` | `--adaptive` выполняет diagnostic pass, re-plan по телеметрии и один strike pass; все probe-запуски остаются через `omnislashd`/`Dialer/Session` с обычными safety-инвариантами |
+| Radar flow | `lab/run-radar.sh` | Diff -> planner -> `omnislashd`; Python adaptive/verifier passes removed. Все probe-запуски идут через `omnislashd`/`Dialer/Session` с обычными safety-инвариантами |
 
 ## Autonomous response-shape learning (no Docker)
 
@@ -198,7 +195,7 @@ make project TECH="nginx+python+h1.1" PROJECT_ARGS="--targets ./targets_verified
 | Parameter inference | Go decision layer | Python `ParameterInferencer` removed with `self_learning.py` |
 | Holdout | `research/train_corpus.py` | Deterministic per-host split; exact host/tech observations beat the global prior |
 | Native calibration | `lab/calibrate-brain.sh`, `make calibrate`, `research/train_corpus.py` | Offline JSONL audits `runs/*` + local negative examples + H2→H1/CL.TE simulations; writes `state/learned_weights.json` |
-| Dashboard telemetry | `ui.go`, `web/index.html` | `holdout_accuracy`/`examples` из весов, vault stacks/keys, findings journal с `confidence_score`/NCD, action API; Online Feedback Loop показывает `ACTIVE`/`PAUSED`, processed episodes, online accuracy/Δ и применяет метки ±2.0 через `/api/learning/feedback` без рестарта |
+| Dashboard telemetry | `ui.go`, `web/index.html` | `holdout_accuracy`/`examples` из весов, vault stacks/keys, findings journal с `confidence_score`/NCD, action API; online-панель показывает состояние файлов, а `/api/learning/feedback` больше не пишет веса — метки идут через офлайн `train_corpus` |
 | Planner integration | `osint/planner.py` (offline only) | Vault universal-key replay only; adaptive/inferred Python paths removed |
 
 Curated `solution-derived` сиды остаются видимыми в `/experience` как
@@ -260,3 +257,10 @@ git diff --check
 - **Probe integrity**: smuggling/desync/race идут через `Dialer/Session` без Caido MITM.
 - **Control UI**: только локальный порт; Quick Run fail-closed по `scope.allow_hosts` + `Scope.CheckTarget`; Caido — localhost-only по умолчанию, PAT — через окружение дочернего процесса.
 - **No evasion**: нет обхода honeypot/deception/canary/sandbox, нет out-of-scope сканирования.
+
+## Guardrail
+
+`scripts/check_no_python_runtime.sh` запускается в CI и падает, если Go/шелл/
+Makefile ссылается на удалённый Python-движок или запускает Python-подпроцесс
+вне двух разрешённых утилит: loopback `research/semantic_service.py` и внешний
+`osint/caido_bridge.py`.

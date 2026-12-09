@@ -87,9 +87,9 @@ func DefaultOnlineLoopOptions(workDir string) OnlineLoopOptions {
 		WorkDir:     workDir,
 		WeightsPath: "state/learned_weights.json",
 		JobsPath:    "state/jobs_online.json",
-		OffsetPath:  "state/online_loop_offset.json",
+		OffsetPath:  "state/online_offset.json",
 		StatusPath:  "state/online_status.json",
-		ControlPath: "state/online_loop_control.json",
+		ControlPath: "state/online_control.json",
 		Interval:    250 * time.Millisecond,
 	}
 }
