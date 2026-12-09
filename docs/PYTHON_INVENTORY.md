@@ -1,6 +1,6 @@
 # Python inventory (Go is the single engine source)
 
-Current tree: **37 Python files**, **13,084 lines**. Every remaining file is an
+Current tree: **37 Python files**, **13,056 lines**. Every remaining file is an
 offline/lab tool or an external integration utility. No Python module is started
 by the Go runtime and no Python module makes probe or verdict decisions.
 
