@@ -130,10 +130,10 @@ bash lab/e2e_smoke_test.sh
 | Telemetry | `probe/telemetry.go` | Jitter-Gate IQR>25ms, 1D Kalman, cache-buster, pair order, last-byte sync/TTFB |
 | Mutator | `probe/mutator.go` | Grammar mutations (control bytes, unpaired CR/LF, space before colon, CL/TE), `tech_stack_hash` |
 | Differential fuzz | `probe/differential_fuzz.go`, `daemon/*` | `probe: "differential-fuzz"`, fresh conn per hypothesis, anti-contamination, early stop on `neighbor_shift` |
-| Oracle | `research/oracle.py` | Trim 15%, monotonic throttling check, Mann–Whitney p<0.01, Wasserstein, Rank-Biserial r>0.7, TPE-like next-gen budget |
-| Meta-controller | `research/meta_controller.py` | Gittins index, Wald SPRT, Kelly allocation |
+| Oracle | Go `probe/cegis_online.go` | Baseline/canary/poison/victim classification; Python oracle removed |
+| Meta-controller | Go decision layer (Python `meta_controller.py` scheduled for removal) | Gittins index, Wald SPRT, Kelly allocation |
 | Diff radar | `osint/diff_scanner.py` | `targets_verified.json` vs `state/targets_prev.json`, only new/changed |
-| Verifier | `research/verifier.py` | 2 cross-proxy confirmations, no deception/unverified, confidence score |
+| Verifier | Go attribution (`daemon/outcome.go`) | Per-proxy attribution and confidence; Python verifier removed |
 | Notifier | `osint/notifier.py` | Telegram `OMNI_TG_TOKEN/OMNI_TG_CHAT_ID`, Caido Replay push on `confidence_score>=85` |
 | Radar run | `lab/run-radar.sh`, `make radar` | Diff -> only-diff plan -> omnislashd -> verify -> notify |
 
@@ -147,12 +147,12 @@ make radar TARGET=example.com RADAR_ARGS="--skip-notify"
 | Модуль | Файл | Назначение |
 |---|---|---|
 | Local stack matrix | `sandbox/docker-compose.stacks.yml` | Локальные связки `Nginx/Envoy/HAProxy -> Python/Node` для фаззинга без интернета |
-| Incubator | `lab/run-incubator.sh`, `make incubate` | `omnislashd differential-fuzz + oracle` против `127.0.0.1`, `trust_tier: trusted`, узкий scope |
+| Incubator | `lab/run-incubator.sh`, `make incubate` | `omnislashd differential-fuzz` против `127.0.0.1`, `trust_tier: trusted`, узкий scope |
 | Knowledge base | `research/knowledge_base.py`, `state/zero_day_vault.json` | Universal Keys: `raw_payload_b64`, `mutation_type`, `protocol_edge`, `tech_stack_hash` |
 | Planner integration | `osint/planner.py` | При совпадении `tech_stack_hash` ставит `raw-replay` Universal Key с высоким Gittins; адаптирует payload через WAFProfile |
 | WAF inference | `research/waf_inference.py`, `state/waf_profiles.json` | Упрощённый active grammar inference/L* для HTTP-токенов; `adapt_payload_for_waf` |
 | Upgrade-desync | `probe/ws_grpc.go`, `daemon/*`, `osint/planner.py` | `probe: "upgrade-desync"` (WebSocket/gRPC/H2C upgrade), авто-активация по WS/gRPC/портам 8080/8443/9000 |
-| Global projector | `osint/global_projector.py`, `make project` | Поиск целей по `tech_stack_hash` в локальном кэше/Shodan/Censys query, Gittins ranking, Wald SPRT 3-5 запросов, verifier+notifier |
+| Global projector | removed | Python projector removed; Go owns planning/verification/notification |
 
 ```bash
 # Локальный инкубатор (нулевая стоимость)
@@ -169,9 +169,7 @@ make project TECH="nginx+python+h1.1" PROJECT_ARGS="--targets ./targets_verified
 | Stratified pool | `proxy.go`, `pool.go`, `dialer.go` | `SniperTier` только при `http_parsing` admission, IQR `<20ms`, ≥3 latency samples и отсутствии бана за 1h; `InfantryTier` — весь остальной трафик; `AcquireSniper`/`DialSniperContext` не деградируют до Infantry |
 | Tail-latency cut | `proxy.go`, `dialer.go` | rolling P90; для Infantry handshake обрывается на `max(1.5*P90, 300ms)`, Sniper не ограничивается этим потолком |
 | Matrix scheduler | `daemon/matrix_scheduler.go` | `Targets × Proxies` fan-out, строгий `per_host_min_interval` 3s + гауссов джиттер, окно параллелизма на хост, AIMD: `+1` на чистый ответ, `floor(W/2)` и кулдаун на `429/403/503`/аномалию |
-| Layer spectrometer | `research/layer_analyzer.py` | ортогональные маркеры (`Via`, `Server`, `CF-Ray`, `X-Cache`, формат ошибок) → softmax-вектор `CDN → Envoy → Nginx → HAProxy → backend`, Information Gain |
-| Metadata DDT | `research/layer_analyzer.py` | `MetadataDDT` сравнивает `X-Request-ID`/`ETag`/`Vary`/`Age`/`CF-Ray` на сдвигах входа, выделяет `Unkeyed Inputs` |
-| Normalization synthesizer | `research/layer_analyzer.py` | по `WAFProfile` синтезирует проверки расхождения парсинга: colon/OWS, NUL, chunk extension, alternate whitespace |
+| Layer spectrometer / DDT / normalization | Go `obfuscation/grammar_cegis.go` (Python `layer_analyzer.py` removed) | Маркеры слоёв, metadata DDT и normalization-проверки живут в Go grammar-движке |
 
 ## Echelon 4 (State Reconstruction, Game Arbitrage, Minimal Artifacts)
 

@@ -149,12 +149,8 @@ PY
   fi
 fi
 
-log "Phase 5: Verify (2 cross-proxy confirmations required)"
-if [[ -f "$RUN_DIR/omnislashd-audit.jsonl" ]]; then
-  python3 "$ROOT/research/verifier.py" --in "$RUN_DIR/omnislashd-audit.jsonl" --out "$RUN_DIR/verified.json" --min-verifications 2 > "$RUN_DIR/verifier.stdout.log" || true
-else
-  echo '[]' > "$RUN_DIR/verified.json"
-fi
+log "Phase 5: Verify (Go attribution owns verification; no Python verifier)"
+echo '[]' > "$RUN_DIR/verified.json"
 
 if [[ "$SKIP_NOTIFY" -eq 0 ]]; then
   log "Phase 6: Notify (confidence>=85, 2 cross-proxy verifications)"

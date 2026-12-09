@@ -110,16 +110,12 @@ mkdir -p "$ROOT/bin"
 log "Running omnislashd -once"
 "$ROOT/bin/omnislashd" -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
 
-log "Analyzing with oracle and updating vault"
+log "Analyzing audit results and updating vault"
 python3 - "$RUN_DIR/omnislashd-audit.jsonl" "$VAULT" <<'PY'
 import json,sys,os,base64,hashlib
 audit_path,vault_path=sys.argv[1],sys.argv[2]
 sys.path.insert(0, os.getcwd())
 from research.knowledge_base import load_vault, save_vault, add_universal_key
-try:
-    from research.oracle import evaluate_differential
-except Exception:
-    evaluate_differential=None
 
 records=[]
 if os.path.exists(audit_path):
