@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"strconv"
 	"sync"
@@ -24,6 +25,11 @@ var (
 	// ErrUDPFragment means the relay used SOCKS5 UDP fragmentation, which this
 	// path deliberately does not reassemble.
 	ErrUDPFragment = errors.New("omnislash: fragmented SOCKS5 UDP datagrams are not supported")
+
+	// ErrUDPControlClosed means the TCP control connection that owns the SOCKS5
+	// UDP association went away. The relay is dead even if the local UDP
+	// socket would still accept writes, so callers must stop immediately.
+	ErrUDPControlClosed = errors.New("omnislash: UDP control connection closed")
 )
 
 // defaultUDPAssociationTTL only bounds session creation for Dialer.ListenPacket.
@@ -120,14 +126,16 @@ func (d *Dialer) listenUDPProxy(ctx context.Context, pr *Proxy, network, target 
 	}
 	pr.markSuccess(d.pool.now(), time.Since(start))
 	release = false
-	return &udpProxyConn{
+	conn := &udpProxyConn{
 		control: control,
 		pc:      pc,
 		relay:   relay,
 		target:  target,
 		proxy:   pr,
 		release: pr.release,
-	}, nil
+	}
+	go conn.watchControl()
+	return conn, nil
 }
 
 func (d *Dialer) dialUDPControl(ctx context.Context, pr *Proxy) (net.Conn, *net.UDPAddr, error) {
@@ -219,12 +227,64 @@ type udpProxyConn struct {
 	release func()
 
 	closeOnce sync.Once
+	mu        sync.Mutex
+	closed    bool
+	failedErr error
+}
+
+// watchControl ties the UDP association to its RFC 1928 TCP control socket.
+// When the proxy or an intermediate NAT closes it, the local UDP socket can
+// still look healthy while the relay is gone; surfacing the close immediately
+// stops QUIC from waiting for its own idle timeout.
+func (c *udpProxyConn) watchControl() {
+	if c == nil || c.control == nil {
+		return
+	}
+	var b [1]byte
+	n, err := c.control.Read(b[:])
+	if n > 0 {
+		c.fail(errors.New("unexpected data on UDP control connection"))
+		return
+	}
+	if err == nil {
+		err = io.EOF
+	}
+	c.fail(err)
+}
+
+func (c *udpProxyConn) fail(cause error) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.failedErr = fmt.Errorf("%w: %v", ErrUDPControlClosed, cause)
+	c.mu.Unlock()
+	_ = c.Close()
+}
+
+func (c *udpProxyConn) failure() error {
+	if c == nil {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.failedErr
 }
 
 func (c *udpProxyConn) ReadFrom(b []byte) (int, net.Addr, error) {
+	if err := c.failure(); err != nil {
+		return 0, nil, err
+	}
 	for {
 		n, src, err := c.pc.ReadFromUDP(b)
 		if err != nil {
+			if f := c.failure(); f != nil {
+				return 0, nil, f
+			}
 			return 0, nil, err
 		}
 		if !src.IP.Equal(c.relay.IP) || src.Port != c.relay.Port {
@@ -243,6 +303,9 @@ func (c *udpProxyConn) ReadFrom(b []byte) (int, net.Addr, error) {
 }
 
 func (c *udpProxyConn) WriteTo(b []byte, addr net.Addr) (int, error) {
+	if err := c.failure(); err != nil {
+		return 0, err
+	}
 	if addr != nil && addr.String() != c.target {
 		return 0, fmt.Errorf("%w: got %s want %s", ErrUDPAddressMismatch, addr, c.target)
 	}
@@ -254,6 +317,9 @@ func (c *udpProxyConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 	copy(packet, header)
 	copy(packet[len(header):], b)
 	if _, err := c.pc.WriteToUDP(packet, c.relay); err != nil {
+		if f := c.failure(); f != nil {
+			return 0, f
+		}
 		return 0, err
 	}
 	return len(b), nil
@@ -262,6 +328,9 @@ func (c *udpProxyConn) WriteTo(b []byte, addr net.Addr) (int, error) {
 func (c *udpProxyConn) Close() error {
 	var err error
 	c.closeOnce.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		c.mu.Unlock()
 		if c.pc != nil {
 			err = c.pc.Close()
 		}

@@ -536,3 +536,92 @@ func TestUDPProxyConnPinsRelayAndTarget(t *testing.T) {
 		t.Fatalf("mismatch error = %v", err)
 	}
 }
+
+func TestUDPProxyConnFailsWhenControlCloses(t *testing.T) {
+	controlClient, controlServer := net.Pipe()
+	pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer relay.Close()
+	conn := &udpProxyConn{
+		control: controlClient,
+		pc:      pc,
+		relay:   relay.LocalAddr().(*net.UDPAddr),
+		target:  "127.0.0.1:53",
+	}
+	defer conn.Close()
+	go conn.watchControl()
+	if err := controlServer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	buf := make([]byte, 16)
+	if _, _, err := conn.ReadFrom(buf); !errors.Is(err, ErrUDPControlClosed) {
+		t.Fatalf("ReadFrom error = %v, want ErrUDPControlClosed", err)
+	}
+}
+
+func TestSocks5UDPAssociateUnspecifiedRelay(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	go func() {
+		br := make([]byte, 2)
+		_, _ = io.ReadFull(server, br)
+		_, _ = io.ReadFull(server, make([]byte, int(br[1])))
+		_, _ = server.Write([]byte{5, 0})
+		req := make([]byte, 10)
+		_, _ = io.ReadFull(server, req)
+		_, _ = server.Write([]byte{5, 0, 0, 1, 0, 0, 0, 0, 0x12, 0x34})
+	}()
+	relay, err := socks5UDPAssociate(client, &Proxy{Scheme: "socks5", Addr: "127.0.0.1:1080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if relay.IP.String() != "127.0.0.1" || relay.Port != 0x1234 {
+		t.Fatalf("relay = %s, want 127.0.0.1:4660", relay)
+	}
+}
+
+func TestUDPRelayCarries1200ByteInitial(t *testing.T) {
+	proxyAddr := startSocks5UDPProxy(t, "", "")
+	echoAddr := startUDPEcho(t)
+	cfg := testConfig()
+	pool := newTestPool(t, cfg, mustProxy(t, "socks5://"+proxyAddr))
+	d := NewDialer(pool, testLogger())
+	session, err := d.NewSession(time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pc, err := session.ListenPacket(context.Background(), "udp", echoAddr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pc.Close()
+	target, _ := net.ResolveUDPAddr("udp", echoAddr)
+	payload := make([]byte, 1200)
+	for i := range payload {
+		payload[i] = byte(i)
+	}
+	if n, err := pc.WriteTo(payload, target); err != nil || n != len(payload) {
+		t.Fatalf("WriteTo = %d, %v", n, err)
+	}
+	buf := make([]byte, 2048)
+	_ = pc.SetReadDeadline(time.Now().Add(2 * time.Second))
+	n, _, err := pc.ReadFrom(buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != len(payload) {
+		t.Fatalf("echo length = %d, want %d", n, len(payload))
+	}
+	for i := 0; i < len(payload); i++ {
+		if buf[i] != payload[i] {
+			t.Fatalf("echo differs at byte %d", i)
+		}
+	}
+}
