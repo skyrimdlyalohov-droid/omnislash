@@ -35,6 +35,12 @@ jobs:
             exit 1
           fi
 
+      - name: Python runtime guardrail
+        run: bash scripts/check_no_python_runtime.sh
+
+      - name: CEGIS oracle dumps (P0 invariants)
+        run: go run ./cmd/cegis-oracle-dump -out "$RUNNER_TEMP/cegis-dumps"
+
       - name: Go Vet
         run: go vet ./...
 

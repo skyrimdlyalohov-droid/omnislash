@@ -1,0 +1,110 @@
+=== backend 400 + clean victim (NO_EFFECT) ===
+note: backend returned 400, victim stayed byte-identical, clean mutation passed, zero signal: strict NO_EFFECT with no findings
+target: lab.test:80/cegis
+canary: omni-dump-canary
+
+--- dial 1 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 1 ---
+peer_closed: true
+
+--- dial 2 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+X-Omni-Cegis: omni-dump-canary
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 2 ---
+peer_closed: true
+
+--- dial 3 ---
+request:
+GET /cegis HTTP/1.1
+Host	:	lab.test
+Connection: close
+
+
+response:
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain
+Content-Length: 19
+Connection: keep-alive
+
+backend bad request
+
+--- dial 3 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
+X-Omni-Cegis: omni-dump-canary
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
+
+--- dial 4 ---
+request:
+GET /cegis HTTP/1.1
+Host	:	lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 4 ---
+peer_closed: true
+
+--- oracle result ---
+rule_status: 200
+error: none
+cegis_abort: false
+synthesis_positive: false
+synthesis_rules: [ows]
+synthesis_rejected: []
+findings: 0

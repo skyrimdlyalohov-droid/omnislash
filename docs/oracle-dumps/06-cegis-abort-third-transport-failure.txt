@@ -1,0 +1,57 @@
+=== CEGIS abort on third transport failure ===
+note: baseline and canary control succeed; the next three candidate dials fail and the third consecutive failure aborts CEGIS
+target: lab.test:80/cegis
+canary: omni-dump-canary
+
+--- dial 1 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 2 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+X-Omni-Cegis: omni-dump-canary
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+transport_error: unexpected EOF
+
+--- dial 4 ---
+transport_error: unexpected EOF
+
+--- dial 5 ---
+transport_error: unexpected EOF
+
+--- oracle result ---
+rule_status: 0
+error: obfuscation: CEGIS aborted: unexpected EOF
+cegis_abort: true
+synthesis_positive: false
+synthesis_rules: []
+synthesis_rejected: []
+findings: 0

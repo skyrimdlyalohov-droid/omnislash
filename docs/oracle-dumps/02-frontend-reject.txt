@@ -1,0 +1,101 @@
+=== front-end reject ===
+note: candidate 400 and the clean-mutation control 400 on a healthy baseline: rule rejected, no finding
+target: lab.test:80/cegis
+canary: omni-dump-canary
+
+--- dial 1 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 2 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+X-Omni-Cegis: omni-dump-canary
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+request:
+GET /cegis HTTP/1.1
+Host	:	lab.test
+Connection: close
+
+
+response:
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain
+Content-Length: 6
+Connection: keep-alive
+
+reject
+
+--- dial 3 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
+X-Omni-Cegis: omni-dump-canary
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
+
+--- dial 4 ---
+request:
+GET /cegis HTTP/1.1
+Host	:	lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: close
+
+
+response:
+HTTP/1.1 400 Bad Request
+Content-Type: text/plain
+Content-Length: 6
+Connection: keep-alive
+
+reject
+
+--- oracle result ---
+rule_status: 400
+error: none
+cegis_abort: false
+synthesis_positive: false
+synthesis_rules: []
+synthesis_rejected: [ows]
+findings: 0
