@@ -56,36 +56,58 @@ func render(spec requestSpec) ([]byte, error) {
 // exec owns one connection for the duration of a probe: it writes bytes, reads
 // framed responses and records both sides of the exchange.
 type exec struct {
-	res       *Result
-	ctx       context.Context
-	conn      net.Conn
-	br        *bufio.Reader
-	start     time.Time
-	seq       int
-	timeout   time.Duration
-	maxHeader int64
-	maxBody   int64
-	sink      *payloadSink
+	res          *Result
+	ctx          context.Context
+	conn         net.Conn
+	br           *bufio.Reader
+	start        time.Time
+	seq          int
+	timeout      time.Duration
+	maxHeader    int64
+	maxBody      int64
+	hardDeadline time.Time
+	sink         *payloadSink
 }
+
+const (
+	// defaultProbeBudget is the absolute wall-clock ceiling for one exec. The
+	// per-read timeout remains, but it can never extend past this deadline.
+	defaultProbeBudget = 30 * time.Second
+	maxIdleResponses   = 16
+	maxIdleBytes       = 256 << 10
+	maxIdleDuration    = 2 * time.Second
+)
+
+// ErrProbeBudget is returned when one probe exchange exceeds its absolute
+// wall-clock budget. It is a local transport failure, never target evidence.
+var ErrProbeBudget = errors.New("probe: probe budget exhausted")
 
 func newExec(ctx context.Context, name string, target Target, conn net.Conn, timeout time.Duration, maxHeader, maxBody int64) *exec {
 	start := time.Now()
+	hard := start.Add(defaultProbeBudget)
+	if setter, ok := conn.(interface{ SetExchangeDeadline(time.Time) }); ok {
+		setter.SetExchangeDeadline(hard)
+	}
 	return &exec{
-		res:       newResult(name, target, conn),
-		ctx:       ctx,
-		conn:      conn,
-		br:        bufio.NewReaderSize(conn, 16<<10),
-		start:     start,
-		timeout:   orDuration(timeout, defaultTimeout),
-		maxHeader: orInt64(maxHeader, defaultMaxHeader),
-		maxBody:   orInt64(maxBody, defaultMaxBody),
-		sink:      payloadSinkFrom(ctx),
+		res:          newResult(name, target, conn),
+		ctx:          ctx,
+		conn:         conn,
+		br:           bufio.NewReaderSize(conn, 16<<10),
+		start:        start,
+		timeout:      orDuration(timeout, defaultTimeout),
+		maxHeader:    orInt64(maxHeader, defaultMaxHeader),
+		maxBody:      orInt64(maxBody, defaultMaxBody),
+		hardDeadline: hard,
+		sink:         payloadSinkFrom(ctx),
 	}
 }
 
 // deadline combines the probe timeout with the caller's context deadline.
 func (e *exec) deadline() time.Time {
 	d := time.Now().Add(e.timeout)
+	if !e.hardDeadline.IsZero() && e.hardDeadline.Before(d) {
+		d = e.hardDeadline
+	}
 	if dl, ok := e.ctx.Deadline(); ok && dl.Before(d) {
 		return dl
 	}
@@ -98,12 +120,18 @@ func (e *exec) deadline() time.Time {
 func (e *exec) attach(conn net.Conn) {
 	e.conn = conn
 	e.br = bufio.NewReaderSize(conn, 16<<10)
+	if setter, ok := conn.(interface{ SetExchangeDeadline(time.Time) }); ok && !e.hardDeadline.IsZero() {
+		setter.SetExchangeDeadline(e.hardDeadline)
+	}
 }
 
 // write sends payload in exactly one conn.Write call and records the bytes.
 func (e *exec) write(payload []byte) error {
 	if err := e.ctx.Err(); err != nil {
 		return err
+	}
+	if !e.hardDeadline.IsZero() && time.Now().After(e.hardDeadline) {
+		return ErrProbeBudget
 	}
 	at := time.Since(e.start)
 	_ = e.conn.SetWriteDeadline(e.deadline())
@@ -127,6 +155,9 @@ func (e *exec) write(payload []byte) error {
 // read reads one response. A timeout is returned as a net.Error and means "no
 // response within the deadline", which is itself evidence for some probes.
 func (e *exec) read() (*Response, error) {
+	if !e.hardDeadline.IsZero() && time.Now().After(e.hardDeadline) {
+		return nil, ErrProbeBudget
+	}
 	_ = e.conn.SetReadDeadline(e.deadline())
 	at := time.Since(e.start)
 	resp, err := readResponse(e.br, at, e.maxHeader, e.maxBody)
@@ -142,15 +173,25 @@ func (e *exec) readUntilIdle(idle time.Duration) []*Response {
 	if idle <= 0 {
 		idle = 250 * time.Millisecond
 	}
+	totalDeadline := time.Now().Add(maxIdleDuration)
+	if !e.hardDeadline.IsZero() && e.hardDeadline.Before(totalDeadline) {
+		totalDeadline = e.hardDeadline
+	}
 	var out []*Response
-	for {
-		_ = e.conn.SetReadDeadline(time.Now().Add(idle))
+	var totalBytes int64
+	for len(out) < maxIdleResponses && totalBytes < maxIdleBytes {
+		readDeadline := time.Now().Add(idle)
+		if totalDeadline.Before(readDeadline) {
+			readDeadline = totalDeadline
+		}
+		_ = e.conn.SetReadDeadline(readDeadline)
 		at := time.Since(e.start)
 		resp, err := readResponse(e.br, at, e.maxHeader, e.maxBody)
 		if resp != nil {
 			resp.Seq = len(e.res.Responses) + 1
 			e.res.Responses = append(e.res.Responses, *resp)
 			out = append(out, resp)
+			totalBytes += int64(len(resp.Raw))
 			continue
 		}
 		if err != nil && isTimeout(err) {
@@ -158,6 +199,7 @@ func (e *exec) readUntilIdle(idle time.Duration) []*Response {
 		}
 		return out
 	}
+	return out
 }
 
 func (e *exec) finish() *Result {
@@ -287,13 +329,14 @@ func readChunked(br *bufio.Reader, raw, body *bytes.Buffer, maxBody int64) (bool
 				}
 			}
 		}
-		if total+size > maxBody {
-			// Consume the rest of the chunk so the stream stays aligned, but do
-			// not grow the body beyond the limit.
-			if _, err := copyN(io.Discard, br, size+2); err != nil {
-				return true, err
-			}
-			return true, nil
+		if size < 0 {
+			return false, fmt.Errorf("probe: negative chunk size %d", size)
+		}
+		if size > maxBody-total {
+			// Stop without reading a potentially huge chunk. The caller closes
+			// the socket; there is no io.ReadAll-style unbounded drain.
+			return true, fmt.Errorf("%w: chunk size %d exceeds remaining body budget %d",
+				ErrResponseTooLarge, size, maxBody-total)
 		}
 		if _, err := copyN(io.MultiWriter(raw, body), br, size); err != nil {
 			return false, err

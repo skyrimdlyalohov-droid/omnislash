@@ -88,6 +88,21 @@ func pathDelimiterVariants(path string, delimiters []string) []string {
 	return out
 }
 
+// wcdStaticDelimiter reports whether the variant looks like a static asset
+// path. A delimiter that only normalizes an API path is not WCD evidence.
+func wcdStaticDelimiter(path string) bool {
+	lower := strings.ToLower(path)
+	for _, ext := range []string{
+		".css", ".js", ".ico", ".jpg", ".jpeg", ".png", ".gif", ".svg",
+		".woff", ".woff2", ".map", ".json",
+	} {
+		if strings.Contains(lower, ext) {
+			return true
+		}
+	}
+	return false
+}
+
 // wcdIsolatePath attaches one stable cache buster to every request in the run.
 func wcdIsolatePath(path, cb string) string {
 	if cb == "" || strings.Contains(path, "_omni_cb=") {
@@ -291,10 +306,27 @@ func (p *WCDPathDelimiterProbe) ExecuteMulti(ctx context.Context, target Target,
 			e.addFinding(Finding{Kind: "wcd_stop", Confidence: ConfidenceLow, Detail: reason, Response: variant.Seq})
 			return e.finish(), nil
 		}
+		// WCD evidence requires private content to be served with 200 on a
+		// static-looking path AND a cache-context change. Redirects (301/302/
+		// 307/308), 404s and other errors are ordinary path normalization, not
+		// cache deception.
+		if baseline == nil || baseline.Status != 200 || variant.Status != 200 {
+			continue
+		}
+		if !wcdStaticDelimiter(variantPath) {
+			continue
+		}
+		cacheDetail, cacheChanged := wcdCacheEvidence(baseline, variant)
+		if !cacheChanged && !cachePolicyChanged(baseline, variant) {
+			continue
+		}
 		ct := responseContentType(variant)
 		detail, changed := wcdResponseChanged(baseline, variant, ct, []string{canary}, p.threshold())
 		if !changed {
 			continue
+		}
+		if cacheDetail != "" {
+			detail += "; " + cacheDetail
 		}
 		e.addFinding(Finding{Kind: "wcd_path_delimiter", Confidence: ConfidenceMedium,
 			Detail: fmt.Sprintf("path %q: %s", variantPath, detail), Response: variant.Seq})

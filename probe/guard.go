@@ -56,6 +56,7 @@ type guardedConn struct {
 	readTimeout  time.Duration
 	fixedTimeout bool
 	readDeadline time.Time
+	hardDeadline time.Time
 }
 
 func newGuardedConn(conn net.Conn, maxRead int64, timeout time.Duration, fixed bool) net.Conn {
@@ -92,8 +93,11 @@ func (c *guardedConn) Read(p []byte) (int, error) {
 			p = p[:remaining]
 		}
 	}
-	if c.readTimeout > 0 {
+	if c.readTimeout > 0 || !c.hardDeadline.IsZero() {
 		deadline := time.Now().Add(c.readTimeout)
+		if !c.hardDeadline.IsZero() && c.hardDeadline.Before(deadline) {
+			deadline = c.hardDeadline
+		}
 		// A race probe uses the fixed timeout unconditionally. Other probes
 		// may request a shorter deadline; a longer one is capped by the runner.
 		if !c.fixedTimeout && !c.readDeadline.IsZero() && c.readDeadline.Before(deadline) {
@@ -117,6 +121,15 @@ func (c *guardedConn) Read(p []byte) (int, error) {
 		return n, &probeTimeoutError{err: err}
 	}
 	return n, err
+}
+
+// SetExchangeDeadline is the absolute wall-clock ceiling for one exchange.
+// Every Read is clamped to it, so a byte-by-byte tar pit cannot reset the
+// per-read timeout forever.
+func (c *guardedConn) SetExchangeDeadline(t time.Time) {
+	c.mu.Lock()
+	c.hardDeadline = t
+	c.mu.Unlock()
 }
 
 func (c *guardedConn) SetReadDeadline(t time.Time) error {

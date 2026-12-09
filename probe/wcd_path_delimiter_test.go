@@ -343,3 +343,39 @@ func TestWCDPathDelimiterRetriesBaselineOnEOF(t *testing.T) {
 		t.Fatalf("no valid response after retry: %+v", res.Responses)
 	}
 }
+
+func TestWCDPathDelimiterIgnoresRedirectsAnd404(t *testing.T) {
+	addr, _ := rawServer(t, func(conn net.Conn) error {
+		req, err := readGadgetRequest(conn)
+		if err != nil {
+			return err
+		}
+		switch {
+		case strings.Contains(req.path, "%2f"):
+			_, _ = io.WriteString(conn,
+				"HTTP/1.1 301 Moved Permanently\r\nLocation: /normalized\r\nContent-Length: 0\r\n\r\n")
+		case strings.Contains(req.path, ".css"):
+			_, _ = io.WriteString(conn,
+				"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+		default:
+			_, _ = io.WriteString(conn,
+				"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nprivate")
+		}
+		return nil
+	})
+	p := &WCDPathDelimiterProbe{
+		Paths:       []string{"/dashboard"},
+		Delimiters:  []string{"%2f..%2ftest.js", ".css"},
+		Verify:      boolPtr(false),
+		MaxRequests: 16,
+		Timeout:     time.Second,
+	}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: addr, Host: "lab.test"}, &countingSource{addr: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasFinding(res, "wcd_path_delimiter") {
+		t.Fatalf("redirect/404 variants produced a WCD finding: %+v", res.Findings)
+	}
+}

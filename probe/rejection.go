@@ -9,13 +9,19 @@ import "strconv"
 const FindingTargetRejected = "target_rejected"
 
 // parserRejected reports a syntax refusal between a trusted baseline and a
-// mutated sample. Only the documented 200/301 -> 400/501 transition qualifies;
-// other status changes stay available to the ordinary differential heuristics.
+// mutated sample. A 200/301 turning into 400/403/429/501 is a front-end/WAF
+// rejection, not a differential status finding. Other status changes stay
+// available to the ordinary differential heuristics.
 func parserRejected(baseline, sample int) bool {
 	if baseline != 200 && baseline != 301 {
 		return false
 	}
-	return sample == 400 || sample == 501
+	switch sample {
+	case 400, 403, 429, 501:
+		return true
+	default:
+		return false
+	}
 }
 
 // rejectionDetail renders the evidence without naming an unconfirmed gadget.

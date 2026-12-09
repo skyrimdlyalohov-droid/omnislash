@@ -192,7 +192,8 @@ func TestGadgetProbeStopsOnTargetRejected(t *testing.T) {
 		{200, 501, true},
 		{301, 400, true},
 		{301, 501, true},
-		{200, 403, false},
+		{200, 403, true},
+		{200, 429, true},
 		{404, 400, false},
 		{200, 200, false},
 	}
