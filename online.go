@@ -4,12 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -57,7 +54,7 @@ type UIFeedbackRequest struct {
 	Features map[string]string `json:"features,omitempty"`
 }
 
-// UIFeedbackResult is the compact reply from self_learning.py feedback.
+// UIFeedbackResult is the compact reply from the (removed) feedback runtime.
 type UIFeedbackResult struct {
 	Weights     string  `json:"weights,omitempty"`
 	Action      string  `json:"action,omitempty"`
@@ -73,33 +70,27 @@ type UIFeedbackResult struct {
 // paths are resolved against WorkDir. ScriptPath is the streaming worker;
 // FeedbackScriptPath is the CLI that applies manual labels to weights.
 type OnlineLoopOptions struct {
-	WorkDir            string
-	AuditPath          string
-	WeightsPath        string
-	JobsPath           string
-	OffsetPath         string
-	StatusPath         string
-	ControlPath        string
-	ScriptPath         string
-	FeedbackScriptPath string
-	Python             string
-	Interval           time.Duration
+	WorkDir     string
+	AuditPath   string
+	WeightsPath string
+	JobsPath    string
+	OffsetPath  string
+	StatusPath  string
+	ControlPath string
+	Interval    time.Duration
 }
 
 // DefaultOnlineLoopOptions returns the repository-relative state paths used by
 // both omnislashd and omnislash serve.
 func DefaultOnlineLoopOptions(workDir string) OnlineLoopOptions {
 	return OnlineLoopOptions{
-		WorkDir:            workDir,
-		WeightsPath:        "state/learned_weights.json",
-		JobsPath:           "state/jobs_online.json",
-		OffsetPath:         "state/online_loop_offset.json",
-		StatusPath:         "state/online_status.json",
-		ControlPath:        "state/online_loop_control.json",
-		ScriptPath:         "research/online_loop.py",
-		FeedbackScriptPath: "research/self_learning.py",
-		Python:             "python3",
-		Interval:           250 * time.Millisecond,
+		WorkDir:     workDir,
+		WeightsPath: "state/learned_weights.json",
+		JobsPath:    "state/jobs_online.json",
+		OffsetPath:  "state/online_loop_offset.json",
+		StatusPath:  "state/online_status.json",
+		ControlPath: "state/online_loop_control.json",
+		Interval:    250 * time.Millisecond,
 	}
 }
 
@@ -107,119 +98,16 @@ func (o OnlineLoopOptions) abs(path string) string {
 	return uiResolve(o.WorkDir, path)
 }
 
-// OnlineProcess owns the child python loop. CommandContext kills it when the
-// parent context is cancelled, so shutdown never depends on a polling timer.
-type OnlineProcess struct {
-	cmd  *exec.Cmd
-	done chan struct{}
-	opts OnlineLoopOptions
-}
-
-// StartOnlineLoop launches research/online_loop.py against the audit log. The
-// loop itself starts at the persisted offset, so restarting the daemon does not
-// replay old evidence.
-func StartOnlineLoop(ctx context.Context, opts OnlineLoopOptions, logger *slog.Logger) (*OnlineProcess, error) {
-	workDir := opts.WorkDir
-	if workDir == "" {
-		workDir = "."
-	}
-	opts.WorkDir = workDir
-	if opts.WeightsPath == "" {
-		opts.WeightsPath = "state/learned_weights.json"
-	}
-	if opts.JobsPath == "" {
-		opts.JobsPath = "state/jobs_online.json"
-	}
-	if opts.OffsetPath == "" {
-		opts.OffsetPath = "state/online_loop_offset.json"
-	}
-	if opts.StatusPath == "" {
-		opts.StatusPath = "state/online_status.json"
-	}
-	if opts.ControlPath == "" {
-		opts.ControlPath = "state/online_loop_control.json"
-	}
-	if opts.ScriptPath == "" {
-		opts.ScriptPath = "research/online_loop.py"
-	}
-	if opts.Python == "" {
-		opts.Python = "python3"
-	}
-	if opts.Interval <= 0 {
-		opts.Interval = 250 * time.Millisecond
-	}
-	if opts.AuditPath == "" {
-		return nil, fmt.Errorf("online loop: audit path is required")
-	}
-
-	args := []string{
-		opts.abs(opts.ScriptPath),
-		"--audit", opts.abs(opts.AuditPath),
-		"--weights", opts.abs(opts.WeightsPath),
-		"--jobs", opts.abs(opts.JobsPath),
-		"--offset", opts.abs(opts.OffsetPath),
-		"--status", opts.abs(opts.StatusPath),
-		"--control", opts.abs(opts.ControlPath),
-		"--interval", strconv.FormatFloat(opts.Interval.Seconds(), 'f', 3, 64),
-	}
-	cmd := exec.CommandContext(ctx, opts.Python, args...)
-	cmd.Dir = workDir
-	cmd.Env = uiWithEnv(os.Environ(), "PYTHONUNBUFFERED=1")
-	sink := io.Writer(io.Discard)
-	if logger != nil {
-		sink = &onlineLogWriter{logger: logger}
-	}
-	cmd.Stdout = sink
-	cmd.Stderr = sink
-	if err := cmd.Start(); err != nil {
-		return nil, fmt.Errorf("online loop: start python: %w", err)
-	}
-	p := &OnlineProcess{cmd: cmd, done: make(chan struct{}), opts: opts}
-	go func() {
-		err := cmd.Wait()
-		if logger != nil && err != nil && ctx.Err() == nil {
-			logger.Warn("online loop exited", "error", err)
-		}
-		close(p.done)
-	}()
-	if err := initialiseOnlineControl(p.opts.abs(p.opts.ControlPath)); err != nil && logger != nil {
-		logger.Warn("online control initialise failed", "error", err)
-	}
-	return p, nil
-}
-
-// Done is closed when the python child exits.
-func (p *OnlineProcess) Done() <-chan struct{} {
-	if p == nil {
-		return nil
-	}
-	return p.done
-}
-
 type onlineLogWriter struct{ logger *slog.Logger }
 
 func (w *onlineLogWriter) Write(b []byte) (int, error) {
-	if text := strings.TrimSpace(string(b)); text != "" {
-		w.logger.Debug("online loop", "output", uiClip(text, 2000))
+	if w.logger != nil {
+		w.logger.Debug("python helper", "line", strings.TrimSpace(string(b)))
 	}
 	return len(b), nil
 }
 
-func initialiseOnlineControl(path string) error {
-	if _, err := os.Stat(path); err == nil {
-		return nil
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-	return atomicWriteJSON(path, map[string]any{
-		"enabled":      true,
-		"seq":          1,
-		"requested_at": time.Now().UTC().Format(time.RFC3339),
-	})
-}
-
-// ToggleOnline writes a monotonic control file; the python worker applies it on
-// its next poll, so no signal handling or process restart is required.
+// ToggleOnline writes a monotonic control file that the dashboard reads.
 func ToggleOnline(opts OnlineLoopOptions, enabled bool) error {
 	path := opts.abs(opts.ControlPath)
 	if path == "" {
@@ -243,9 +131,10 @@ func ToggleOnline(opts OnlineLoopOptions, enabled bool) error {
 	})
 }
 
-// OnlineSnapshot reads the status file published by the python worker. A stale
-// status is marked inactive; a missing one is reported honestly as unavailable.
-func OnlineSnapshot(opts OnlineLoopOptions, process *OnlineProcess) OnlineStatus {
+// OnlineSnapshot reads the status file published by the offline trainer. A
+// missing status is reported honestly as unavailable; there is no runtime
+// Python worker to query.
+func OnlineSnapshot(opts OnlineLoopOptions) OnlineStatus {
 	status := OnlineStatus{State: "PAUSED", Available: false}
 	raw, err := readJSONFile(opts.abs(opts.StatusPath))
 	if err == nil && raw != nil {
@@ -305,101 +194,17 @@ func OnlineSnapshot(opts OnlineLoopOptions, process *OnlineProcess) OnlineStatus
 			status.Active = false
 		}
 	}
-	if process != nil {
-		select {
-		case <-process.Done():
-			status.Active = false
-			if status.State != "PAUSED" {
-				status.State = "PAUSED"
-			}
-		default:
-		}
-	}
 	if status.State == "" {
 		status.State = "PAUSED"
 	}
 	return status
 }
 
-// ApplyOnlineFeedback calls self_learning.py feedback with a single label. It
-// is used by the dashboard's Confirm / False Positive buttons.
-func ApplyOnlineFeedback(ctx context.Context, opts OnlineLoopOptions, req UIFeedbackRequest) (UIFeedbackResult, error) {
-	features := map[string]string{}
-	for key, value := range req.Features {
-		features[key] = value
-	}
-	if req.CL > 0 {
-		features[fmt.Sprintf("cl:%d", req.CL)] = "1"
-	}
-	if req.Path != "" {
-		features["path:"+req.Path] = "1"
-	}
-	if req.Finding != "" {
-		features["finding:"+req.Finding] = "1"
-	}
-	if len(features) == 0 {
-		return UIFeedbackResult{}, fmt.Errorf("feedback requires cl, path, finding or features")
-	}
-	kind := strings.ToLower(strings.TrimSpace(req.Kind))
-	if kind != "confirm" && kind != "false-positive" && kind != "false_positive" && kind != "falsepositive" {
-		return UIFeedbackResult{}, fmt.Errorf("feedback kind must be confirm or false-positive")
-	}
-	positive := kind == "confirm"
-	weight := req.Weight
-	if weight == 0 {
-		weight = 2.0
-	}
-	encoded, err := json.Marshal(features)
-	if err != nil {
-		return UIFeedbackResult{}, err
-	}
-	python := opts.Python
-	if python == "" {
-		python = "python3"
-	}
-	script := opts.FeedbackScriptPath
-	if script == "" {
-		script = "research/self_learning.py"
-	}
-	args := []string{
-		opts.abs(script), "feedback",
-		"--features", string(encoded),
-		"--host", valueOr(req.Host, "*"),
-		"--tech", req.Tech,
-		"--cl", strconv.Itoa(req.CL),
-		"--path", req.Path,
-		"--finding", req.Finding,
-		"--weight", strconv.FormatFloat(weight, 'f', 2, 64),
-		"--out", opts.abs(opts.WeightsPath),
-	}
-	if positive {
-		args = append(args, "--confirm")
-	} else {
-		args = append(args, "--false-positive")
-	}
-	cmd := exec.CommandContext(ctx, python, args...)
-	cmd.Dir = opts.abs(".")
-	if cmd.Dir == "" {
-		cmd.Dir = "."
-	}
-	cmd.Env = uiWithEnv(os.Environ(), "PYTHONUNBUFFERED=1")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return UIFeedbackResult{Output: uiClip(string(out), 2000)}, fmt.Errorf("feedback failed: %w", err)
-	}
-	result := UIFeedbackResult{Output: uiClip(string(out), 2000)}
-	dec := json.NewDecoder(strings.NewReader(string(out)))
-	if err := dec.Decode(&result); err != nil {
-		return result, fmt.Errorf("feedback output is not JSON: %w", err)
-	}
-	return result, nil
-}
-
-func valueOr(value, fallback string) string {
-	if strings.TrimSpace(value) == "" {
-		return fallback
-	}
-	return value
+// ApplyOnlineFeedback used to shell out to the Python learning CLI. The runtime
+// Python engine was removed, so dashboard feedback must go through the offline
+// train_corpus pipeline instead of mutating weights from the request path.
+func ApplyOnlineFeedback(_ context.Context, _ OnlineLoopOptions, _ UIFeedbackRequest) (UIFeedbackResult, error) {
+	return UIFeedbackResult{}, fmt.Errorf("online feedback runtime was removed; retrain with research/train_corpus.py")
 }
 
 func intField(obj map[string]any, key string) int {

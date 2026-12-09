@@ -2,8 +2,7 @@
 # Native, Docker-free calibration of OmniSlash's autonomous inference brain.
 #
 # Inputs are only (a) JSONL audits produced by omnislashd under runs/,
-# (b) exploit-server/browser logs, (c) manual Caido feedback files,
-# (d) deterministic local Python cascade simulations, and (e) a deterministic
+# (b) deterministic local Python cascade simulations, and (c) a deterministic
 # localhost proxy/backend corpus with forced-negative WAF stub templates.
 # The curated solution-derived playbook is deliberately NOT an input.
 set -euo pipefail
@@ -13,6 +12,7 @@ cd "$ROOT"
 
 WEIGHTS="${WEIGHTS:-state/learned_weights.json}"
 NATIVE_CORPUS="${NATIVE_CORPUS:-state/native_pair_corpus.jsonl}"
+REPORT="${REPORT:-state/train_corpus_report.json}"
 HOLDOUT_FRACTION="${HOLDOUT_FRACTION:-0.2}"
 ALPHA="${ALPHA:-0.3}"
 EXACT_WEIGHT="${EXACT_WEIGHT:-0.8}"
@@ -20,38 +20,14 @@ EXACT_WEIGHT="${EXACT_WEIGHT:-0.8}"
 mkdir -p "$(dirname "$WEIGHTS")" "$(dirname "$NATIVE_CORPUS")"
 
 cmd=(
-  python3 research/self_learning.py
+  python3 research/train_corpus.py
+  --runs runs
   --weights "$WEIGHTS"
-  train
-  --audit-glob 'runs/*/daemon-*.jsonl'
-  --audit-glob 'runs/**/*.jsonl'
-  --training-jsonl "$NATIVE_CORPUS"
-  --simulate
-  --holdout "$HOLDOUT_FRACTION"
+  --report "$REPORT"
   --alpha "$ALPHA"
   --exact-weight "$EXACT_WEIGHT"
-  --out "$WEIGHTS"
+  --holdout "$HOLDOUT_FRACTION"
 )
-
-shopt -s nullglob
-for log in runs/*/exploit-log*.html runs/*/exploit-log*.log; do
-  cmd+=(--exploit-log "$log")
-done
-shopt -u nullglob
-
-add_feedback() {
-  local flag="$1"
-  local listing="${2:-}"
-  for path in $listing; do
-    if [[ -f "$path" ]]; then
-      cmd+=("$flag" "$path")
-    else
-      echo "WARNING: feedback file not found, skipped: $path" >&2
-    fi
-  done
-}
-add_feedback --feedback-confirmed "${FEEDBACK_CONFIRMED:-}"
-add_feedback --feedback-false-positive "${FEEDBACK_FALSE_POSITIVE:-}"
 
 echo "== Native brain calibration (no Docker) =="
 # Starts 127.0.0.1-only Python http.server proxy/backend pairs plus a

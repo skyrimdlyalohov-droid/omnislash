@@ -67,51 +67,45 @@ except ImportError:  # pragma: no cover - direct script execution
 CANONICAL_FEATURES = list(FEATURE_NAMES)
 
 try:
-    from research.online_loop import (
+    from research.offline_primitives import (
         CFRPlus,
         DMRGChainOptimizer,
-        MPSInteractionModel,
-        StructuralCausalModel,
-        build_causal_proof_graph,
-        build_proof_package,
-        counterfactual_chain_check,
-    )
-    from research.self_learning import (
         ExperienceLearner,
-        TrainingExample,
-        atomic_write_json,
-        enforce_negative_tags,
-        examples_from_audit,
-        examples_from_training_jsonl,
-        feature_key,
-        save_weights,
-    )
-    from research.semantic_analyzer import ResponseShape, classify_response_shape
-except ImportError:  # pragma: no cover - direct script execution
-    from online_loop import (  # type: ignore
-        CFRPlus,
-        DMRGChainOptimizer,
         MPSInteractionModel,
-        StructuralCausalModel,
-        build_causal_proof_graph,
-        build_proof_package,
-        counterfactual_chain_check,
-    )
-    from self_learning import (  # type: ignore
-        ExperienceLearner,
-        TrainingExample,
-        atomic_write_json,
-        enforce_negative_tags,
-        examples_from_audit,
-        examples_from_training_jsonl,
-        feature_key,
-        save_weights,
-    )
-    from semantic_analyzer import (  # type: ignore
         ResponseShape,
+        StructuralCausalModel,
+        TrainingExample,
+        atomic_write_json,
+        build_causal_proof_graph,
+        build_proof_package,
         classify_response_shape,
+        counterfactual_chain_check,
+        enforce_negative_tags,
+        examples_from_audit,
+        examples_from_training_jsonl,
+        feature_key,
+        save_weights,
     )
-
+except ImportError:  # pragma: no cover - direct script execution
+    from offline_primitives import (  # type: ignore
+        CFRPlus,
+        DMRGChainOptimizer,
+        ExperienceLearner,
+        MPSInteractionModel,
+        ResponseShape,
+        StructuralCausalModel,
+        TrainingExample,
+        atomic_write_json,
+        build_causal_proof_graph,
+        build_proof_package,
+        classify_response_shape,
+        counterfactual_chain_check,
+        enforce_negative_tags,
+        examples_from_audit,
+        examples_from_training_jsonl,
+        feature_key,
+        save_weights,
+    )
 
 SCHEMA = "omnislash.train-corpus/v1"
 DEFAULT_SCENARIOS = 1200

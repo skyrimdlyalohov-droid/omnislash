@@ -23,9 +23,9 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 try:
-    from research.semantic_analyzer import structural_skeleton
+    from research.offline_primitives import structural_skeleton
 except ImportError:  # pragma: no cover - direct script execution
-    from semantic_analyzer import structural_skeleton  # type: ignore
+    from offline_primitives import structural_skeleton  # type: ignore
 
 MAX_BODY = 1 << 20
 

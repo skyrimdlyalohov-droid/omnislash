@@ -175,7 +175,7 @@ func solutionDerived(cell onlineCell) bool {
 	return false
 }
 
-// onlineRuntime owns the python worker and the hot-reload state. Its mutex
+// onlineRuntime owns the hot-reload state. Its mutex
 // keeps weight/job swaps invisible to an in-flight attempt: execute() copies a
 // JobConfig once per attempt and never observes a half-applied patch.
 type onlineRuntime struct {
@@ -183,7 +183,6 @@ type onlineRuntime struct {
 	d          *Daemon
 	log        *slog.Logger
 	opts       omnislash.OnlineLoopOptions
-	process    *omnislash.OnlineProcess
 	prior      *onlinePrior
 	weightsKey string
 	jobsKey    string
@@ -202,23 +201,9 @@ func newOnlineRuntime(d *Daemon, cfg *Config) *onlineRuntime {
 	return &onlineRuntime{d: d, log: d.log, opts: opts}
 }
 
-func (r *onlineRuntime) start(ctx context.Context) {
-	if r == nil || r.opts.AuditPath == "" {
-		if r != nil && r.log != nil {
-			r.log.Warn("online learning has no audit log; worker not started")
-		}
-		return
-	}
-	process, err := omnislash.StartOnlineLoop(ctx, r.opts, r.log)
-	if err != nil {
-		r.log.Warn("online loop start failed", "error", err)
-		return
-	}
-	r.mu.Lock()
-	r.process = process
-	r.mu.Unlock()
-	r.log.Info("online feedback loop started", "audit", r.opts.AuditPath, "weights", r.opts.WeightsPath)
-}
+// start is a no-op: the runtime Python worker was removed. The daemon still
+// hot-reloads weights/jobs produced by the offline train_corpus pipeline.
+func (r *onlineRuntime) start(_ context.Context) {}
 
 func (r *onlineRuntime) reload(force bool) error {
 	if r == nil {
@@ -452,10 +437,7 @@ func (r *onlineRuntime) snapshot() any {
 	if r == nil {
 		return omnislash.OnlineStatus{State: "PAUSED"}
 	}
-	r.mu.Lock()
-	process := r.process
-	r.mu.Unlock()
-	return omnislash.OnlineSnapshot(r.opts, process)
+	return omnislash.OnlineSnapshot(r.opts)
 }
 
 func (r *onlineRuntime) toggle(_ context.Context, enabled bool) (any, error) {

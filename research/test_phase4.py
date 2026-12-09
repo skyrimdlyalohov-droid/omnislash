@@ -11,7 +11,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from research.online_loop import BALDTracker, MPSInteractionModel, OnlineLoop, RenyiBudget
+from research.offline_primitives import BALDTracker, MPSInteractionModel, RenyiBudget
 
 
 class TensorInteractionTests(unittest.TestCase):
@@ -90,67 +90,6 @@ class StealthBudgetTests(unittest.TestCase):
         self.assertEqual(budget.aggressiveness(high), 0.25)
         self.assertTrue(budget.rotate_node(high))
 
-
-class Phase4ControlTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory(prefix="omnislash-phase4-")
-        self.addCleanup(self.tmp.cleanup)
-        root = self.tmp.name
-        self.loop = OnlineLoop(
-            audit_path=os.path.join(root, "audit.jsonl"),
-            weights_path=os.path.join(root, "weights.json"),
-            jobs_path=os.path.join(root, "jobs.json"),
-            offset_path=os.path.join(root, "offset.json"),
-            status_path=os.path.join(root, "status.json"),
-            control_path=os.path.join(root, "control.json"),
-            interval=0.01,
-        )
-        self.features = {
-            "alpn:h2": "1",
-            "framing:te": "1",
-            "path:/v2": "1",
-            "gadget:canary": "1",
-        }
-
-    def test_verified_strength_is_preserved_and_state_is_published(self):
-        weights = {}
-        analysis = {
-            "features": self.features,
-            "confirmed": True,
-            "tech": "h2",
-            "shapes": ["queue-shifted-redirect"],
-        }
-        strength = self.loop._phase4_control(
-            weights, analysis, {"duration_ns": 20_000_000}, 1.0
-        )
-        self.assertEqual(strength, 1.0)
-        meta = weights["online"]
-        self.assertEqual(meta["tensor"]["mps"]["bond_dim"], 6)
-        self.assertIn("mps_probability", meta["tensor"])
-        self.assertIn("bald_reward", meta["tensor"])
-        self.assertIn("divergence", meta["renyi"])
-        status = self.loop.write_status(weights)
-        self.assertEqual(status["tensor"]["bond_dim"], 6)
-        self.assertGreaterEqual(status["renyi"]["aggressiveness"], 0.25)
-        self.assertLessEqual(status["renyi"]["aggressiveness"], 1.0)
-
-    def test_weak_signal_is_tuned_only_when_opted_in(self):
-        analysis = {
-            "features": self.features,
-            "confirmed": False,
-            "tech": "h2",
-            "shapes": ["parser-reject"],
-        }
-        record = {"duration_ns": 20_000_000}
-        default_weights = {}
-        self.assertEqual(
-            self.loop._phase4_control(default_weights, analysis, record, 0.25), 0.25
-        )
-        adaptive_weights = {"phase4_adaptive": True}
-        tuned = self.loop._phase4_control(adaptive_weights, analysis, record, 0.25)
-        self.assertGreaterEqual(tuned, 0.15)
-        self.assertLessEqual(tuned, 0.35)
-        self.assertTrue(adaptive_weights["online"]["tensor"]["adaptive"])
 
 
 if __name__ == "__main__":

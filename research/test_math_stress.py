@@ -11,7 +11,7 @@ import signal
 import time
 import unittest
 
-from research.online_loop import (
+from research.offline_primitives import (
     DMRGChainOptimizer,
     QUBOProblem,
     StructuralCausalModel,

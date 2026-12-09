@@ -104,19 +104,6 @@ func cmdServe(args []string) error {
 		}
 	}
 
-	// The same control process owns the streaming feedback worker. It tails the
-	// configured audit from a persisted offset, so restarting serve never
-	// replays old attempts or breaks the active transport sessions.
-	if cfg.IsOnlineLearningEnabled() && cfg.Audit.Path != "" {
-		opts := omnislash.DefaultOnlineLoopOptions(".")
-		opts.AuditPath = cfg.Audit.Path
-		if _, err := omnislash.StartOnlineLoop(ctx, opts, logger); err != nil {
-			logger.Warn("online feedback loop could not start", "error", err)
-		} else {
-			logger.Info("online feedback loop starting", "audit", cfg.Audit.Path)
-		}
-	}
-
 	// A cached proxies.txt makes the pool immediately usable. Startup checks
 	// then run in the background; without a cached pool they stay synchronous so
 	// the gateway never serves traffic before a verified exit exists.

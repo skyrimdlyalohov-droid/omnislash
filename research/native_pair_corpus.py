@@ -33,23 +33,27 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 
 try:
-    from research.semantic_analyzer import (
+    from research.offline_primitives import (
         ResponseShape,
+        TrainingExample,
         TransitionTracker,
         classify_response_shape,
+        extract_cl,
+        feature_key,
     )
-    from research.self_learning import TrainingExample, extract_cl, feature_key
     from research.waf_negative_templates import (
         BASELINE_RESPONSE,
         waf_negative_jsonl_records,
     )
 except ImportError:  # pragma: no cover - direct script execution
-    from semantic_analyzer import (  # type: ignore
+    from offline_primitives import (  # type: ignore
         ResponseShape,
+        TrainingExample,
         TransitionTracker,
         classify_response_shape,
+        extract_cl,
+        feature_key,
     )
-    from self_learning import TrainingExample, extract_cl, feature_key  # type: ignore
     from waf_negative_templates import (  # type: ignore
         BASELINE_RESPONSE,
         waf_negative_jsonl_records,

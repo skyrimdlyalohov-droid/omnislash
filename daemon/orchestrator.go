@@ -220,15 +220,14 @@ type OrchestratorEvent struct {
 	ChosenMutation   string            `json:"chosen_mutation,omitempty"`
 	ParserDivergence probe.ParserState `json:"parser_divergence,omitempty"`
 	Reason           string            `json:"reason,omitempty"`
-	// The structured fields below are consumed by research/online_loop.py to
-	// update the cross-session Beta posteriors.
+	// The structured fields below feed the Go cross-session Beta posteriors.
 	FSMPhase   OrchestratorPhase `json:"fsm_phase,omitempty"`
 	Reward     float64           `json:"reward,omitempty"`
 	AlphaDelta float64           `json:"alpha_delta,omitempty"`
 	BetaDelta  float64           `json:"beta_delta,omitempty"`
 	Posterior  string            `json:"posterior_key,omitempty"`
-	// NCD and ZScore are always serialized: online_loop needs both scalars on
-	// the feedback line even when the measured value is exactly zero.
+	// NCD and ZScore are always serialized: the audit consumer needs both
+	// scalars on the feedback line even when the measured value is exactly zero.
 	NCD     float64 `json:"ncd"`
 	Entropy float64 `json:"entropy,omitempty"`
 	ZScore  float64 `json:"zscore"`

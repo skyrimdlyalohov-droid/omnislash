@@ -1,106 +1,60 @@
-# Python inventory and removal plan
+# Python inventory (Go is the single engine source)
 
-Generated from the current tree. Total files: **53**, total lines: **19877** after the first removal batch.
-Group 1 (lab/offline only): **34** files. Group 2 (duplicates Go engine/runtime): **19** files.
+Current tree: **37 Python files**, **13,084 lines**. Every remaining file is an
+offline/lab tool or an external integration utility. No Python module is started
+by the Go runtime and no Python module makes probe or verdict decisions.
 
-### Removed in batch 1 (safe deletions)
+## Allowed Python surfaces
 
-- `osint/global_projector.py`, `osint/test_global_projector.py`
-- `research/layer_analyzer.py`, `research/test_layer_analyzer.py`
-- `research/verifier.py`, `research/oracle.py`, `research/test_oracle.py`
+- **Offline training** — `research/train_corpus.py`, `research/meta_ml.py`,
+  `research/offline_primitives.py` (extracted stdlib math/parsing helpers),
+  `research/native_pair_corpus.py`, `research/waf_negative_templates.py`.
+- **Offline loopback helper** — `research/semantic_service.py` normalizes a body
+  the Go caller already received; it never opens an outbound socket.
+- **Knowledge base** — `research/knowledge_base.py` vault storage.
+- **OSINT / Caido utilities** — `osint/caido_*`, `osint/engine.py`,
+  `osint/route_expander.py`, `osint/diff_scanner.py`, `osint/filter_nuclei.py`,
+  `osint/notifier.py`, `osint/planner.py` (offline job generation only).
+- **Local harnesses** — `scripts/industry_benchmark.py`,
+  `scripts/load_soak.py`.
+- **Tests** for the above.
 
-`lab/run-radar.sh` and `lab/run-incubator.sh` no longer call the Python verifier/oracle; Go attribution owns verification.
+## Removed duplicate engine
 
-## Full file list
+The following Group 2 modules and their tests were deleted:
 
-| File | Lines | Purpose | Group |
-|---|---:|---|---|
-| `osint/caido_bridge.py` | 338 | Bridge confirmed findings into Caido Replay/notes | G1 — lab/offline |
-| `osint/caido_client.py` | 229 | Minimal Caido GraphQL client | G1 — lab/offline |
-| `osint/caido_ingest.py` | 1170 | Offline Caido request-surface ingest | G1 — lab/offline |
-| `osint/diff_scanner.py` | 101 | Target list diff scanner | G1 — lab/offline |
-| `osint/engine.py` | 553 | OSINT scoring/pre-flight engine | G1 — lab/offline |
-| `osint/filter_nuclei.py` | 119 | Filter Nuclei JSONL soft-404/deception noise | G1 — lab/offline |
-| `osint/notifier.py` | 170 | Telegram/Caido notifier | G1 — lab/offline |
-| `osint/planner.py` | 694 | job generation currently embeds Python WAF/adaptive/learning decisions | G2 — duplicate engine/runtime |
-| `osint/route_expander.py` | 578 | JS/HTML route-map expander | G1 — lab/offline |
-| `osint/test_caido_bridge.py` | 119 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_caido_client.py` | 52 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_caido_ingest.py` | 416 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_diff_scanner.py` | 45 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_engine.py` | 82 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_filter_nuclei.py` | 52 | unit test for an offline/lab module | G1 — lab/offline |
-| `osint/test_planner.py` | 184 | tests the Python planner/job-generation duplicate | G2 — duplicate engine/runtime |
-| `osint/test_route_expander.py` | 247 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/__init__.py` | 0 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/adaptive_prober.py` | 1274 | adaptive planning belongs in Go probe/runner | G2 — duplicate engine/runtime |
-| `research/game_arbitrage.py` | 455 | prioritisation overlaps Go orchestrator | G2 — duplicate engine/runtime |
-| `research/knowledge_base.py` | 255 | Universal-key vault storage | G1 — lab/offline |
-| `research/meta_controller.py` | 155 | Gittins/SPRT/Kelly overlaps Go decision layer | G2 — duplicate engine/runtime |
-| `research/meta_ml.py` | 517 | Offline GBDT + Isolation Forest trainer/serializer | G1 — lab/offline |
-| `research/native_pair_corpus.py` | 634 | Localhost proxy/backend calibration corpus | G1 — lab/offline |
-| `research/online_loop.py` | 2099 | runtime loop started by Go; must be ported/removed | G2 — duplicate engine/runtime |
-| `research/self_learning.py` | 1420 | runtime feedback started by Go/UI; must be ported/removed | G2 — duplicate engine/runtime |
-| `research/semantic_analyzer.py` | 457 | response-shape/desync overlap Go semantic/deception | G2 — duplicate engine/runtime |
-| `research/semantic_service.py` | 115 | Loopback structural skeleton service | G1 — lab/offline |
-| `research/state_and_chains.py` | 717 | chain synthesis overlaps Go smuggle_chain | G2 — duplicate engine/runtime |
-| `research/test_adaptive_prober.py` | 175 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_fsm_rewards.py` | 118 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_game_arbitrage.py` | 198 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_industry_benchmark.py` | 88 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_knowledge_base.py` | 113 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_load_soak.py` | 74 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_math_stress.py` | 162 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_meta_controller.py` | 67 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_model_manifest.py` | 58 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_native_pair_corpus.py` | 163 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_network_policy.py` | 117 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_online_loop.py` | 557 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_phase4.py` | 157 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_self_learning.py` | 276 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_semantic_analyzer.py` | 159 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_semantic_service.py` | 88 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_state_and_chains.py` | 219 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/test_train_corpus.py` | 255 | unit test for an offline/lab module | G1 — lab/offline |
-| `research/test_waf_inference.py` | 56 | tests the duplicate engine module | G2 — duplicate engine/runtime |
-| `research/train_corpus.py` | 1472 | Deterministic offline warmup corpus trainer | G1 — lab/offline |
-| `research/waf_inference.py` | 249 | WAF grammar overlaps Go grammar_cegis | G2 — duplicate engine/runtime |
-| `research/waf_negative_templates.py` | 193 | Canonical negative WAF-stub templates | G1 — lab/offline |
-| `scripts/industry_benchmark.py` | 784 | Local industry benchmark harness | G1 — lab/offline |
-| `scripts/load_soak.py` | 835 | Gateway load/soak regression harness | G1 — lab/offline |
+| Removed | Replaced by |
+|---|---|
+| `research/online_loop.py` | Go `daemon/online.go` hot-reload + offline `train_corpus.py` |
+| `research/self_learning.py` | `research/train_corpus.py`, `research/offline_primitives.py` |
+| `research/semantic_analyzer.py` | `research/offline_primitives.py` (offline), Go runtime classification |
+| `research/adaptive_prober.py` | Go `probe/runner.go` |
+| `research/game_arbitrage.py` | Go decision layer |
+| `research/meta_controller.py` | Go decision layer |
+| `research/state_and_chains.py` | Go `probe/smuggle_chain.go` |
+| `research/waf_inference.py` | Go `obfuscation/grammar_cegis.go` |
+| `research/oracle.py` | Go `probe/cegis_online.go` |
+| `research/verifier.py` | Go `daemon/outcome.go` |
+| `research/layer_analyzer.py` | Go `obfuscation/grammar_cegis.go` |
+| `osint/global_projector.py` | Go daemon/CLI |
 
-## Group 1 — keep as lab/offline only
+`osint/planner.py` was kept but reduced to an offline job generator: it no
+longer imports WAF inference, adaptive probing or Python learning, and it emits
+only the base probe set plus vault universal keys.
 
-These are allowed to stay as local tools, offline research, corpus generation, or tests:
+## Guardrails
 
-- `osint/` collectors, Caido integration, route expansion, notifier, Nuclei filter, OSINT engine.
-- `research/native_pair_corpus.py`, `research/train_corpus.py`, `research/meta_ml.py` (offline training/serialization only), `research/waf_negative_templates.py`, `research/knowledge_base.py`, `research/semantic_service.py` (loopback helper).
-- `scripts/industry_benchmark.py`, `scripts/load_soak.py` — local harnesses, not engine.
-- Tests for the above.
-
-They must not be imported by the Go runtime, and they must not make probe/verdict decisions.
-
-## Group 2 — remove or port to Go
-
-These duplicate Go engine logic or are launched by Go at runtime:
-
-- `research/online_loop.py` (2099 lines) — started by `online.go` / `serve.go`.
-- `research/self_learning.py` (1420 lines) — feedback CLI called by `online.go` / UI.
-- `research/semantic_analyzer.py` (457) — used by the Python learning loop; Go has semantic/deception logic.
-- `research/adaptive_prober.py` (1274), `research/game_arbitrage.py` (455), `research/meta_controller.py` (155), `research/state_and_chains.py` (717) — planning/selection/verification overlaps Go.
-- `research/waf_inference.py` (249) — WAF/grammar/normalization decisions; must live in Go `obfuscation/grammar_cegis.go`.
-- `osint/planner.py` (693) — currently imports Python WAF/adaptive/self-learning; either delete or make it consume Go-produced decisions only.
-- All tests for Group 2 modules, including `osint/test_planner.py`.
-
-## Removal order
-
-1. **Freeze runtime Python.** Remove Go starts of `online_loop.py` (`online.go`, `serve.go`) and `self_learning.py` feedback (`online.go`, UI). Keep the Go experience store/Go feedback path. `semantic_service.py` stays only as an optional loopback helper until its skeleton function is ported.
-2. **Remove grammar duplication.** Delete `waf_inference.py`; move any still-used token rules into `obfuscation/grammar_cegis.go`. Make `osint/planner.py` stop importing it (or remove planner’s WAF adaptation).
-3. **Remove decision/learning duplication.** Delete `adaptive_prober.py`, `game_arbitrage.py`, `meta_controller.py`, `state_and_chains.py`, `semantic_analyzer.py` once their Go equivalents are confirmed or the feature is dropped. Keep `meta_ml.py`/`train_corpus.py` strictly offline.
-4. **Delete matching tests and update policy.** Remove Group 2 tests, update `research/test_network_policy.py` local module list, and remove references from `osint` tests. `scripts/industry_benchmark.py` must stop importing any deleted module (it currently imports `train_corpus`/`meta_ml`, which are Group 1).
-5. **Guardrails.** CI grep: no Go/Python runtime file may reference `online_loop.py`, `self_learning.py`, `waf_inference`, `adaptive_prober`, `meta_controller`, `state_and_chains`; no Python subprocess in `serve`/`daemon` except the explicitly approved semantic helper. Delete `state/learned_weights.json` Python writers after Go owns learning.
+- No Go file may start a Python engine worker. The only Go Python launchers are
+  the approved offline/loopback helper (`semantic_service.py`) and the external
+  Caido bridge.
+- `lab/calibrate-brain.sh` calls `research/train_corpus.py`; it no longer calls
+  `self_learning.py`.
+- `lab/run-radar.sh` no longer runs a Python verifier and no longer exposes
+  `--adaptive` planning.
+- `make project` was removed with `osint/global_projector.py`.
 
 ## Non-goals
 
 - No new Python. No new grammar rules in Python.
-- No H3/QPACK work until P0 #1/#2 are closed and raw baseline/candidate/canary dumps exist.
+- No H3/QPACK work until P0 #1/#2 are closed and raw baseline/candidate/canary
+  dumps exist.

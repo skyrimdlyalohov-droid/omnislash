@@ -110,11 +110,8 @@ incubate:
 calibrate:
 	bash lab/calibrate-brain.sh
 
-# Echelon 2 global projector: fan-out universal key to matching targets
-# Usage: make project TECH="nginx+python+h1.1" [PROJECT_ARGS="--targets targets_verified.json --skip-notify"]
-PROJECT_ARGS ?=
-project:
-	python3 osint/global_projector.py --tech "$(TECH)" $(PROJECT_ARGS)
+# The Python global projector was removed; use the Go daemon/CLI to fan out
+# universal keys from the vault.
 
 clean:
 	rm -rf bin

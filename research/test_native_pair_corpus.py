@@ -19,7 +19,7 @@ from research.native_pair_corpus import (  # noqa: E402
     build_native_pair_records,
     write_jsonl,
 )
-from research.self_learning import (  # noqa: E402
+from research.offline_primitives import (  # noqa: E402
     ExperienceLearner,
     build_calibration_examples,
     examples_from_training_jsonl,

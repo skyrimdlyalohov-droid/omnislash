@@ -57,11 +57,11 @@ type UIOptions struct {
 	// ModelStatus supplies score-only meta-ML manifest/health data to /stats.
 	ModelStatus func() any
 
-	// OnlineOptions names the files shared with research/online_loop.py.
+	// OnlineOptions names the state files produced by the offline trainer.
 	// Zero values fall back to WorkDir-relative defaults.
 	OnlineOptions OnlineLoopOptions
 	// OnlineStatus, OnlineToggle and OnlineFeedback may be supplied by the
-	// daemon so the dashboard reports the loop it actually started.
+	// daemon so the dashboard reports the state files it observes.
 	OnlineStatus   func() any
 	OnlineToggle   func(context.Context, bool) (any, error)
 	OnlineFeedback func(context.Context, UIFeedbackRequest) (any, error)
@@ -399,7 +399,7 @@ func (o UIOptions) withDefaults(pool *Pool) UIOptions {
 	o.OnlineOptions = uiOnlineOptions(o)
 	if o.OnlineStatus == nil {
 		opts := o.OnlineOptions
-		o.OnlineStatus = func() any { return OnlineSnapshot(opts, nil) }
+		o.OnlineStatus = func() any { return OnlineSnapshot(opts) }
 	}
 	if o.OnlineToggle == nil {
 		opts := o.OnlineOptions
@@ -444,15 +444,6 @@ func uiOnlineOptions(o UIOptions) OnlineLoopOptions {
 	}
 	if custom.ControlPath == "" {
 		custom.ControlPath = base.ControlPath
-	}
-	if custom.ScriptPath == "" {
-		custom.ScriptPath = base.ScriptPath
-	}
-	if custom.FeedbackScriptPath == "" {
-		custom.FeedbackScriptPath = base.FeedbackScriptPath
-	}
-	if custom.Python == "" {
-		custom.Python = base.Python
 	}
 	if custom.Interval <= 0 {
 		custom.Interval = base.Interval

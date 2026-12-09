@@ -57,10 +57,10 @@ type Config struct {
 	// log_file is always included in addition to these.
 	LearningSources []string `json:"learning_sources,omitempty"`
 
-	// OnlineLearning starts research/online_loop.py alongside the long-running
-	// daemon. Nil means enabled. One-shot (-once / -job) modes never start it.
+	// OnlineLearning is retained for config compatibility. The runtime Python
+	// worker was removed, so this no longer starts a subprocess.
 	OnlineLearning *bool `json:"online_learning,omitempty"`
-	// OnlinePaths overrides the state files shared with the python worker.
+	// OnlinePaths overrides the state files produced by the offline trainer.
 	// Relative paths are resolved against this config's directory.
 	OnlinePaths OnlineLearningPaths `json:"online_paths,omitempty"`
 
@@ -326,8 +326,8 @@ func (p LearningPolicy) epsilonAt(n int64) float64 {
 
 // OnlineLearningPaths names the files owned by the streaming feedback loop.
 type OnlineLearningPaths struct {
-	// WorkDir is the directory the python worker runs from (defaults to the
-	// process CWD). It holds research/online_loop.py and self_learning.py.
+	// WorkDir is the directory the offline trainer runs from (defaults to the
+	// process CWD).
 	WorkDir     string `json:"work_dir,omitempty"`
 	WeightsPath string `json:"weights_path,omitempty"`
 	JobsPath    string `json:"jobs_path,omitempty"`

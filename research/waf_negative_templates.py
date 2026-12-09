@@ -14,11 +14,17 @@ from __future__ import annotations
 from typing import Any, Dict, List, Tuple
 
 try:
-    from research.semantic_analyzer import classify_response_shape
-    from research.self_learning import TrainingExample, feature_key
+    from research.offline_primitives import (
+        TrainingExample,
+        classify_response_shape,
+        feature_key,
+    )
 except ImportError:  # pragma: no cover - direct script execution
-    from semantic_analyzer import classify_response_shape  # type: ignore
-    from self_learning import TrainingExample, feature_key  # type: ignore
+    from offline_primitives import (  # type: ignore
+        TrainingExample,
+        classify_response_shape,
+        feature_key,
+    )
 
 
 BASELINE_RESPONSE: Dict[str, Any] = {

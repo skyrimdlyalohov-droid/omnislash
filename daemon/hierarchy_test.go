@@ -2,11 +2,7 @@ package daemon
 
 import (
 	"bytes"
-	"encoding/json"
 	"math/rand/v2"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -230,74 +226,5 @@ func TestEnableOrchestratorUsesSharedBrainAndRestartsCycle(t *testing.T) {
 	}
 	if o.Phase() != PhaseMutateFraming {
 		t.Fatalf("phase for the next attempt = %s, want MUTATE_FRAMING", o.Phase())
-	}
-}
-
-func TestGoFSMRewardReachesPythonBetaWeights(t *testing.T) {
-	python, err := exec.LookPath("python3")
-	if err != nil {
-		t.Skip("python3 is not installed")
-	}
-	dir := t.TempDir()
-	auditPath := filepath.Join(dir, "audit.jsonl")
-	audit, err := os.Create(auditPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	orch := NewOrchestrator(&ExperienceProvider{Store: orchestratorTestStore()}, audit)
-	profile := orchestratorTestProfile()
-	action, err := orch.GetBestAction(profile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	orch.ObserveExchange(probe.SignalQuality{Status: 502, NCD: 0.9, Entropy: 0.5, ZScore: 3, StatusShift: true, LatencyMS: 12})
-	if err := orch.RecordOutcome(action, probe.FEClosedBEWaiting); err != nil {
-		t.Fatal(err)
-	}
-	if err := audit.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	weightsPath := filepath.Join(dir, "weights.json")
-	script := filepath.Join("..", "research", "online_loop.py")
-	args := []string{
-		script, "--audit", auditPath, "--weights", weightsPath,
-		"--jobs", filepath.Join(dir, "jobs.json"),
-		"--offset", filepath.Join(dir, "offset.json"),
-		"--status", filepath.Join(dir, "status.json"),
-		"--control", filepath.Join(dir, "control.json"),
-		"--once",
-	}
-	cmd := exec.Command(python, args...)
-	cmd.Dir = "."
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("python online loop failed: %v\n%s", err, out)
-	}
-
-	data, err := os.ReadFile(weightsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var weights struct {
-		Beta map[string]struct {
-			Alpha float64 `json:"alpha"`
-			Beta  float64 `json:"beta"`
-		} `json:"beta"`
-		Online struct {
-			FSMRewards int `json:"fsm_rewards"`
-		} `json:"online"`
-	}
-	if err := json.Unmarshal(data, &weights); err != nil {
-		t.Fatal(err)
-	}
-	key := featureKey(probe.TechStackHash(profile.TechStack), string(PhaseMutateFraming), action.Mutation)
-	cell, ok := weights.Beta[key]
-	if !ok {
-		t.Fatalf("weights %s have no cell %q: %s", weightsPath, key, data)
-	}
-	// One Go transition carries alpha+2 once: a duplicated feedback line would
-	// silently push the posterior to 5 and train the same attempt twice.
-	if cell.Alpha != 3.0 || weights.Online.FSMRewards != 1 {
-		t.Fatalf("Go alpha+2 reward was not persisted exactly once: cell=%+v meta=%+v", cell, weights.Online)
 	}
 }

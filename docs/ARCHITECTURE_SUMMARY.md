@@ -131,7 +131,7 @@ bash lab/e2e_smoke_test.sh
 | Mutator | `probe/mutator.go` | Grammar mutations (control bytes, unpaired CR/LF, space before colon, CL/TE), `tech_stack_hash` |
 | Differential fuzz | `probe/differential_fuzz.go`, `daemon/*` | `probe: "differential-fuzz"`, fresh conn per hypothesis, anti-contamination, early stop on `neighbor_shift` |
 | Oracle | Go `probe/cegis_online.go` | Baseline/canary/poison/victim classification; Python oracle removed |
-| Meta-controller | Go decision layer (Python `meta_controller.py` scheduled for removal) | Gittins index, Wald SPRT, Kelly allocation |
+| Meta-controller | Go decision layer | Gittins index, Wald SPRT, Kelly allocation |
 | Diff radar | `osint/diff_scanner.py` | `targets_verified.json` vs `state/targets_prev.json`, only new/changed |
 | Verifier | Go attribution (`daemon/outcome.go`) | Per-proxy attribution and confidence; Python verifier removed |
 | Notifier | `osint/notifier.py` | Telegram `OMNI_TG_TOKEN/OMNI_TG_CHAT_ID`, Caido Replay push on `confidence_score>=85` |
@@ -149,8 +149,8 @@ make radar TARGET=example.com RADAR_ARGS="--skip-notify"
 | Local stack matrix | `sandbox/docker-compose.stacks.yml` | Локальные связки `Nginx/Envoy/HAProxy -> Python/Node` для фаззинга без интернета |
 | Incubator | `lab/run-incubator.sh`, `make incubate` | `omnislashd differential-fuzz` против `127.0.0.1`, `trust_tier: trusted`, узкий scope |
 | Knowledge base | `research/knowledge_base.py`, `state/zero_day_vault.json` | Universal Keys: `raw_payload_b64`, `mutation_type`, `protocol_edge`, `tech_stack_hash` |
-| Planner integration | `osint/planner.py` | При совпадении `tech_stack_hash` ставит `raw-replay` Universal Key с высоким Gittins; адаптирует payload через WAFProfile |
-| WAF inference | `research/waf_inference.py`, `state/waf_profiles.json` | Упрощённый active grammar inference/L* для HTTP-токенов; `adapt_payload_for_waf` |
+| Planner integration | `osint/planner.py` (offline only) | При совпадении `tech_stack_hash` ставит `raw-replay` Universal Key; без Python WAF/adaptive/learning решений |
+| WAF inference | Go `obfuscation/grammar_cegis.go` | Python WAF inference removed; Go owns grammar/profile decisions |
 | Upgrade-desync | `probe/ws_grpc.go`, `daemon/*`, `osint/planner.py` | `probe: "upgrade-desync"` (WebSocket/gRPC/H2C upgrade), авто-активация по WS/gRPC/портам 8080/8443/9000 |
 | Global projector | removed | Python projector removed; Go owns planning/verification/notification |
 
@@ -175,35 +175,31 @@ make project TECH="nginx+python+h1.1" PROJECT_ARGS="--targets ./targets_verified
 
 | Модуль | Файл | Назначение |
 |---|---|---|
-| State graph miner | `research/state_and_chains.py` | парсит raw/JSON последовательности Caido, строит `S_0→…→S_n`, помечает критические переходы (cart/balance/role/session) и формирует `cross-state-race` задачи с `sync: "last-byte"` и предусловиями |
-| Chain synthesizer | `research/state_and_chains.py` | объединяет подтверждённые аномалии в граф достижимости; `z3-solver` опционален, при его отсутствии — детерминированный BFS по правилам; `unverified` отбрасываются |
-| Weibull/Kelly scorer | `research/game_arbitrage.py` | `S = impact * exp(-(age/scale)^shape) * f_Kelly`; при `sniper_pool < min_sniper_pool` эффективные odds падают пропорционально дефициту резерва |
-| ddmin / MDL | `research/game_arbitrage.py` | 1-минимальные bytes/str/header-list пейлоады через детерминированный delta debugging |
-| Minimal artifact | `research/game_arbitrage.py`, `osint/notifier.py`, `osint/caido_bridge.py` | детерминированный `omnislash.minimal-artifact/v1` (минимальный запрос, response diff, proxy attribution, replay steps, sha256) без генеративного текста; передаётся в Caido Replay/Telegram только после сжатия |
+| State graph / chain synthesis | Go `probe/smuggle_chain.go` | Python `state_and_chains.py` removed; Go owns chain construction |
+| Weibull/Kelly scorer | Go decision layer | Python `game_arbitrage.py` removed |
+| ddmin / MDL | Go probe helpers | Python `game_arbitrage.py` removed |
+| Minimal artifact | `osint/notifier.py`, `osint/caido_bridge.py` | External handoff utilities only; no Python engine decisions |
 
 ## Adaptive Probing (O(log2 N), Syndrome Decoding)
 
 | Модуль | Файл | Назначение |
 |---|---|---|
-| Group testing | `research/adaptive_prober.py` | `GroupTestSplitter` мультиплексирует до 64 ортогональных кандидатов (unkeyed headers, framing) в один batch-оракул, бинарным расщеплением локализует триггер за `1 + ceil(log2 N)` запросов; триггер = `ncd_delta`/`ttfb_residual_ms`/status-header shift |
-| Syndrome decoder | `research/adaptive_prober.py` | `SyndromeDecoder` сопоставляет `[status, error_signature, FIN/RST/KEEPALIVE, ttfb_residual_ms, ncd_delta]` с эталонными синдромами Nginx/Envoy/HAProxy/Cloudflare/Akamai/Go/Gunicorn и возвращает `(frontend_parser, backend_parser, recommended_vector)` |
-| ID3 planner | `research/adaptive_prober.py` | `AdaptiveProbePlanner` выбирает следующий зонд по Shannon Information Gain `IG(S,A)=H(S)-Σ|S_v|/|S|H(S_v)`, отсекает ветки ниже `prune_threshold`, эмитит не более 4-7 диагностических запросов или один strike при `posterior >= min_posterior` |
-| Planner integration | `osint/planner.py` | `--adaptive` создаёт компактный диагностический пакет; `--adaptive-telemetry` читает `omnislashd` JSONL и достреливает подтверждённый синдром; `--adaptive-plan-out` сохраняет trace `omnislash.adaptive-plan/v1` |
-| ddmin/Caido handoff | `research/adaptive_prober.py`, `osint/caido_bridge.py`, `osint/notifier.py` | `distill_trigger()` = `GroupTestSplitter` → `ddmin` → `omnislash.minimal-artifact/v1`; `--adaptive-artifacts` прикрепляет минимальный артефакт к Caido Replay/Telegram |
+| Adaptive probing | Go `probe/runner.go` | Python `adaptive_prober.py` removed; Go owns probe scheduling and budgets |
+| Caido handoff | `osint/caido_bridge.py`, `osint/notifier.py` | External utilities only |
 | Radar flow | `lab/run-radar.sh` | `--adaptive` выполняет diagnostic pass, re-plan по телеметрии и один strike pass; все probe-запуски остаются через `omnislashd`/`Dialer/Session` с обычными safety-инвариантами |
 
 ## Autonomous response-shape learning (no Docker)
 
 | Модуль | Файл | Назначение |
 |---|---|---|
-| Semantic analyzer | `research/semantic_analyzer.py` | Классифицирует `QUEUE_SHIFTED_REDIRECT`, `PARSER_REJECT_STRICT`, `APP_ROUTE_MISS`, `WAF_OR_DECEPTION`, `CLEAN_BASELINE`; строит JSON/HTML skeleton без nonce/dynamic values; `TransitionTracker` считает успехом только `poison_sent -> response_queued -> victim_shifted` с подтверждённым сдвигом на victim |
-| Self-learning | `research/self_learning.py` | Ингестит JSONL-аудиты `omnislashd`, exploit-логи и Caido feedback (`--feedback-confirmed` / `--feedback-false-positive`), обновляет EMA-веса и `LinUCB`; явные негативы (`CL 1..3`, duplicate CL, bad timing) вычитаются из score |
-| Online loop | `research/online_loop.py`, `online.go`, `daemon/online.go` | Хвост JSONL по персистентному offset, семантическая классификация каждой попытки, atomic `state/learned_weights.json`, hot-reload priors/jobs по `mtime`, control file для паузы; непроверенные hypothesis уходят в `candidates`, а strike требует двух независимых egress-идентификаторов |
-| Parameter inference | `research/self_learning.py` | `ParameterInferencer` двухэтапно выводит gadget-path и границу `Content-Length`/тайминги; adaptive binary search идёт по градиенту `PARSER_REJECT_STRICT -> QUEUE_SHIFTED_REDIRECT`, без чтения `solution-derived` playbook |
-| Holdout | `research/self_learning.py` | Детерминированный split по host/lab ID; точные host/tech-наблюдения перебивают глобальный `host:"*"` приор через `exact_weight`; пересечение train/validation запрещено |
-| Native calibration | `lab/calibrate-brain.sh`, `make calibrate`, `research/self_learning.py` | Только Go/Python + **все** JSONL-аудиты `runs/*` + локальные контрастирующие/негативные примеры (CL 1..3, duplicate CL, bad timing, WAF-stub) и симуляции каскадов H2→H1/CL.TE; строгий per-host holdout; результат — gitignored `state/learned_weights.json` с верхним уровнем `examples` |
+| Response-shape primitives | `research/offline_primitives.py` | Offline-only shape/skeleton/tracker helpers used by the corpus trainers; Go owns runtime classification |
+| Offline learning | `research/train_corpus.py`, `research/offline_primitives.py` | Deterministic warmup from `runs/*` and local simulations; no runtime loop |
+| Online hot-reload | Go `daemon/online.go` | Reads `state/learned_weights.json` produced by the offline trainer; no Python worker |
+| Parameter inference | Go decision layer | Python `ParameterInferencer` removed with `self_learning.py` |
+| Holdout | `research/train_corpus.py` | Deterministic per-host split; exact host/tech observations beat the global prior |
+| Native calibration | `lab/calibrate-brain.sh`, `make calibrate`, `research/train_corpus.py` | Offline JSONL audits `runs/*` + local negative examples + H2→H1/CL.TE simulations; writes `state/learned_weights.json` |
 | Dashboard telemetry | `ui.go`, `web/index.html` | `holdout_accuracy`/`examples` из весов, vault stacks/keys, findings journal с `confidence_score`/NCD, action API; Online Feedback Loop показывает `ACTIVE`/`PAUSED`, processed episodes, online accuracy/Δ и применяет метки ±2.0 через `/api/learning/feedback` без рестарта |
-| Planner integration | `osint/planner.py` | `--adaptive --learned-weights state/learned_weights.json` добавляет h2-cl гипотезы с `provenance: "autonomous-inferred"`; `solution-derived` vault-ключ остаётся отдельным replay-приором |
+| Planner integration | `osint/planner.py` (offline only) | Vault universal-key replay only; adaptive/inferred Python paths removed |
 
 Curated `solution-derived` сиды остаются видимыми в `/experience` как
 `seed_*`, но не являются источником для автономного вывода параметров. Во время
