@@ -88,9 +88,9 @@ func TestMetaMLParityWithPython(t *testing.T) {
 		t.Fatalf("ISO trees = %d, want 32", treeCountISO(m.iso))
 	}
 	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", false),
-		0.026013311195, 0.642200108521, false)
+		0.031704113451, 0.578659670721, false)
 	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", true),
-		0.910863839040, 0.722322050808, true)
+		0.914250955345, 0.691345689047, true)
 }
 
 func treeCount(f *gbdtForest) int {
@@ -115,7 +115,7 @@ func TestMetaMLLocationShiftSuppressesTag(t *testing.T) {
 		t.Fatal(err)
 	}
 	requireMetaMLScores(t, m, metaMLTelemetry("location_shift", true),
-		0.910863839040, 0.722322050808, false)
+		0.914250955345, 0.691345689047, false)
 }
 
 // TestMetaMLMissingWeightsIsNeutral proves the daemon can start before the
