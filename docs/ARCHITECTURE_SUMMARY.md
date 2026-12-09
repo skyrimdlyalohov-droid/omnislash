@@ -263,6 +263,7 @@ git diff --check
 |---|---|---|
 | QUIC transport | `probe/quic_config.go`, `probe/h3_transport.go` | `Session.ListenPacket` + `quic-go-utls`, `InitialPacketSize=1200`, MTU discovery off |
 | Frame probe | `probe/h3_probe.go` | baseline -> candidate -> victim на одном QUIC-соединении, canary в candidate, victim nonce, raw HEADERS/DATA |
+| H3.CL probe | `probe/h3_cl_probe.go` | CL больше DATA, candidate-стрим без FIN, burst victim-стримов, сравнение victim с baseline; positive control в `sandbox/h3/vuln` |
 | QPACK | `github.com/quic-go/qpack` | только static table, `SETTINGS_QPACK_MAX_TABLE_CAPACITY=0`, без dynamic table |
 | Local stand | `sandbox/h3/`, `lab/run-h3-stand.sh` | Caddy H3 -> HTTP/1.1 origin с записью сырых байтов |
 | Opt-in matrix | `lab/udp_proxy_matrix.sh`, `cmd/udp-probe` | SOCKS5 UDP ASSOCIATE + 1200-byte Initial через внешние прокси, вне CI |

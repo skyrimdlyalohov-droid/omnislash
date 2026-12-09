@@ -57,8 +57,13 @@ func serve(conn net.Conn, f *os.File) {
 		_ = f.Sync()
 		logMu.Unlock()
 
+		status := "200 OK"
 		body := fmt.Sprintf("h3lab candidate=%s victim=%s bytes=%d", candidate, victim, len(raw))
-		resp := fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", len(body), body)
+		if !validRequestLine(raw) {
+			status = "400 Bad Request"
+			body = "h3lab malformed request line"
+		}
+		resp := fmt.Sprintf("HTTP/1.1 %s\r\nContent-Type: text/plain\r\nContent-Length: %d\r\nConnection: keep-alive\r\n\r\n%s", status, len(body), body)
 		if _, err := io.WriteString(conn, resp); err != nil {
 			return
 		}
@@ -98,6 +103,16 @@ func readRequest(br *bufio.Reader) (string, string, string, error) {
 		head.Write(body)
 	}
 	return head.String(), candidate, victim, nil
+}
+
+func validRequestLine(raw string) bool {
+	line, _, _ := strings.Cut(raw, "\r\n")
+	for _, method := range []string{"GET ", "POST ", "HEAD ", "PUT ", "DELETE ", "PATCH ", "OPTIONS "} {
+		if strings.HasPrefix(line, method) {
+			return true
+		}
+	}
+	return false
 }
 
 func env(key, fallback string) string {

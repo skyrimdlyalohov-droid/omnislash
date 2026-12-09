@@ -23,23 +23,31 @@ func (directDialer) ListenPacket(context.Context, string, string) (net.PacketCon
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8443", "H3 front-end UDP address")
+	mode := flag.String("mode", "differential", "probe mode: differential or cl")
 	host := flag.String("host", "localhost", "authority and TLS server name")
 	path := flag.String("path", "/", "request path")
 	insecure := flag.Bool("insecure", true, "skip TLS verification (lab only)")
 	cases := flag.Int("cases", 0, "maximum mutation cases (0 = all)")
+	victims := flag.Int("victims", 4, "H3.CL victim stream burst size")
 	out := flag.String("out", "", "optional JSON result path")
 	timeout := flag.Duration("timeout", 5*time.Second, "per-request timeout")
 	flag.Parse()
 
-	p := &probe.H3DifferentialProbe{
-		Path:     *path,
-		Timeout:  *timeout,
-		Insecure: *insecure,
-		MaxCases: *cases,
+	var runner interface {
+		ExecutePacket(context.Context, probe.Target, probe.H3PacketDialer) (*probe.Result, error)
+	}
+	switch *mode {
+	case "cl":
+		runner = &probe.H3CLProbe{Path: *path, Timeout: *timeout, Insecure: *insecure, VictimBurst: *victims}
+	case "differential", "":
+		runner = &probe.H3DifferentialProbe{Path: *path, Timeout: *timeout, Insecure: *insecure, MaxCases: *cases}
+	default:
+		fmt.Fprintln(os.Stderr, "unknown -mode:", *mode)
+		os.Exit(2)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout+10*time.Second)
 	defer cancel()
-	res, err := p.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, directDialer{})
+	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, directDialer{})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "h3-probe:", err)
 		os.Exit(1)

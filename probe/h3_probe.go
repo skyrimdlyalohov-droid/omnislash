@@ -61,6 +61,9 @@ var defaultH3Mutations = []H3Mutation{
 		Headers: []H3Header{{Name: "x-omni-inject", Value: "a\r\nx-omni-split: 1"}},
 	},
 	{
+		// Framing-validation case only. It closes the stream and waits for the
+		// candidate response, so it cannot see the classic H3.CL translation
+		// desync; use H3CLProbe for that scenario.
 		Name:    "content-length-longer-than-body",
 		Headers: []H3Header{{Name: "content-length", Value: "64"}},
 		Body:    []byte("short"),

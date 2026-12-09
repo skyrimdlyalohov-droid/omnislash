@@ -13,6 +13,29 @@ services:
       - ../../runs/h3-stand:/data
     networks: [h3lab]
 
+  backend-vuln:
+    build:
+      context: ./backend
+    environment:
+      LISTEN: ":8081"
+      RAW_LOG: "/data/vuln-raw.log"
+    volumes:
+      - ../../runs/h3-stand:/data
+    networks: [h3lab]
+
+  # Positive control: forwards Content-Length verbatim and reuses one upstream
+  # TCP connection, so an H3.CL mismatch glues the next request into the body.
+  vuln:
+    build:
+      context: ./vuln
+    depends_on: [backend-vuln]
+    environment:
+      LISTEN: ":8443"
+      BACKEND: "backend-vuln:8081"
+    ports:
+      - "127.0.0.1:9443:8443/udp"
+    networks: [h3lab]
+
   caddy:
     image: caddy:2.8-alpine
     depends_on: [backend]

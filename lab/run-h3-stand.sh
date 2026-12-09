@@ -41,27 +41,61 @@ trap cleanup EXIT
 log "starting Caddy H3 front-end on $ADDR (origin logs -> $RUN_DIR/raw.log)"
 "${COMPOSE[@]}" up -d --build
 
-log "waiting for an H3 handshake"
+log "waiting for the safe Caddy H3 handshake"
 ready=0
 for attempt in $(seq 1 30); do
   if go run ./cmd/h3-probe -addr "$ADDR" -host "$HOST" -path "$PATH_UNDER_TEST" \
-      -timeout 3s -insecure -out "$RUN_DIR/probe.json" > "$RUN_DIR/probe.stdout.log" 2>&1; then
+      -timeout 3s -insecure -mode differential -out "$RUN_DIR/safe-differential.json" \
+      > "$RUN_DIR/safe-differential.stdout.log" 2>&1; then
     ready=1
     break
   fi
   sleep 2
 done
 if [[ "$ready" -ne 1 ]]; then
-  log "probe never completed a handshake; last output:"
-  cat "$RUN_DIR/probe.stdout.log" >&2 || true
+  log "safe probe never completed a handshake; last output:"
+  cat "$RUN_DIR/safe-differential.stdout.log" >&2 || true
   "${COMPOSE[@]}" logs --no-color caddy >&2 || true
   exit 1
 fi
 
-cat "$RUN_DIR/probe.stdout.log"
-log "origin raw bytes:"
-if [[ -f "$RUN_DIR/raw.log" ]]; then
-  tail -40 "$RUN_DIR/raw.log"
+log "safe Caddy: frame differential"
+cat "$RUN_DIR/safe-differential.stdout.log"
+log "safe Caddy: H3.CL probe (must stay NO_EFFECT)"
+go run ./cmd/h3-probe -addr "$ADDR" -host "$HOST" -path "$PATH_UNDER_TEST" \
+  -timeout 5s -insecure -mode cl -out "$RUN_DIR/safe-cl.json" \
+  | tee "$RUN_DIR/safe-cl.stdout.log"
+
+VULN_ADDR="${H3_VULN_ADDR:-127.0.0.1:9443}"
+log "vulnerable translator: H3.CL probe ($VULN_ADDR)"
+vuln_ready=0
+for attempt in $(seq 1 15); do
+  if go run ./cmd/h3-probe -addr "$VULN_ADDR" -host "$HOST" -path "$PATH_UNDER_TEST" \
+      -timeout 5s -insecure -mode cl -out "$RUN_DIR/vuln-cl.json" \
+      > "$RUN_DIR/vuln-cl.stdout.log" 2>&1; then
+    vuln_ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$vuln_ready" -eq 1 ]]; then
+  cat "$RUN_DIR/vuln-cl.stdout.log"
 else
-  log "origin log is empty (no request reached the HTTP/1.1 backend)"
+  log "vulnerable probe did not complete:"
+  cat "$RUN_DIR/vuln-cl.stdout.log" >&2 || true
+  "${COMPOSE[@]}" logs --no-color vuln >&2 || true
+fi
+
+log "safe origin raw bytes:"
+if [[ -f "$RUN_DIR/raw.log" ]]; then
+  tail -20 "$RUN_DIR/raw.log"
+else
+  log "safe origin log is empty"
+fi
+
+log "vulnerable origin raw bytes (victim glued into candidate body):"
+if [[ -f "$RUN_DIR/vuln-raw.log" ]]; then
+  tail -60 "$RUN_DIR/vuln-raw.log"
+else
+  log "vulnerable origin log is empty"
 fi

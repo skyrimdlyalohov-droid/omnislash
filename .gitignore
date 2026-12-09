@@ -38,3 +38,6 @@ __pycache__/
 
 # One-off archived pre-P0 learning state
 /state/archive/
+
+# Lab binaries built by go build in the sandbox modules
+/sandbox/h3/*/omnislash-h3lab-*

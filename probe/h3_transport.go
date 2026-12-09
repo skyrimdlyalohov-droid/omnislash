@@ -130,6 +130,17 @@ func (t *H3Transport) Close() error {
 // Do sends one frame-level request and decodes the response. The stream write
 // side is closed after the request so the peer observes a complete request.
 func (t *H3Transport) Do(ctx context.Context, req H3Request, timeout time.Duration) (*H3Response, error) {
+	stream, err := t.StartRequest(ctx, req, timeout, true)
+	if err != nil {
+		return nil, err
+	}
+	return t.ReadResponse(ctx, stream, timeout)
+}
+
+// StartRequest writes HEADERS (and optional DATA) and returns the stream. When
+// closeWrite is false the request body stays open, which is required to model a
+// Content-Length larger than the DATA frame in the H3.CL desync.
+func (t *H3Transport) StartRequest(ctx context.Context, req H3Request, timeout time.Duration, closeWrite bool) (*quic.Stream, error) {
 	if t == nil || t.Conn == nil {
 		return nil, errors.New("probe: nil h3 transport")
 	}
@@ -140,10 +151,9 @@ func (t *H3Transport) Do(ctx context.Context, req H3Request, timeout time.Durati
 	if err != nil {
 		return nil, fmt.Errorf("probe: h3 open stream: %w", err)
 	}
-	defer stream.CancelRead(0x100)
-
 	headers, err := encodeH3Headers(req)
 	if err != nil {
+		_ = stream.Close()
 		return nil, err
 	}
 	if req.OmitHeaders {
@@ -165,8 +175,22 @@ func (t *H3Transport) Do(ctx context.Context, req H3Request, timeout time.Durati
 			}
 		}
 	}
-	if err := stream.Close(); err != nil {
-		return nil, err
+	if closeWrite {
+		if err := stream.Close(); err != nil {
+			return nil, err
+		}
+	}
+	return stream, nil
+}
+
+// ReadResponse decodes frames from an already-open request stream.
+func (t *H3Transport) ReadResponse(ctx context.Context, stream *quic.Stream, timeout time.Duration) (*H3Response, error) {
+	if stream == nil {
+		return nil, errors.New("probe: nil h3 stream")
+	}
+	defer stream.CancelRead(0x100)
+	if timeout <= 0 {
+		timeout = h3DefaultTimeout
 	}
 	return t.readResponse(ctx, stream, timeout)
 }
