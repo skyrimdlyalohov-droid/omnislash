@@ -28,6 +28,7 @@ import os
 import random
 import re
 import sys
+import tempfile
 import time
 import urllib.request
 import zipfile
@@ -1426,7 +1427,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         help="download public corpora into state/public_corpora/")
     parser.add_argument("--overwrite", action="store_true",
                         help="re-download public corpora even when cached")
-    parser.add_argument("--runs", default=str(DEFAULT_RUNS_DIR))
+    parser.add_argument("--runs", default="",
+                        help="JSONL audit directory; empty means no historical runs")
     parser.add_argument("--weights", default=str(DEFAULT_WEIGHTS_PATH))
     parser.add_argument("--report", default=str(DEFAULT_REPORT_PATH))
     parser.add_argument("--scenarios", type=int, default=DEFAULT_SCENARIOS)
@@ -1442,8 +1444,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.fetch_public:
         return _cli_fetch_public(overwrite=args.overwrite)
 
+    runs_dir = args.runs
+    if not runs_dir:
+        # A bare CLI invocation must not ingest historical runs/*: those audits
+        # may contain pre-P0 false negatives. The caller must opt in explicitly.
+        runs_dir = tempfile.mkdtemp(prefix="omnislash-clean-runs-")
     report = train_corpus(
-        runs_dir=args.runs,
+        runs_dir=runs_dir,
         local_dirs=[],
         weights_path=args.weights,
         report_path=args.report,

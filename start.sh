@@ -119,8 +119,10 @@ PY
 chmod 600 config.json 2>/dev/null || true
 
 echo "=== [3/4] Калибровка весов ==="
-if [ -f lab/calibrate-brain.sh ]; then
+if [ -f lab/calibrate-brain.sh ] && { [ ! -f state/learned_weights.json ] || [ "${FORCE_CALIBRATE:-0}" = "1" ]; }; then
   bash lab/calibrate-brain.sh >>"$LOG_FILE" 2>&1 || echo "[!] Калибровка пропущена (детали в $LOG_FILE)"
+else
+  echo "Калибровка пропущена: state/learned_weights.json уже существует (FORCE_CALIBRATE=1 для перезаписи)"
 fi
 
 echo "=== [4/4] Запуск сервисов ==="

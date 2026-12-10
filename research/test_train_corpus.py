@@ -160,6 +160,17 @@ class CorpusIngestionTests(unittest.TestCase):
             self.assertNotIn(self.tmp.name, example.source)
 
 
+class CalibrationGuardTests(unittest.TestCase):
+    def test_calibration_script_does_not_ingest_runs_by_default(self):
+        script = (Path(REPO_ROOT) / "lab" / "calibrate-brain.sh").read_text(encoding="utf-8")
+        self.assertNotIn("--runs runs", script)
+        self.assertIn("CALIBRATE_RUNS", script)
+
+    def test_bare_trainer_cli_does_not_default_to_historical_runs(self):
+        source = (Path(REPO_ROOT) / "research" / "train_corpus.py").read_text(encoding="utf-8")
+        self.assertIn('parser.add_argument("--runs", default=""', source)
+
+
 class SyntheticCorpusTests(unittest.TestCase):
     def test_scenarios_are_large_deterministic_and_balanced(self):
         count = MIN_SCENARIOS + 24

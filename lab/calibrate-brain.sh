@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Native, Docker-free calibration of OmniSlash's autonomous inference brain.
 #
-# Inputs are only (a) JSONL audits produced by omnislashd under runs/,
-# (b) deterministic local Python cascade simulations, and (c) a deterministic
+# Inputs are deterministic local Python cascade simulations and a deterministic
 # localhost proxy/backend corpus with forced-negative WAF stub templates.
-# The curated solution-derived playbook is deliberately NOT an input.
+# Historical runs/* are NOT ingested by default: those audits may contain
+# pre-P0 false negatives and must be re-reviewed before use. Set
+# CALIBRATE_RUNS=/path/to/reviewed/runs to opt in explicitly.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,9 +20,17 @@ EXACT_WEIGHT="${EXACT_WEIGHT:-0.8}"
 
 mkdir -p "$(dirname "$WEIGHTS")" "$(dirname "$NATIVE_CORPUS")"
 
+RUNS_DIR="${CALIBRATE_RUNS:-}"
+EMPTY_RUNS=""
+if [[ -z "$RUNS_DIR" ]]; then
+  EMPTY_RUNS="$(mktemp -d)"
+  trap 'rm -rf "$EMPTY_RUNS"' EXIT
+  RUNS_DIR="$EMPTY_RUNS"
+fi
+
 cmd=(
   python3 research/train_corpus.py
-  --runs runs
+  --runs "$RUNS_DIR"
   --weights "$WEIGHTS"
   --report "$REPORT"
   --alpha "$ALPHA"
