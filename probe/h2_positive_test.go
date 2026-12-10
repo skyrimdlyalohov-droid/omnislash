@@ -27,13 +27,14 @@ import (
 
 type h2PositiveServer struct {
 	backendAddr string
+	safe        bool
 	writeMu     sync.Mutex
 	readMu      sync.Mutex
 	backendConn net.Conn
 	backendBR   *bufio.Reader
 }
 
-func startH2PositiveServer(t *testing.T, backendAddr string) string {
+func startH2PositiveServer(t *testing.T, backendAddr string, safe bool) string {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -58,7 +59,7 @@ func startH2PositiveServer(t *testing.T, backendAddr string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	srv := &h2PositiveServer{backendAddr: backendAddr}
+	srv := &h2PositiveServer{backendAddr: backendAddr, safe: safe}
 	t.Cleanup(func() {
 		ln.Close()
 		if srv.backendConn != nil {
@@ -177,6 +178,15 @@ func decodeH2HeaderBlock(f *http2.HeadersFrame, fr *http2.Framer) []hpack.Header
 }
 
 func (s *h2PositiveServer) processStream(fr *http2.Framer, id uint32, headers http.Header, body []byte) {
+	if s.safe {
+		if cl := headers.Get("content-length"); cl != "" {
+			n, _ := strconv.Atoi(cl)
+			if n != len(body) {
+				s.writeResponse(fr, id, 400, []byte("bad content-length"))
+				return
+			}
+		}
+	}
 	method := headers.Get(":method")
 	path := headers.Get(":path")
 	authority := headers.Get(":authority")
@@ -227,17 +237,21 @@ func (s *h2PositiveServer) processStream(fr *http2.Framer, id uint32, headers ht
 		return
 	}
 
+	s.writeResponse(fr, id, resp.status, resp.body)
+}
+
+func (s *h2PositiveServer) writeResponse(fr *http2.Framer, id uint32, status int, body []byte) {
 	var block bytes.Buffer
 	enc := hpack.NewEncoder(&block)
-	_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: strconv.Itoa(resp.status)})
-	_ = enc.WriteField(hpack.HeaderField{Name: "content-length", Value: strconv.Itoa(len(resp.body))})
+	_ = enc.WriteField(hpack.HeaderField{Name: ":status", Value: strconv.Itoa(status)})
+	_ = enc.WriteField(hpack.HeaderField{Name: "content-length", Value: strconv.Itoa(len(body))})
 	if err := fr.WriteHeaders(http2.HeadersFrameParam{
-		StreamID: id, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: len(resp.body) == 0,
+		StreamID: id, BlockFragment: block.Bytes(), EndHeaders: true, EndStream: len(body) == 0,
 	}); err != nil {
 		return
 	}
-	if len(resp.body) > 0 {
-		_ = fr.WriteData(id, true, resp.body)
+	if len(body) > 0 {
+		_ = fr.WriteData(id, true, body)
 	}
 }
 
@@ -246,7 +260,7 @@ func TestH2CLPositiveControl(t *testing.T) {
 	backendAddr := startMarkerBackend(t, marker, func(raw string) bool {
 		return strings.Contains(raw, "/omni-h2cl-marker")
 	})
-	addr := startH2PositiveServer(t, backendAddr)
+	addr := startH2PositiveServer(t, backendAddr, false)
 	src := h2TLSConnSource(addr)
 
 	p := &H2CLProbe{
@@ -308,7 +322,7 @@ func TestH2TEPositiveControl(t *testing.T) {
 	backendAddr := startMarkerBackend(t, marker, func(raw string) bool {
 		return strings.Contains(raw, "/omni-h2te-marker")
 	})
-	addr := startH2PositiveServer(t, backendAddr)
+	addr := startH2PositiveServer(t, backendAddr, false)
 	src := h2TLSConnSource(addr)
 	p := &H2CLProbe{
 		DeclaredLengths: []int{0},
@@ -339,7 +353,7 @@ func TestH2CRLFPositiveControl(t *testing.T) {
 	backendAddr := startMarkerBackend(t, marker, func(raw string) bool {
 		return strings.Contains(raw, "X-Omni: 1")
 	})
-	addr := startH2PositiveServer(t, backendAddr)
+	addr := startH2PositiveServer(t, backendAddr, false)
 	src := h2TLSConnSource(addr)
 	p := &H2CLProbe{
 		DeclaredLength:  0,
@@ -423,4 +437,33 @@ func readHTTPResponseParts(br *bufio.Reader) (*h1ResponseParts, error) {
 		}
 	}
 	return &h1ResponseParts{status: status, headers: headers, body: body}, nil
+}
+
+func TestH2CLSafeControlNoFalsePositive(t *testing.T) {
+	backendAddr := startMarkerBackend(t, "should-not-appear", func(string) bool { return true })
+	addr := startH2PositiveServer(t, backendAddr, true)
+	src := h2TLSConnSource(addr)
+	p := &H2CLProbe{
+		DeclaredLength:  0,
+		Method:          "POST",
+		Path:            "/",
+		Authority:       "127.0.0.1",
+		Scheme:          "https",
+		SmuggledMethod:  "GET",
+		SmuggledPath:    "/omni-h2cl-marker",
+		SmuggledHost:    "127.0.0.1",
+		VictimMethod:    "GET",
+		VictimPath:      "/victim",
+		SuccessContains: "OMNI-H2-SAFE",
+		Attempts:        1,
+		Timeout:         2 * time.Second,
+		Idle:            100 * time.Millisecond,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: addr, Host: "127.0.0.1", Path: "/"}, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasHighFinding(res, "h2_cl_confirmed") {
+		t.Fatalf("safe H2 control produced a false positive: %+v", res.Findings)
+	}
 }

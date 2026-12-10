@@ -27,7 +27,7 @@ Result: **0 panics, 0 hangs**.
 | Block | TP | FP | TN | FN | Precision | Recall | FPR | Latency |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | 1. RFC/grammar corpora | — | — | — | — | — | — | — | 0 panics/hangs |
-| 2. H1/H2/H3 scenarios | 8 | 0 | 27 | 0 | 100% | 100% | 0.0% | H1 p95 305.35 ms; H3 vuln 213 ms; H3 safe 713 ms |
+| 2. H1/H2/H3 scenarios | 8 | 0 | 29 | 0 | 100% | 100% | 0.0% | H1 p95 305.35 ms; H3 vuln 213 ms; H3 safe 713 ms |
 | 3. Docker matrix | — | 0 | 3 | — | — | — | 0.0% | p95 ≈ 323 ms |
 | 4. Dynamic/fault | — | 0 | 2 | — | — | — | 0.0% | dynamic/fault jobs low-only |
 | 5. Bench/soak | — | — | — | — | — | — | — | p50 7.25 / p95 12.62 / p99 15.38 / p99.9 18.86 ms |
@@ -52,6 +52,7 @@ Negative controls:
   0 high/medium.
 - Caddy H3 (3 vectors) = 3 TN.
 - Envoy h2c upgrade = 1 TN (`h2c_upgrade_error` low).
+- Safe H2.CL control (mismatched CL rejected with 400) = 1 TN.
 - Docker matrix = 3 TN; dynamic origin = 1 TN; TCP fault proxy = 1 TN;
   H3 UDP fault wrapper = 1 TN.
 
