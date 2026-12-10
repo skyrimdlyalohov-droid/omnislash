@@ -167,8 +167,8 @@ func run() error {
 	dialer := omnislash.NewDialer(pool, logger)
 	runners := daemon.NewRunnerSet(dialer)
 	runners.SetLimits(transport.Probe)
-	runners.H1.TLS = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12}
-	runners.H2.TLS = &tls.Config{NextProtos: []string{"h2"}, MinVersion: tls.VersionTLS12}
+	runners.H1.TLS = &tls.Config{NextProtos: []string{"http/1.1"}, MinVersion: tls.VersionTLS12, InsecureSkipVerify: transport.HTTP.TLSSkipVerify}
+	runners.H2.TLS = &tls.Config{NextProtos: []string{"h2"}, MinVersion: tls.VersionTLS12, InsecureSkipVerify: transport.HTTP.TLSSkipVerify}
 
 	audit, closeAudit, err := openAudit(cfg.LogFile)
 	if err != nil {

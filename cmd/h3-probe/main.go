@@ -10,8 +10,11 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -42,6 +45,8 @@ func main() {
 	victims := flag.Int("victims", 4, "H3.CL victim stream burst size")
 	out := flag.String("out", "", "optional JSON result path")
 	timeout := flag.Duration("timeout", 5*time.Second, "per-request timeout")
+	proxyURL := flag.String("proxy", "", "optional socks5://host:port for a pinned UDP association")
+	allowPrivate := flag.Bool("allow-private", true, "allow private target addresses in the audit profile")
 	flag.Parse()
 
 	var runner interface {
@@ -65,7 +70,46 @@ func main() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), *timeout+10*time.Second)
 	defer cancel()
-	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, directDialer{remote: udpAddr})
+	var packetDialer probe.H3PacketDialer = directDialer{remote: udpAddr}
+	var session *omnislash.Session
+	if *proxyURL != "" {
+		targetHost, targetPort, err := net.SplitHostPort(*addr)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "h3-probe:", err)
+			os.Exit(2)
+		}
+		port, _ := strconv.Atoi(targetPort)
+		cfg := omnislash.DefaultConfig()
+		cfg.Scope.Enabled = true
+		cfg.Scope.AllowHosts = []string{targetHost}
+		cfg.Scope.AllowPorts = []int{port}
+		cfg.Scope.AllowPrivate = *allowPrivate
+		cfg.AllowDirect = false
+		proxies, err := omnislash.ParseProxyList(strings.NewReader(*proxyURL), "socks5")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "h3-probe: proxy:", err)
+			os.Exit(2)
+		}
+		pool, err := omnislash.NewPool(&cfg, proxies, nil)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "h3-probe: pool:", err)
+			os.Exit(2)
+		}
+		dialer := omnislash.NewDialer(pool, nil)
+		session, err = dialer.NewSession(5 * time.Minute)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "h3-probe: session:", err)
+			os.Exit(2)
+		}
+		defer session.Close()
+		packetDialer = session
+	}
+	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, packetDialer)
+	if session != nil {
+		if pr := session.Proxy(); pr != nil {
+			res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: pr.EgressIP(), Verified: true}
+		}
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "h3-probe:", err)
 		os.Exit(1)
