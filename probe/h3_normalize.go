@@ -44,7 +44,7 @@ func normalizeH3Body(body []byte, contentType string) string {
 	if strings.Contains(contentType, "json") || strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
 		var value any
 		if err := json.Unmarshal([]byte(text), &value); err == nil {
-			return "json:" + jsonSkeleton(value) + h3LenBucket(text)
+			return "json:" + jsonSkeleton(value)
 		}
 	}
 	if strings.Contains(contentType, "html") || strings.Contains(text, "<html") ||
@@ -52,14 +52,40 @@ func normalizeH3Body(body []byte, contentType string) string {
 		if node, err := html.Parse(strings.NewReader(text)); err == nil {
 			var b strings.Builder
 			htmlSkeleton(node, &b)
-			return "html:" + b.String() + h3LenBucket(text)
+			return "html:" + b.String()
 		}
 	}
-	return "text:" + genericSkeleton(text) + h3LenBucket(text)
+	return "text:" + genericSkeleton(text)
 }
 
-func h3LenBucket(text string) string {
-	return fmt.Sprintf("|len=%d", len(text)/64)
+// h3LooksTruncated reports an explicit truncation signal for a same-status
+// response. It deliberately ignores body length alone: a dynamic page can grow
+// or shrink by hundreds of bytes without any desync.
+func h3LooksTruncated(baseline, victim *H3Response) bool {
+	if baseline == nil || victim == nil || victim.Status != baseline.Status {
+		return false
+	}
+	if len(victim.Body) == 0 && len(baseline.Body) > 0 {
+		return true
+	}
+	ct := h3MediaFamily(strings.ToLower(H3HeaderValue(baseline.Headers, "content-type")))
+	base := strings.ToLower(string(baseline.Body))
+	got := strings.ToLower(string(victim.Body))
+	if strings.Contains(ct, "html") || strings.Contains(base, "<html") || strings.Contains(base, "<body") {
+		if strings.Contains(base, "</html>") && !strings.Contains(got, "</html>") {
+			return true
+		}
+		if strings.Contains(base, "</body>") && !strings.Contains(got, "</body>") {
+			return true
+		}
+	}
+	if strings.Contains(ct, "json") || strings.HasPrefix(strings.TrimSpace(string(baseline.Body)), "{") {
+		var a, b any
+		if json.Unmarshal(baseline.Body, &a) == nil && json.Unmarshal(victim.Body, &b) != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func jsonSkeleton(v any) string {

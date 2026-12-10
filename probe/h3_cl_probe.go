@@ -280,13 +280,14 @@ func (p *H3CLProbe) defaultVectors(authority, path string) []h3CLVector {
 				// the next chunk and consumes the victim framing as data.
 				Body: []byte("5\r\nshort\r\n"),
 			},
+			// Control must stay legal in HTTP/3: Transfer-Encoding is forbidden
+			// there, so the control is a plain POST with the same raw body and
+			// a matching Content-Length. It still exercises the same parallel
+			// victim burst.
 			Clean: H3Request{
 				Method: "POST", Authority: authority, Path: path,
-				Headers: []H3Header{
-					{Name: "user-agent", Value: "omnislash-probe/1"},
-					{Name: "transfer-encoding", Value: "chunked"},
-				},
-				Body: []byte("5\r\nshort\r\n0\r\n\r\n"),
+				Headers: cl(int64(len("5\r\nshort\r\n"))),
+				Body:    []byte("5\r\nshort\r\n"),
 			},
 		},
 	}
@@ -315,7 +316,7 @@ func classifyH3Burst(baseline *H3Response, baselineNorm string, victims []*H3Res
 			out.stable++
 			continue
 		}
-		if h3IsShiftStatus(victim.Status) || victim.Status == baseline.Status {
+		if h3IsShiftStatus(victim.Status) || h3LooksTruncated(baseline, victim) {
 			out.shifted++
 			continue
 		}
@@ -326,32 +327,43 @@ func classifyH3Burst(baseline *H3Response, baselineNorm string, victims []*H3Res
 	uniformShift := total > 0 && out.stable == 0 && out.shifted == total
 	responseShift := cand != nil && h3BodyOrHeadersContain(cand, h3CLVictimNonce)
 
-	// Uniform block/abort is a WAF or a front-end rejection, not a desync.
-	// Stop the vector loop: a global ban would poison every later control.
-	if candBlocked || allFailed || (uniformShift && !responseShift) {
+	// A WAF block anywhere in the batch is never a desync. Stop: a global ban
+	// would poison every later control burst too.
+	if candBlocked || out.blocked > 0 {
 		out.kind = ""
-		out.detail = "uniform block/abort"
+		out.detail = "WAF block inside the burst"
 		out.stop = true
 		return out
 	}
-	if candErr != nil && cand == nil && out.stable > 0 && out.lost > 0 && out.shifted == 0 {
-		out.kind = "victim_lost"
-		out.detail = fmt.Sprintf("candidate produced no response and %d/%d victims were lost", out.lost, total)
+	// Uniform abort/shift is a front-end rejection, not a heterogeneous
+	// upstream desync.
+	if allFailed || uniformShift {
+		out.kind = ""
+		out.detail = "uniform abort/shift"
+		out.stop = true
 		return out
 	}
-	if responseShift && out.stable > 0 {
+	// A mix of lost and shifted victims is ambiguous without a response shift;
+	// do not promote it to a desync.
+	if out.lost > 0 && out.shifted > 0 && !responseShift {
+		out.kind = ""
+		out.detail = "mixed victim loss and shift"
+		return out
+	}
+	if responseShift && out.stable > 0 && out.lost == 0 && out.other == 0 {
 		out.kind = "desync"
 		out.detail = "candidate response carried the victim body/nonce while other victims stayed at baseline"
 		return out
 	}
 	// High confidence requires heterogeneity: some victims stayed at the
-	// baseline and at least one shifted to 400/404/405/truncated.
-	if out.stable > 0 && out.shifted > 0 {
+	// baseline and at least one shifted to 400/404/405/truncated. Any blocked
+	// or lost victim in the same batch forbids the desync verdict.
+	if out.stable > 0 && out.shifted > 0 && out.lost == 0 && out.other == 0 {
 		out.kind = "desync"
-		out.detail = fmt.Sprintf("heterogeneous victim shift: %d stable, %d shifted, %d blocked, %d lost, %d other", out.stable, out.shifted, out.blocked, out.lost, out.other)
+		out.detail = fmt.Sprintf("heterogeneous victim shift: %d stable, %d shifted", out.stable, out.shifted)
 		return out
 	}
-	if out.stable > 0 && out.lost > 0 && out.shifted == 0 {
+	if out.stable > 0 && out.lost > 0 && out.shifted == 0 && out.other == 0 {
 		out.kind = "victim_lost"
 		out.detail = fmt.Sprintf("heterogeneous victim loss: %d stable, %d lost", out.stable, out.lost)
 	}

@@ -61,10 +61,16 @@ sterile control request would pass while a production front-end with a
 per-connection stream limit throttles the fourth parallel victim; that is why
 the control is a burst too.
 
+The H3.TE control is a **legal plain POST** with the same raw body and a
+matching `Content-Length`, never `Transfer-Encoding`: RFC 9114 forbids that
+header in HTTP/3, and a strict front-end would reset the control before the
+attack runs. Only the attack vector carries `Transfer-Encoding: chunked`.
+
 A finding requires a **heterogeneous** result: at least one victim stays at the
-baseline and at least one shifts to `400/404/405/421/431/501` or a normalized
-body change. A uniform `403/429` (WAF), a uniform abort, or a uniform shift is
-`target_rejected` with **no finding**. A connection error alone is not a
+baseline and at least one shifts to `400/404/405/421/431/501` or shows explicit
+truncation. Any `403/429` in the batch (a WAF that starts throttling halfway),
+any mix of lost and shifted victims without a response shift, a uniform abort,
+or a uniform shift is **not** a desync. A connection error alone is not a
 confirmed desync.
 
 The primary vector is `POST`; `GET` is secondary. `H3.TE` uses
@@ -77,10 +83,13 @@ pipeline.
 
 - JSON: keys and structure, scalar values replaced by `v`;
 - HTML: tag/attribute names only, text and attribute values ignored;
-- other: UUID/hex/URL-safe-token/digit runs replaced by placeholders;
-- a coarse length bucket catches truncation.
+- other: UUID/hex/URL-safe-token/digit runs replaced by placeholders.
 
-Dynamic nonces, CSRF tokens and timestamps therefore compare equal.
+Dynamic nonces, CSRF tokens and timestamps therefore compare equal. Body length
+is **not** part of the equality key: a dynamic page may grow or shrink by
+hundreds of bytes without a desync. A same-status shift requires an explicit
+truncation signal (missing closing HTML tag, empty body, or a JSON body that no
+longer parses), or a status shift to `400/404/405/421/431/501`.
 
 ### Pinned target address
 
@@ -130,6 +139,8 @@ Observed on the live stand after the fixes:
 
 ```
 safe Caddy  H3.CL: findings=0  (all four victims stable)
+  h3-te-post candidate_status=200: Caddy strips the forbidden TE header and
+  forwards Content-Length: 0 to the origin; the raw safe log confirms it.
 vuln        findings=3
   [high] h3_cl_desync  (POST)
   [high] h3_cl_desync  (GET, secondary)

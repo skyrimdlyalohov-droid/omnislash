@@ -12,6 +12,7 @@ import (
 	"io"
 	"math/big"
 	"net"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,12 +27,15 @@ type h3TestServer struct {
 	leakCanary     bool
 	dynamic        bool
 	wafOnCandidate bool
+	lengthJitter   bool
+	mixedWAF       bool
 	mu             sync.Mutex
 	lastCanary     string
 	maxTableCap    uint64
 	blocked        uint64
 	settingsSet    bool
 	banned         bool
+	banCount       int
 }
 
 func newH3TestServer(t *testing.T, leakCanary bool) *h3TestServer {
@@ -39,6 +43,10 @@ func newH3TestServer(t *testing.T, leakCanary bool) *h3TestServer {
 }
 
 func newH3TestServerMode(t *testing.T, leakCanary, dynamic, wafOnCandidate bool) *h3TestServer {
+	return newH3TestServerFull(t, leakCanary, dynamic, wafOnCandidate, false, false)
+}
+
+func newH3TestServerFull(t *testing.T, leakCanary, dynamic, wafOnCandidate, lengthJitter, mixedWAF bool) *h3TestServer {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
@@ -64,7 +72,10 @@ func newH3TestServerMode(t *testing.T, leakCanary, dynamic, wafOnCandidate bool)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &h3TestServer{listener: ln, leakCanary: leakCanary, dynamic: dynamic, wafOnCandidate: wafOnCandidate}
+	s := &h3TestServer{
+		listener: ln, leakCanary: leakCanary, dynamic: dynamic,
+		wafOnCandidate: wafOnCandidate, lengthJitter: lengthJitter, mixedWAF: mixedWAF,
+	}
 	t.Cleanup(func() { _ = ln.Close() })
 	go s.serve()
 	return s
@@ -179,9 +190,25 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 		s.banned = true
 	}
 	banned := s.banned
+	banCount := 0
+	if banned {
+		s.banCount++
+		banCount = s.banCount
+	}
 	s.mu.Unlock()
 	if banned {
-		status = 403
+		if s.mixedWAF {
+			switch {
+			case banCount <= 3:
+				status = 200
+			case banCount%2 == 0:
+				status = 429
+			default:
+				status = 503
+			}
+		} else {
+			status = 403
+		}
 	}
 
 	if candidate != "" {
@@ -193,6 +220,9 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	if s.dynamic {
 		body = fmt.Sprintf("<html><body><p>nonce=%s ts=%d</p><p>candidate=%s victim=%s</p></body></html>",
 			probeTestNonce(), time.Now().UnixNano(), candidate, victim)
+	}
+	if s.lengthJitter {
+		body += strings.Repeat("x", int(time.Now().UnixNano()%97))
 	}
 	if s.leakCanary && victim != "" {
 		s.mu.Lock()
@@ -371,4 +401,53 @@ func TestH3PinnedAddrDoesNotResolveHostname(t *testing.T) {
 	if _, err := h3PinnedPacketAddr(&fakeNoRemotePacketConn{}); err == nil {
 		t.Fatal("a packet conn without RemoteAddr must fail closed, not fall back to DNS")
 	}
+}
+
+func TestH3CLProbeLengthJitterIsNotDesync(t *testing.T) {
+	srv := newH3TestServerFull(t, false, true, false, true, false)
+	p := &H3CLProbe{Timeout: 2 * time.Second, Insecure: true, VictimBurst: 4}
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "h3_cl_desync" || f.Kind == "h3_te_desync" {
+			t.Fatalf("length jitter at the same status produced a desync: %+v", f)
+		}
+	}
+}
+
+func TestH3CLProbeMixedWAFIsNotDesync(t *testing.T) {
+	srv := newH3TestServerFull(t, false, false, true, false, true)
+	p := &H3CLProbe{Timeout: 2 * time.Second, Insecure: true, VictimBurst: 4}
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "h3_cl_desync" || f.Kind == "h3_te_desync" {
+			t.Fatalf("mixed WAF batch produced a desync: %+v", f)
+		}
+	}
+}
+
+func TestH3QPACKEncodesTransferEncoding(t *testing.T) {
+	req := H3Request{
+		Method: "POST", Authority: "localhost", Path: "/te",
+		Headers: []H3Header{{Name: "transfer-encoding", Value: "chunked"}},
+	}
+	block, err := encodeH3Headers(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields, err := decodeH3Headers(block)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fields {
+		if f.Name == "transfer-encoding" && f.Value == "chunked" {
+			return
+		}
+	}
+	t.Fatalf("transfer-encoding is missing from the QPACK block: %+v", fields)
 }
