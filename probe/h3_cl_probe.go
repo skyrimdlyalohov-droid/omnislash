@@ -193,6 +193,9 @@ func (p *H3CLProbe) runH3CLVector(ctx context.Context, target Target, dialer H3P
 	time.Sleep(25 * time.Millisecond)
 	victims, victimErrs := p.burst(ctx, tr, victimReq, burst, timeout)
 	candResp, candErr := tr.ReadResponse(ctx, candStream, timeout)
+	// ReadResponse already cancels its read side; make the teardown explicit
+	// so a late server response cannot stay buffered until the session closes.
+	candStream.CancelRead(0x100)
 	_ = candStream.Close()
 
 	if candResp != nil {
@@ -335,11 +338,20 @@ func classifyH3Burst(baseline *H3Response, baselineNorm string, victims []*H3Res
 			out.blocked++
 			continue
 		}
-		if victim.Status == baseline.Status && normalizeH3Response(victim) == baselineNorm {
-			out.stable++
+		if victim.Status == baseline.Status {
+			if normalizeH3Response(victim) == baselineNorm {
+				out.stable++
+			} else if h3SameMediaFamily(baseline, victim) && h3LooksTruncated(baseline, victim) {
+				out.shifted++
+			} else {
+				// Same status with a different media family (for example a
+				// 200 application/json rate-limit page) or a non-truncated
+				// body change is noise, not a desync.
+				out.other++
+			}
 			continue
 		}
-		if h3IsShiftStatus(victim.Status) || h3LooksTruncated(baseline, victim) {
+		if h3IsShiftStatus(victim.Status) {
 			out.shifted++
 			continue
 		}
@@ -381,7 +393,7 @@ func classifyH3Burst(baseline *H3Response, baselineNorm string, victims []*H3Res
 	// High confidence requires heterogeneity: some victims stayed at the
 	// baseline and at least one shifted to 400/404/405/truncated. Any blocked
 	// or lost victim in the same batch forbids the desync verdict.
-	if out.stable > 0 && out.shifted > 0 && out.lost == 0 && out.other == 0 {
+	if out.stable > 0 && out.shifted > 0 && out.blocked == 0 && out.lost == 0 && out.other == 0 {
 		out.kind = "desync"
 		out.detail = fmt.Sprintf("heterogeneous victim shift: %d stable, %d shifted", out.stable, out.shifted)
 		return out

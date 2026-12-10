@@ -140,7 +140,10 @@ func (t *H3Transport) Close() error {
 	if t == nil || t.Conn == nil {
 		return nil
 	}
-	return t.Conn.CloseWithError(0x100, "probe done")
+	// 0x100 is H3_NO_ERROR. CloseWithError tears the QUIC connection down
+	// immediately; relying on MaxIdleTimeout would keep the UDP association
+	// pinned for up to 30 seconds.
+	return t.Conn.CloseWithError(0x100, "")
 }
 
 // Do sends one frame-level request and decodes the response. The stream write

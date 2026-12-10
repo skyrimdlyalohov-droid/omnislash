@@ -159,6 +159,15 @@ func h3IsWAFStatus(status int) bool {
 	return status == 403 || status == 429
 }
 
+func h3SameMediaFamily(a, b *H3Response) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	left := h3MediaFamily(strings.ToLower(H3HeaderValue(a.Headers, "content-type")))
+	right := h3MediaFamily(strings.ToLower(H3HeaderValue(b.Headers, "content-type")))
+	return left == right
+}
+
 func h3IsShiftStatus(status int) bool {
 	switch status {
 	case 400, 404, 405, 421, 431, 501:

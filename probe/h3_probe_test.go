@@ -23,19 +23,22 @@ import (
 )
 
 type h3TestServer struct {
-	listener       *quic.Listener
-	leakCanary     bool
-	dynamic        bool
-	wafOnCandidate bool
-	lengthJitter   bool
-	mixedWAF       bool
-	mu             sync.Mutex
-	lastCanary     string
-	maxTableCap    uint64
-	blocked        uint64
-	settingsSet    bool
-	banned         bool
-	banCount       int
+	listener          *quic.Listener
+	leakCanary        bool
+	dynamic           bool
+	wafOnCandidate    bool
+	lengthJitter      bool
+	mixedWAF          bool
+	jsonErrorOnAttack bool
+	jsonAttack        bool
+	jsonCount         int
+	mu                sync.Mutex
+	lastCanary        string
+	maxTableCap       uint64
+	blocked           uint64
+	settingsSet       bool
+	banned            bool
+	banCount          int
 }
 
 func newH3TestServer(t *testing.T, leakCanary bool) *h3TestServer {
@@ -82,6 +85,12 @@ func newH3TestServerFull(t *testing.T, leakCanary, dynamic, wafOnCandidate, leng
 }
 
 func (s *h3TestServer) addr() string { return s.listener.Addr().String() }
+
+func (s *h3TestServer) enableJSONError() {
+	s.mu.Lock()
+	s.jsonErrorOnAttack = true
+	s.mu.Unlock()
+}
 
 func (s *h3TestServer) serve() {
 	for {
@@ -189,6 +198,15 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	if s.wafOnCandidate && (transferEncoding != "" || contentLength == "64") {
 		s.banned = true
 	}
+	attackCandidate := s.jsonErrorOnAttack && (transferEncoding != "" || contentLength == "64")
+	if attackCandidate {
+		s.jsonAttack = true
+	}
+	jsonResponse := false
+	if s.jsonAttack && !attackCandidate && s.jsonCount < 1 {
+		s.jsonCount++
+		jsonResponse = true
+	}
 	banned := s.banned
 	banCount := 0
 	if banned {
@@ -201,8 +219,10 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 			switch {
 			case banCount <= 3:
 				status = 200
-			case banCount%2 == 0:
+			case banCount == 4:
 				status = 429
+			case banCount == 5:
+				status = 400
 			default:
 				status = 503
 			}
@@ -217,7 +237,12 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 		s.mu.Unlock()
 	}
 	body := fmt.Sprintf("ok path=%s candidate=%s victim=%s", path, candidate, victim)
-	if s.dynamic {
+	contentType := "text/html"
+	if jsonResponse {
+		contentType = "application/json"
+		body = `{"error":"rate limit"}`
+	}
+	if s.dynamic && !jsonResponse {
 		body = fmt.Sprintf("<html><body><p>nonce=%s ts=%d</p><p>candidate=%s victim=%s</p></body></html>",
 			probeTestNonce(), time.Now().UnixNano(), candidate, victim)
 	}
@@ -233,7 +258,7 @@ func (s *h3TestServer) serveRequest(stream *quic.Stream) {
 	var block bytes.Buffer
 	enc := qpack.NewEncoder(&block)
 	_ = enc.WriteField(qpack.HeaderField{Name: ":status", Value: fmt.Sprintf("%d", status)})
-	_ = enc.WriteField(qpack.HeaderField{Name: "content-type", Value: "text/html"})
+	_ = enc.WriteField(qpack.HeaderField{Name: "content-type", Value: contentType})
 	_ = enc.Close()
 	if err := writeH3Frame(stream, H3FrameHeaders, block.Bytes()); err != nil {
 		return
@@ -429,6 +454,15 @@ func TestH3CLProbeMixedWAFIsNotDesync(t *testing.T) {
 			t.Fatalf("mixed WAF batch produced a desync: %+v", f)
 		}
 	}
+	exercised := false
+	for _, payload := range res.Payloads {
+		if strings.Contains(payload, "h3-cl-post") && strings.Contains(payload, "blocked=1") && strings.Contains(payload, "shifted=1") {
+			exercised = true
+		}
+	}
+	if !exercised {
+		t.Fatalf("mixed WAF test did not exercise blocked+shifted: %v", res.Payloads)
+	}
 }
 
 func TestH3QPACKEncodesTransferEncoding(t *testing.T) {
@@ -450,4 +484,19 @@ func TestH3QPACKEncodesTransferEncoding(t *testing.T) {
 		}
 	}
 	t.Fatalf("transfer-encoding is missing from the QPACK block: %+v", fields)
+}
+
+func TestH3CLProbeSameStatusJSONErrorIsNotDesync(t *testing.T) {
+	srv := newH3TestServer(t, false)
+	srv.enableJSONError()
+	p := &H3CLProbe{Timeout: 2 * time.Second, Insecure: true, VictimBurst: 4}
+	res, err := p.ExecutePacket(context.Background(), h3TestTarget(srv.addr()), loopbackPacketDialer{remote: srv.listener.Addr()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range res.Findings {
+		if f.Kind == "h3_cl_desync" || f.Kind == "h3_te_desync" {
+			t.Fatalf("200 application/json error was treated as a desync: %+v", f)
+		}
+	}
 }
