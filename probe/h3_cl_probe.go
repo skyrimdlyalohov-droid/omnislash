@@ -94,124 +94,147 @@ func (p *H3CLProbe) ExecutePacket(ctx context.Context, target Target, dialer H3P
 		if err := ctx.Err(); err != nil {
 			return res, err
 		}
-		// Each vector gets a fresh QUIC connection. A desync can corrupt the
-		// upstream stream, and a later control on the same connection would then
-		// look unstable for the wrong reason.
-		pc, err := dialer.ListenPacket(ctx, "udp", target.Addr)
+		run, err := p.runH3CLVector(ctx, target, dialer, authority, path, victimReq, burst, vector)
 		if err != nil {
-			return nil, err
+			return res, err
 		}
-		addr, err := h3PinnedPacketAddr(pc)
-		if err != nil {
-			_ = pc.Close()
-			return res, fmt.Errorf("probe: h3-cl pinned address: %w", err)
+		for _, response := range run.responses {
+			res.Responses = append(res.Responses, h3ResponseRecord(len(res.Responses)+1, response))
 		}
-		tr, err := DialH3(ctx, pc, addr, authority, p.Insecure)
-		if err != nil {
-			_ = pc.Close()
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_baseline_unavailable", Confidence: ConfidenceLow,
-				Detail: fmt.Sprintf("%s baseline connection failed: %v", vector.Name, err),
-			})
-			continue
+		res.Findings = append(res.Findings, run.findings...)
+		res.Payloads = append(res.Payloads, run.payloads...)
+		if res.RawPair == nil && run.rawPair != nil {
+			res.RawPair = run.rawPair
 		}
-
-		baseline, err := tr.Do(ctx, victimReq, timeout)
-		if err != nil || baseline == nil || baseline.Status == 0 {
-			_ = tr.Close()
-			_ = pc.Close()
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_baseline_unavailable", Confidence: ConfidenceLow,
-				Detail: fmt.Sprintf("%s baseline victim failed: %v", vector.Name, err),
-			})
-			continue
+		if run.mutation != "" {
+			res.Mutation = run.mutation
 		}
-		baselineNorm := normalizeH3Response(baseline)
-		res.Responses = append(res.Responses, h3ResponseRecord(len(res.Responses)+1, baseline))
-
-		// Control: same burst as the attack, but a clean candidate whose
-		// framing matches its DATA. If this is unstable, no finding is valid.
-		if _, err := tr.Do(ctx, vector.Clean, timeout); err != nil {
-			_ = tr.Close()
-			_ = pc.Close()
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_control_unstable", Confidence: ConfidenceLow,
-				Detail: fmt.Sprintf("%s clean candidate failed: %v", vector.Name, err),
-			})
-			continue
-		}
-		controlVictims, controlErrs := p.burst(ctx, tr, victimReq, burst, timeout)
-		if len(controlVictims) != burst || anyH3Error(controlErrs) || !h3BurstMatches(controlVictims, baselineNorm, baseline.Status) {
-			_ = tr.Close()
-			_ = pc.Close()
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_control_unstable", Confidence: ConfidenceLow,
-				Detail: fmt.Sprintf("%s clean burst was not stable; refusing to claim a desync", vector.Name),
-			})
-			continue
-		}
-
-		// Attack: keep the candidate stream open so a vulnerable translator
-		// forwards a partial framing unit and waits for the rest.
-		candStream, err := tr.StartRequest(ctx, vector.Attack, timeout, false)
-		if err != nil {
-			_ = tr.Close()
-			_ = pc.Close()
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_candidate_unavailable", Confidence: ConfidenceLow,
-				Detail: fmt.Sprintf("%s candidate stream failed: %v", vector.Name, err),
-			})
-			continue
-		}
-		time.Sleep(25 * time.Millisecond)
-		victims, victimErrs := p.burst(ctx, tr, victimReq, burst, timeout)
-		candResp, candErr := tr.ReadResponse(ctx, candStream, timeout)
-		_ = candStream.Close()
-
-		if candResp != nil {
-			res.Responses = append(res.Responses, h3ResponseRecord(len(res.Responses)+1, candResp))
-		}
-		for _, v := range victims {
-			if v != nil {
-				res.Responses = append(res.Responses, h3ResponseRecord(len(res.Responses)+1, v))
-			}
-		}
-		_ = tr.Close()
-		_ = pc.Close()
-
-		outcome := classifyH3Burst(baseline, baselineNorm, victims, victimErrs, candResp, candErr)
-		res.Payloads = append(res.Payloads, fmt.Sprintf(
-			"%s candidate_status=%d candidate_error=%v stable=%d shifted=%d blocked=%d lost=%d other=%d outcome=%s",
-			vector.Name, statusOf(candResp), candErr, outcome.stable, outcome.shifted, outcome.blocked, outcome.lost, outcome.other, outcome.kind))
-		if outcome.stop {
+		if run.stop {
 			return res, nil
-		}
-		switch outcome.kind {
-		case "desync":
-			kind := "h3_cl_desync"
-			if vector.Name == "h3-te-post" {
-				kind = "h3_te_desync"
-			}
-			res.Findings = append(res.Findings, Finding{
-				Kind: kind, Confidence: ConfidenceHigh, Score: 1,
-				Detail: outcome.detail,
-			})
-			res.Mutation = vector.Name
-			if res.RawPair == nil {
-				res.RawPair = &RawPair{
-					Clean:    renderH3ForDump(vector.Clean),
-					Mutated:  renderH3ForDump(vector.Attack),
-					Mutation: vector.Name,
-				}
-			}
-		case "victim_lost":
-			res.Findings = append(res.Findings, Finding{
-				Kind: "h3_cl_victim_lost", Confidence: ConfidenceMedium,
-				Detail: outcome.detail,
-			})
 		}
 	}
 	return res, nil
+}
+
+type h3VectorRun struct {
+	findings  []Finding
+	responses []*H3Response
+	payloads  []string
+	rawPair   *RawPair
+	mutation  string
+	stop      bool
+}
+
+// runH3CLVector runs one baseline -> control burst -> attack burst sequence on
+// its own QUIC connection. The control and the attack use the same parallel
+// victim burst; the H3.TE control is a legal plain POST, never a forbidden
+// Transfer-Encoding request.
+func (p *H3CLProbe) runH3CLVector(ctx context.Context, target Target, dialer H3PacketDialer, authority, path string, victimReq H3Request, burst int, vector h3CLVector) (h3VectorRun, error) {
+	var run h3VectorRun
+	timeout := p.Timeout
+	if timeout <= 0 {
+		timeout = h3DefaultTimeout
+	}
+
+	pc, err := dialer.ListenPacket(ctx, "udp", target.Addr)
+	if err != nil {
+		return run, err
+	}
+	defer pc.Close()
+	addr, err := h3PinnedPacketAddr(pc)
+	if err != nil {
+		return run, fmt.Errorf("probe: h3-cl pinned address: %w", err)
+	}
+	tr, err := DialH3(ctx, pc, addr, authority, p.Insecure)
+	if err != nil {
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_baseline_unavailable", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("%s baseline connection failed: %v", vector.Name, err),
+		})
+		return run, nil
+	}
+	defer tr.Close()
+
+	baseline, err := tr.Do(ctx, victimReq, timeout)
+	if err != nil || baseline == nil || baseline.Status == 0 {
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_baseline_unavailable", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("%s baseline victim failed: %v", vector.Name, err),
+		})
+		return run, nil
+	}
+	run.responses = append(run.responses, baseline)
+	baselineNorm := normalizeH3Response(baseline)
+
+	if _, err := tr.Do(ctx, vector.Clean, timeout); err != nil {
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_control_unstable", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("%s clean candidate failed: %v", vector.Name, err),
+		})
+		return run, nil
+	}
+	controlVictims, controlErrs := p.burst(ctx, tr, victimReq, burst, timeout)
+	if len(controlVictims) != burst || anyH3Error(controlErrs) || !h3BurstMatches(controlVictims, baselineNorm, baseline.Status) {
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_control_unstable", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("%s clean burst was not stable; refusing to claim a desync", vector.Name),
+		})
+		return run, nil
+	}
+
+	candStream, err := tr.StartRequest(ctx, vector.Attack, timeout, false)
+	if err != nil {
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_candidate_unavailable", Confidence: ConfidenceLow,
+			Detail: fmt.Sprintf("%s candidate stream failed: %v", vector.Name, err),
+		})
+		return run, nil
+	}
+	time.Sleep(25 * time.Millisecond)
+	victims, victimErrs := p.burst(ctx, tr, victimReq, burst, timeout)
+	candResp, candErr := tr.ReadResponse(ctx, candStream, timeout)
+	_ = candStream.Close()
+
+	if candResp != nil {
+		run.responses = append(run.responses, candResp)
+	}
+	for _, victim := range victims {
+		if victim != nil {
+			run.responses = append(run.responses, victim)
+		}
+	}
+
+	outcome := classifyH3Burst(baseline, baselineNorm, victims, victimErrs, candResp, candErr)
+	run.payloads = append(run.payloads, fmt.Sprintf(
+		"%s candidate_status=%d candidate_error=%v stable=%d shifted=%d blocked=%d lost=%d other=%d outcome=%s",
+		vector.Name, statusOf(candResp), candErr, outcome.stable, outcome.shifted, outcome.blocked, outcome.lost, outcome.other, outcome.kind))
+	if outcome.stop {
+		run.stop = true
+		return run, nil
+	}
+	switch outcome.kind {
+	case "desync":
+		kind := "h3_cl_desync"
+		if vector.Name == "h3-te-post" {
+			kind = "h3_te_desync"
+		}
+		run.findings = append(run.findings, Finding{
+			Kind: kind, Confidence: ConfidenceHigh, Score: 1,
+			Detail: outcome.detail,
+		})
+		run.mutation = vector.Name
+		run.rawPair = &RawPair{
+			Clean:    renderH3ForDump(vector.Clean),
+			Mutated:  renderH3ForDump(vector.Attack),
+			Mutation: vector.Name,
+		}
+	case "victim_lost":
+		run.findings = append(run.findings, Finding{
+			Kind: "h3_cl_victim_lost", Confidence: ConfidenceMedium,
+			Detail: outcome.detail,
+		})
+	}
+	return run, nil
 }
 
 func (p *H3CLProbe) burst(ctx context.Context, tr *H3Transport, victimReq H3Request, n int, timeout time.Duration) ([]*H3Response, []error) {
