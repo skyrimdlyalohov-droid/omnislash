@@ -323,7 +323,7 @@ func (t *h2Tunnel) do(ctx context.Context, method, path string, idle time.Durati
 // and ends the stream. A front-end that downgrades using the declared length
 // leaves the surplus DATA bytes on its back-end connection, where they are
 // parsed as the next HTTP/1.1 request. This is the H2.CL primitive.
-func (t *h2Tunnel) doCL(ctx context.Context, method, path, authority, scheme string, declared []int, body []byte, idle time.Duration) (*h2StreamResponse, error) {
+func (t *h2Tunnel) doCL(ctx context.Context, method, path, authority, scheme string, declared []int, body []byte, extra []Header, idle time.Duration) (*h2StreamResponse, error) {
 	streamID := t.nextID
 	t.nextID += 2
 
@@ -346,6 +346,9 @@ func (t *h2Tunnel) doCL(ctx context.Context, method, path, authority, scheme str
 		hpack.HeaderField{Name: "accept", Value: "*/*"},
 		hpack.HeaderField{Name: "accept-encoding", Value: "identity"},
 	)
+	for _, h := range extra {
+		fields = append(fields, hpack.HeaderField{Name: h.Key, Value: h.Value})
+	}
 	for _, f := range fields {
 		if err := henc.WriteField(f); err != nil {
 			return nil, fmt.Errorf("probe: h2 encode %s: %w", f.Name, err)

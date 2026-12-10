@@ -27,7 +27,7 @@ Result: **0 panics, 0 hangs**.
 | Block | TP | FP | TN | FN | Precision | Recall | FPR | Latency |
 |---|---:|---:|---:|---:|---:|---:|---:|---|
 | 1. RFC/grammar corpora | — | — | — | — | — | — | — | 0 panics/hangs |
-| 2. H1/H3 scenarios | 3 | 0 | 22 | 0 | 100% | 100% (H3 only) | 0.0% | H1 p95 305.35 ms / p99 306.52 ms; H3 vuln 201.5 ms |
+| 2. H1/H2/H3 scenarios | 8 | 0 | 27 | 0 | 100% | 100% | 0.0% | H1 p95 305.35 ms; H3 vuln 213 ms; H3 safe 713 ms |
 | 3. Docker matrix | — | 0 | 3 | — | — | — | 0.0% | p95 ≈ 323 ms |
 | 4. Dynamic/fault | — | 0 | 2 | — | — | — | 0.0% | dynamic/fault jobs low-only |
 | 5. Bench/soak | — | — | — | — | — | — | — | p50 7.25 / p95 12.62 / p99 15.38 / p99.9 18.86 ms |
@@ -37,12 +37,23 @@ Reproduce Block 2 with `bash scripts/run_h1_matrix.sh` after
 
 Block 2 detail:
 
-- Positive control: H3 vulnerable translator, 3 high findings
-  (`h3_cl_desync` POST, `h3_cl_desync` GET, `h3_te_desync`) = 3 TP.
-- Negative control: 18 H1 jobs (Nginx/HAProxy/Envoy × CL.TE/TE.CL/TE.TE ×
-  GET/POST) = 18 TN, 0 high/medium.
-- Negative control: Caddy H3 (3 vectors) = 3 TN.
-- Negative control: Envoy h2c upgrade = 1 TN (`h2c_upgrade_error` low).
+Positive controls (all real sockets, no mocks):
+
+- H1: `TestH1PositiveControlCLTE`, `TestH1PositiveControlTECL` — real TCP
+  front-end/back-end pair with a CL/TE disagreement = 2 TP.
+- H2: `TestH2CLPositiveControl`, `TestH2TEPositiveControl`,
+  `TestH2CRLFPositiveControl` — real TLS H2 front-end → raw H1 origin = 3 TP.
+- H3: Caddy/vulnerable translator stand = 3 TP
+  (`h3_cl_desync` POST, `h3_cl_desync` GET, `h3_te_desync`).
+
+Negative controls:
+
+- 18 H1 jobs (Nginx/HAProxy/Envoy × CL.TE/TE.CL/TE.TE × GET/POST) = 18 TN,
+  0 high/medium.
+- Caddy H3 (3 vectors) = 3 TN.
+- Envoy h2c upgrade = 1 TN (`h2c_upgrade_error` low).
+- Docker matrix = 3 TN; dynamic origin = 1 TN; TCP fault proxy = 1 TN;
+  H3 UDP fault wrapper = 1 TN.
 
 Block 3 detail: `lab/run-incubator.sh` on Nginx/HAProxy/Envoy + Python/Node
 backends; 3 differential-fuzz jobs, only `jitter_iqr`/`target_rejected` low,
@@ -50,7 +61,9 @@ backends; 3 differential-fuzz jobs, only `jitter_iqr`/`target_rejected` low,
 
 Block 4 detail: real dynamic origin (CSRF/nonce, ±500-byte HTML, 302,
 200 `application/json` error) = 1 TN; Go TCP fault proxy (50–300 ms jitter,
-3% loss/RST) = 1 TN, only `jitter_gate_error` low.
+3% loss/RST) = 1 TN, only `jitter_gate_error` low. UDP fault wrapper
+(`TestH3CLProbeUDPFaultsNoFalsePositive`: 3% loss, 50–200 ms jitter) = 1 TN,
+no `h3_cl_desync`/`h3_cl_victim_lost`.
 
 Block 5 detail: `go test -bench=. -benchmem ./...`:
 `BenchmarkCUSUMAndHInfHotPath` 11.49 ns/op, **0 B/op, 0 allocs/op**;
@@ -93,13 +106,14 @@ Verified: `sha256sum state/learned_weights.json` is unchanged across
 
 ## 5. Coverage gaps
 
-- H1/H2 **positive** controls were not executed: no real vulnerable Nginx/Envoy
-  config was built. Only H3 has a positive control.
-- H2 over Envoy h2c returned an upgrade error; a TLS h2 front-end was not built.
+- H1/H2 positive controls use minimal real Go servers, not Nginx/Envoy
+  vulnerable configs. They prove the detectors, not product-specific bugs.
+- H2 over Envoy h2c returned an upgrade error; the positive control uses a
+  dedicated TLS H2 server.
 - Apache httpd, Caddy H1 and Gunicorn were not added to the Docker matrix.
-- `tc netem` needs root; a Go TCP fault proxy was used instead. UDP fault
-  injection for H3 was not executed.
+- `tc netem` needs root; a Go TCP fault proxy and an in-process UDP wrapper
+  were used instead.
 - Block 1 corpora are used for parser/encoder robustness, not full differential
   execution against live servers.
-- Caddy H3 safe probe takes ~10.2 s because the candidate waits for its
-  timeout; the vulnerable control finishes in ~0.2 s.
+- Caddy H3 safe probe is now ~713 ms (was ~10.2 s) after the 250 ms candidate
+  residual deadline; the vulnerable control finishes in ~213 ms.

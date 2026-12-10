@@ -45,7 +45,13 @@ type h3CLVector struct {
 
 func (p *H3CLProbe) Name() string { return "h3-cl" }
 
-const h3CLVictimNonce = "omni-h3-cl-victim"
+const (
+	h3CLVictimNonce = "omni-h3-cl-victim"
+	// h3CandidateResidual is the short grace period after the victim burst.
+	// A safe front-end may never answer the malformed candidate; waiting the
+	// full request timeout only slows the scan down.
+	h3CandidateResidual = 250 * time.Millisecond
+)
 
 func (p *H3CLProbe) ExecutePacket(ctx context.Context, target Target, dialer H3PacketDialer) (*Result, error) {
 	if p == nil {
@@ -192,7 +198,11 @@ func (p *H3CLProbe) runH3CLVector(ctx context.Context, target Target, dialer H3P
 	}
 	time.Sleep(25 * time.Millisecond)
 	victims, victimErrs := p.burst(ctx, tr, victimReq, burst, timeout)
-	candResp, candErr := tr.ReadResponse(ctx, candStream, timeout)
+	residual := h3CandidateResidual
+	if timeout < residual {
+		residual = timeout
+	}
+	candResp, candErr := tr.ReadResponse(ctx, candStream, residual)
 	// ReadResponse already cancels its read side; make the teardown explicit
 	// so a late server response cannot stay buffered until the session closes.
 	candStream.CancelRead(0x100)

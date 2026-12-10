@@ -55,6 +55,10 @@ type H2CLProbe struct {
 	// front-end that consumes DeclaredLength bytes from DATA be fed a harmless
 	// body, with the real request starting exactly at the declared boundary.
 	SmuggledPrefix string
+	// ExtraHeaders are added to the outer H2 request verbatim. They let the
+	// caller exercise H2.TE (transfer-encoding: chunked) and CRLF injection
+	// without changing the H2.CL body logic.
+	ExtraHeaders []Header
 
 	VictimMethod string
 	VictimPath   string
@@ -229,7 +233,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		if err != nil {
 			return e.finish(), err
 		}
-		poisonResp, err := tunnel.doCL(ctx, method, path, authority, scheme, declared, body, idle)
+		poisonResp, err := tunnel.doCL(ctx, method, path, authority, scheme, declared, body, p.ExtraHeaders, idle)
 		if err != nil && !isTimeout(err) {
 			return e.finish(), fmt.Errorf("probe: h2-cl poison (attempt %d): %w", attempt, err)
 		}
