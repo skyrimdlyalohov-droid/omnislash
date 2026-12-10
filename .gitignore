@@ -41,3 +41,6 @@ __pycache__/
 
 # Lab binaries built by go build in the sandbox modules
 /sandbox/h3/*/omnislash-h3lab-*
+
+# External benchmark corpora (downloaded, never committed)
+/benchdata/
