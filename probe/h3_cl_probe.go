@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 
 	quic "github.com/bogdanfinn/quic-go-utls"
@@ -44,6 +45,16 @@ type h3CLVector struct {
 }
 
 func (p *H3CLProbe) Name() string { return "h3-cl" }
+
+// ErrNoUDPProxy means the pool has TCP exits but no endpoint that passed
+// RFC 1928 UDP ASSOCIATE. It is a scheduling skip, never a proxy failure.
+var ErrNoUDPProxy = errors.New("probe: no UDP-capable proxy in the pool")
+
+// Execute is rejected: H3 needs a PacketConn, not a stream. RunnerSet
+// intercepts H3CLProbe and calls ExecutePacket with a pinned Session.
+func (p *H3CLProbe) Execute(context.Context, Target, net.Conn) (*Result, error) {
+	return nil, fmt.Errorf("%w: use ExecutePacket", ErrMultiConn)
+}
 
 const (
 	h3CLVictimNonce = "omni-h3-cl-victim"

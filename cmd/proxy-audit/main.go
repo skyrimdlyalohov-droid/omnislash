@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +30,8 @@ func main() {
 	file := flag.String("proxies", "proxies.txt", "proxy list")
 	conc := flag.Int("concurrency", 8, "parallel checks")
 	timeout := flag.Duration("timeout", 5*time.Second, "per-check timeout")
+	tcpOut := flag.String("tcp-out", "", "write TCP-OK proxies here (socks5://)")
+	udpOut := flag.String("udp-out", "", "write UDP-OK proxies here (socks5+udp://)")
 	flag.Parse()
 
 	proxies, err := omnislash.LoadProxyFile(*file, "socks5")
@@ -68,8 +72,34 @@ func main() {
 			both++
 		}
 	}
+	var tcpLines, udpLines []string
+	for i, r := range out {
+		if r.TCP && !r.UDP {
+			tcpLines = append(tcpLines, proxies[i].String())
+		}
+		if r.UDP {
+			line := proxies[i].String()
+			if strings.HasPrefix(line, "socks5://") {
+				line = "socks5+udp://" + strings.TrimPrefix(line, "socks5://")
+			}
+			udpLines = append(udpLines, line)
+		}
+	}
+	if *tcpOut != "" {
+		if err := writeLines(*tcpOut, tcpLines); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if *udpOut != "" {
+		if err := writeLines(*udpOut, udpLines); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
 	summary := map[string]any{
 		"file": *file, "total": len(proxies), "tcp_ok": tcpOK, "udp_ok": udpOK, "both": both,
+		"tcp_out": *tcpOut, "udp_out": *udpOut,
 	}
 	data, _ := json.MarshalIndent(summary, "", "  ")
 	fmt.Println(string(data))
@@ -129,6 +159,15 @@ func check(base omnislash.Config, proxy *omnislash.Proxy, timeout time.Duration)
 		res.Error += " udp: " + err.Error()
 	}
 	return res
+}
+
+func writeLines(path string, lines []string) error {
+	sort.Strings(lines)
+	data := []byte(strings.Join(lines, "\n"))
+	if len(data) > 0 {
+		data = append(data, '\n')
+	}
+	return os.WriteFile(path, data, 0o644)
 }
 
 func dnsQuery(name string) []byte {

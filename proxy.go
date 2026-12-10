@@ -25,6 +25,9 @@ type Proxy struct {
 	Addr     string
 	Username string
 	Password string
+	// udp is true when the endpoint passed an RFC 1928 UDP ASSOCIATE check.
+	// It is immutable after the proxy is added to a Pool.
+	udp bool
 
 	limiter *tokenBucket
 
@@ -100,7 +103,11 @@ func NewProxy(raw, defaultScheme string) (*Proxy, error) {
 		return nil, fmt.Errorf("parse proxy URL: %w", err)
 	}
 	scheme := strings.ToLower(u.Scheme)
+	udp := false
 	switch scheme {
+	case "socks5+udp", "socks5udp":
+		scheme = "socks5"
+		udp = true
 	case "http", "https", "socks5", "socks5h":
 	default:
 		return nil, fmt.Errorf("unsupported proxy scheme %q", u.Scheme)
@@ -123,6 +130,7 @@ func NewProxy(raw, defaultScheme string) (*Proxy, error) {
 	p := &Proxy{
 		Scheme: scheme,
 		Addr:   net.JoinHostPort(host, port),
+		udp:    udp,
 	}
 	if u.User != nil {
 		p.Username = u.User.Username()
@@ -132,12 +140,23 @@ func NewProxy(raw, defaultScheme string) (*Proxy, error) {
 	return p, nil
 }
 
+// SupportsUDP reports whether the endpoint passed an RFC 1928 UDP ASSOCIATE
+// check. TCP-only proxies must never be scheduled for H3 jobs.
+func (p *Proxy) SupportsUDP() bool { return p != nil && p.udp }
+
+func (p *Proxy) urlScheme() string {
+	if p.udp {
+		return "socks5+udp"
+	}
+	return p.Scheme
+}
+
 // Label returns a log-safe representation without the password.
 func (p *Proxy) Label() string {
 	if p.Username != "" || p.Password != "" {
-		return fmt.Sprintf("%s://%s:***@%s", p.Scheme, p.Username, p.Addr)
+		return fmt.Sprintf("%s://%s:***@%s", p.urlScheme(), p.Username, p.Addr)
 	}
-	return p.Scheme + "://" + p.Addr
+	return p.urlScheme() + "://" + p.Addr
 }
 
 func (p *Proxy) key() string {
@@ -146,7 +165,7 @@ func (p *Proxy) key() string {
 
 // String returns the proxy as a URL including credentials. Use Label for logs.
 func (p *Proxy) String() string {
-	u := &url.URL{Scheme: p.Scheme, Host: p.Addr}
+	u := &url.URL{Scheme: p.urlScheme(), Host: p.Addr}
 	if p.Username != "" || p.Password != "" {
 		u.User = url.UserPassword(p.Username, p.Password)
 	}

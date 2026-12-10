@@ -869,6 +869,9 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		d.maybeExportPoC(&attemptJob, res)
 		d.maybeAutoPushCaido(ctx, &attemptJob, res)
 		last, lastErr = res, err
+		if errors.Is(err, probe.ErrNoUDPProxy) {
+			break
+		}
 		if success {
 			d.log.Info("job succeeded", "job", j.Name, "attempt", attempt)
 			return Outcome{Job: j.Name, Success: true, Result: res}
@@ -1542,6 +1545,14 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			Timeout:              timeout,
 			Idle:                 idle,
 		}, nil
+	case "h3-cl":
+		return &probe.H3CLProbe{
+			Path:           j.Path,
+			Timeout:        timeout,
+			Insecure:       j.H3Insecure,
+			DeclaredLength: int64(j.DeclaredLength),
+			VictimBurst:    j.VictimBurst,
+		}, nil
 	case "h2-tunnel":
 		return &probe.H2TunnelProbe{
 			PoisonPath:   j.PoisonPath,
@@ -1903,7 +1914,30 @@ func (s *RunnerSet) SetMutationPolicy(p *probe.MutationPolicy) error {
 }
 
 // Run implements Executor.
+func (s *RunnerSet) runH3(ctx context.Context, target probe.Target, p *probe.H3CLProbe) (*probe.Result, error) {
+	if s == nil || s.dialer == nil {
+		return nil, errors.New("daemon: no dialer for h3")
+	}
+	session, err := s.dialer.NewSession(2 * time.Minute)
+	if err != nil {
+		return nil, err
+	}
+	defer session.Close()
+	pr := session.Proxy()
+	if pr == nil || !pr.SupportsUDP() {
+		return nil, probe.ErrNoUDPProxy
+	}
+	res, err := p.ExecutePacket(ctx, target, session)
+	if res != nil {
+		res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: pr.EgressIP(), Verified: true}
+	}
+	return res, err
+}
+
 func (s *RunnerSet) Run(ctx context.Context, target probe.Target, p probe.Probe, tlsMode string) (*probe.Result, error) {
+	if hp, ok := p.(*probe.H3CLProbe); ok {
+		return s.runH3(ctx, target, hp)
+	}
 	switch tlsMode {
 	case "none":
 		return s.None.Run(ctx, target, p)

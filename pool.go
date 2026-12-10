@@ -71,6 +71,23 @@ type targetCooldownState struct {
 	reason string
 }
 
+// SupportsUDP reports whether at least one admitted proxy passed UDP ASSOCIATE.
+// It is the gate for H3 jobs: without it, an H3 job must be skipped rather than
+// attributed to a TCP proxy failure.
+func (p *Pool) SupportsUDP() bool {
+	if p == nil {
+		return false
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	for _, pr := range p.proxies {
+		if pr.SupportsUDP() {
+			return true
+		}
+	}
+	return false
+}
+
 // NewPool creates a pool. The config is copied and normalized; proxies are
 // used in the given order for deterministic round-robin selection.
 func NewPool(cfg *Config, proxies []*Proxy, logger *slog.Logger) (*Pool, error) {

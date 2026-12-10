@@ -372,6 +372,11 @@ type JobConfig struct {
 	SmuggledPrefix string `json:"smuggled_prefix"`
 	Body           string `json:"body"`
 
+	// H3.CL fields. VictimBurst is the number of parallel victim streams;
+	// H3Insecure skips QUIC certificate verification for lab targets only.
+	VictimBurst int  `json:"victim_burst,omitempty"`
+	H3Insecure  bool `json:"h3_insecure,omitempty"`
+
 	// H2.CL fields. DeclaredLength is the HTTP/2 content-length header; the
 	// surplus DATA is the smuggled request. Authority overrides :authority.
 	DeclaredLength  int    `json:"declared_length"`
@@ -602,6 +607,7 @@ func (c *Config) Validate() error {
 		}
 		switch j.Probe {
 		case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel",
+			"h3-cl",
 			"differential-fuzz", "gadget", "raw-replay", "upgrade-desync",
 			"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle",
 			"pause-desync", "desync-pause", "h2c-smuggle", "h2c_smuggle", "h2-flow-desync", "h2_flow_desync":

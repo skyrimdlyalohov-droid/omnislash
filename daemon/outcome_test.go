@@ -36,3 +36,13 @@ func TestClassifyOutcomeCEGISAbortIsInconclusive(t *testing.T) {
 		t.Fatal("transport/CEGIS abort must never train as a target verdict")
 	}
 }
+
+func TestClassifyOutcomeNoUDPProxyIsSkipped(t *testing.T) {
+	got := classifyOutcome(nil, probe.ErrNoUDPProxy)
+	if got != OutcomeSkipped {
+		t.Fatalf("outcome = %q, want %q", got, OutcomeSkipped)
+	}
+	if got.Trainable() {
+		t.Fatal("a missing UDP capability must never train the model")
+	}
+}

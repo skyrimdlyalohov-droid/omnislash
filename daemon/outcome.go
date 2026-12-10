@@ -21,6 +21,10 @@ const (
 	OutcomeInconclusive     OutcomeLabel = "Inconclusive"
 	OutcomeTargetRejected   OutcomeLabel = "Target Rejected"
 	OutcomeTargetResponse   OutcomeLabel = "Target Response"
+	// OutcomeSkipped is a scheduling decision: the job needs a capability the
+	// pool does not have (for example H3 without a UDP proxy). It is never a
+	// proxy failure and never trains the model.
+	OutcomeSkipped OutcomeLabel = "Skipped (No UDP Proxy)"
 	// OutcomeEngineFault is a local correctness failure: a recovered panic or
 	// a mandatory deception check that could not run. It is never a target
 	// verdict and is never trainable.
@@ -28,25 +32,27 @@ const (
 )
 
 var outcomeLabels = map[string]OutcomeLabel{
-	"proxy failed":      OutcomeProxyFailed,
-	"proxy-failed":      OutcomeProxyFailed,
-	"proxy_failed":      OutcomeProxyFailed,
-	"waf blocked":       OutcomeWAFBlocked,
-	"waf-blocked":       OutcomeWAFBlocked,
-	"waf_blocked":       OutcomeWAFBlocked,
-	"frontend rejected": OutcomeFrontendRejected,
-	"frontend-rejected": OutcomeFrontendRejected,
-	"frontend_rejected": OutcomeFrontendRejected,
-	"inconclusive":      OutcomeInconclusive,
-	"target rejected":   OutcomeTargetRejected,
-	"target-rejected":   OutcomeTargetRejected,
-	"target_rejected":   OutcomeTargetRejected,
-	"target response":   OutcomeTargetResponse,
-	"target-response":   OutcomeTargetResponse,
-	"target_response":   OutcomeTargetResponse,
-	"engine fault":      OutcomeEngineFault,
-	"engine-fault":      OutcomeEngineFault,
-	"engine_fault":      OutcomeEngineFault,
+	"proxy failed":           OutcomeProxyFailed,
+	"proxy-failed":           OutcomeProxyFailed,
+	"proxy_failed":           OutcomeProxyFailed,
+	"waf blocked":            OutcomeWAFBlocked,
+	"waf-blocked":            OutcomeWAFBlocked,
+	"waf_blocked":            OutcomeWAFBlocked,
+	"frontend rejected":      OutcomeFrontendRejected,
+	"frontend-rejected":      OutcomeFrontendRejected,
+	"frontend_rejected":      OutcomeFrontendRejected,
+	"inconclusive":           OutcomeInconclusive,
+	"target rejected":        OutcomeTargetRejected,
+	"target-rejected":        OutcomeTargetRejected,
+	"target_rejected":        OutcomeTargetRejected,
+	"target response":        OutcomeTargetResponse,
+	"skipped":                OutcomeSkipped,
+	"skipped (no udp proxy)": OutcomeSkipped,
+	"target-response":        OutcomeTargetResponse,
+	"target_response":        OutcomeTargetResponse,
+	"engine fault":           OutcomeEngineFault,
+	"engine-fault":           OutcomeEngineFault,
+	"engine_fault":           OutcomeEngineFault,
 }
 
 // ParseOutcomeLabel accepts the canonical label or its slug from an audit line.
@@ -109,6 +115,9 @@ func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
 	// A healthy baseline plus a repeated edge close/parse reject is a target
 	// observation, not a dead proxy. Check it before the generic transport
 	// branch so it cannot be retired as OutcomeProxyFailed.
+	if errors.Is(err, probe.ErrNoUDPProxy) {
+		return OutcomeSkipped
+	}
 	if errors.Is(err, obfuscation.ErrCEGISAbort) {
 		// Three consecutive transport failures are proxy/session degradation,
 		// not proof that the front-end parser rejected a grammar class.
@@ -145,6 +154,11 @@ func classifyTargetResponse(res *probe.Result) OutcomeLabel {
 	for _, r := range res.Responses {
 		if wafBlocked(r) {
 			return OutcomeWAFBlocked
+		}
+	}
+	for _, f := range res.Findings {
+		if f.Confidence == probe.ConfidenceHigh {
+			return OutcomeTargetResponse
 		}
 	}
 	last := res.Responses[len(res.Responses)-1]

@@ -149,3 +149,23 @@ func TestConfigValidation(t *testing.T) {
 		t.Fatal("expected validation error")
 	}
 }
+
+func TestProxyUDPSchemeTag(t *testing.T) {
+	udp, err := NewProxy("socks5+udp://127.0.0.1:1080", "socks5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !udp.SupportsUDP() {
+		t.Fatal("socks5+udp proxy did not carry UDP capability")
+	}
+	if got := udp.String(); got != "socks5+udp://127.0.0.1:1080" {
+		t.Fatalf("String() = %q", got)
+	}
+	tcp, err := NewProxy("socks5://127.0.0.1:1080", "socks5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tcp.SupportsUDP() {
+		t.Fatal("plain socks5 proxy was marked UDP-capable")
+	}
+}
