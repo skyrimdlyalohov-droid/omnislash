@@ -32,6 +32,9 @@ Result: **0 panics, 0 hangs**.
 | 4. Dynamic/fault | — | 0 | 2 | — | — | — | 0.0% | dynamic/fault jobs low-only |
 | 5. Bench/soak | — | — | — | — | — | — | — | p50 7.25 / p95 12.62 / p99 15.38 / p99.9 18.86 ms |
 
+Reproduce Block 2 with `bash scripts/run_h1_matrix.sh` after
+`docker compose -f sandbox/docker-compose.stacks.yml up -d`.
+
 Block 2 detail:
 
 - Positive control: H3 vulnerable translator, 3 high findings
