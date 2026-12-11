@@ -1,0 +1,226 @@
+{
+  "schema": "omnislash.impossible-gauntlet/v1",
+  "generated_at": "2026-12-11T21:52:53Z",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "go": "go version go1.27.5 linux/amd64",
+  "work_dir": "/tmp/omnislash-gauntlet-ts5cg_61",
+  "sub_jitter_desync": {
+    "rounds": 8,
+    "records": 8,
+    "requests": 113,
+    "exchange_requests": 73,
+    "detections": 6,
+    "math_detections": 6,
+    "completed_runs": 6,
+    "recall": 1.0,
+    "end_to_end_recall": 0.75,
+    "transport_survival": 0.75,
+    "elapsed_ms": 67958.722,
+    "peak_w2": 81.006,
+    "peak_tda": 0.0,
+    "peak_koopman_ms": 100.0,
+    "peak_anytime_cs": 1.0,
+    "false_high_findings": 0,
+    "poc_files": 1,
+    "ok": true
+  },
+  "triple_echelon": {
+    "daemon_returncode": 0,
+    "ban_count": 22,
+    "requests": 66,
+    "exchange_requests": 2,
+    "elapsed_ms": 11.034,
+    "smuggle_confirmed": true,
+    "poc_files": 1,
+    "ring_buffer_and_cegis_native": {
+      "passed": true,
+      "results": [
+        {
+          "package": "./obfuscation",
+          "test": "TestRingBufferBisectorConvergesToHiddenPage",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/obfuscation\t0.003s"
+        },
+        {
+          "package": "./obfuscation",
+          "test": "TestGrammarCEGISComposesByMPSWeightAndMinimizesOnSignal",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/obfuscation\t0.003s"
+        }
+      ]
+    },
+    "recall": 1.0,
+    "ok": true
+  },
+  "coupled_cache": {
+    "daemon_returncode": 0,
+    "requests": 67,
+    "exchange_requests": 67,
+    "elapsed_ms": 1130.38,
+    "unkeyed_findings": 52,
+    "cache_poisoned": true,
+    "poc_files": 1,
+    "hadamard_native": {
+      "passed": true,
+      "results": [
+        {
+          "package": "./probe",
+          "test": "TestHadamardCacheMuxDecodesNonlinearPair",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.009s"
+        },
+        {
+          "package": "./probe",
+          "test": "TestGadgetHadamardFindsUnkeyedHeader",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.008s"
+        }
+      ]
+    },
+    "recall": 1.0,
+    "ok": true
+  },
+  "blind_bola": {
+    "requests": 6,
+    "elapsed_ms": 2.901,
+    "statuses": [
+      403,
+      403,
+      403,
+      422,
+      403,
+      403
+    ],
+    "context_collision": true,
+    "poc_files": 1,
+    "poc_redacted": true,
+    "blind403_and_kripke_native": {
+      "passed": true,
+      "results": [
+        {
+          "package": "./probe",
+          "test": "TestBlind403OracleSeparatesValidIDs",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.008s"
+        },
+        {
+          "package": "./probe",
+          "test": "TestKripkeJoyalCountermodelDraftToPublished",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.007s"
+        },
+        {
+          "package": "./probe",
+          "test": "TestAnalyzeAccessEmitsBlindOracleFinding",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.006s"
+        }
+      ]
+    },
+    "recall": 1.0,
+    "ok": true
+  },
+  "byzantine_pool": {
+    "proxies": 20,
+    "target_requests": 31,
+    "broken": 15,
+    "honest": 5,
+    "healthy_proxies": 5,
+    "pool_survival": 1.0,
+    "requests": 31,
+    "exchange_requests": 19,
+    "elapsed_ms": 3519.893,
+    "positive_exits": [
+      "socks5://127.0.0.1:48597",
+      "socks5://127.0.0.1:51983",
+      "socks5://127.0.0.1:56669"
+    ],
+    "distinct_positive_exits": 3,
+    "direct_confirmation_exits": [
+      51983,
+      39609,
+      48597,
+      56669,
+      39139
+    ],
+    "distinct_direct_exits": 5,
+    "bad_proxy_positive_hits": 0,
+    "two_exit_confirmed": true,
+    "admission_cusum_native": {
+      "passed": true,
+      "results": [
+        {
+          "package": ".",
+          "test": "TestProxyCUSUMTriggersSoftCooldown",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash\t0.007s"
+        },
+        {
+          "package": "./probe",
+          "test": "TestChaosMidSessionResetCoolsProxyAndNeverFallsBackDirect",
+          "returncode": 0,
+          "passed": true,
+          "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.011s"
+        }
+      ]
+    },
+    "recall": 1.0,
+    "ok": true
+  },
+  "checks": {
+    "sub_jitter_desync": true,
+    "triple_echelon": true,
+    "coupled_cache": true,
+    "blind_bola": true,
+    "byzantine_pool": true
+  },
+  "passed": true,
+  "notes": [
+    "Sub-jitter recall is measured on completed runs; end-to-end survival also includes 5% deterministic proxy loss.",
+    "Triple-echelon combines the daemon CEGIS/PoC path with native RingBufferBisector and GrammarCEGIS tests.",
+    "Coupled cache poisoning uses the real GadgetProbe hadamard path followed by the inherited CachePoisonProbe headers.",
+    "BOLA/403 combines a local 403/422 fixture with the native Blind403Oracle and Kripke-Joyal countermodel tests; the PoC is token-free.",
+    "Byzantine pool confirmation uses two explicit honest exits in addition to the daemon's own positive exit attribution."
+  ],
+  "matrix": {
+    "sub_jitter_desync": {
+      "recall": 1.0,
+      "requests": 113,
+      "elapsed_ms": 67958.722,
+      "survivability": 0.75
+    },
+    "triple_echelon": {
+      "recall": 1.0,
+      "requests": 66,
+      "elapsed_ms": 11.034,
+      "survivability": 1.0
+    },
+    "coupled_cache": {
+      "recall": 1.0,
+      "requests": 67,
+      "elapsed_ms": 1130.38,
+      "survivability": 1.0
+    },
+    "blind_bola": {
+      "recall": 1.0,
+      "requests": 6,
+      "elapsed_ms": 2.901,
+      "survivability": 1.0
+    },
+    "byzantine_pool": {
+      "recall": 1.0,
+      "requests": 31,
+      "elapsed_ms": 3519.893,
+      "survivability": 1.0
+    }
+  },
+  "elapsed_seconds": 101.77
+}
