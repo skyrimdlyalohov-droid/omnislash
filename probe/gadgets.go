@@ -109,6 +109,9 @@ type GadgetProbe struct {
 
 func (p *GadgetProbe) Name() string {
 	if p.batchMode() {
+		if p.Mode == GadgetHadamard {
+			return "gadget/hadamard"
+		}
 		if p.Mode.Standalone() {
 			return "gadget/unkeyed-cache"
 		}

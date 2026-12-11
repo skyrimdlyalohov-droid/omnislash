@@ -1,9 +1,13 @@
 package daemon
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
+	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -19,6 +23,12 @@ type BizLogicAudit struct {
 	Commutativity  *BizLogicCommutativity `json:"commutativity,omitempty"`
 	AccessFindings []BizLogicFinding      `json:"access_findings,omitempty"`
 	BlindOracle    *BizLogicBlindOracle   `json:"blind_oracle,omitempty"`
+	// EGraph summarizes the JSON collision classes generated from captured
+	// request bodies. Only counts and kinds are published; bodies and keys with
+	// values remain in memory.
+	EGraphNodes   int      `json:"egraph_nodes,omitempty"`
+	EGraphClasses int      `json:"egraph_classes,omitempty"`
+	EGraphKinds   []string `json:"egraph_kinds,omitempty"`
 }
 
 // BizLogicCommutativity is one MDL/JSD/W2-shape comparison of the same object
@@ -103,6 +113,10 @@ func (d *Daemon) observeBizLogic(job *JobConfig, res *probe.Result) *BizLogicAud
 	other := append([]probe.CapsuleExchange(nil), d.bizExchanges["user_b"]...)
 	d.bizMu.Unlock()
 
+	if d.cfg.BizLogic.Features.EGraphJSON && d.bizLogicScopeAllows(job) {
+		audit.EGraphNodes, audit.EGraphClasses, audit.EGraphKinds =
+			egraphSummary(owner, other)
+	}
 	audit.PairCount = min(len(owner), len(other))
 	if audit.PairCount == 0 {
 		return audit
@@ -209,6 +223,62 @@ func splitBlindOracle(owner, other []probe.CapsuleExchange) (valid, invalid []pr
 		}
 	}
 	return valid, invalid
+}
+
+func (d *Daemon) bizLogicScopeAllows(job *JobConfig) bool {
+	if d == nil || d.ui.Scope == nil || !d.ui.Scope.Enabled() {
+		return true
+	}
+	if d.ui.Config == nil || job == nil {
+		return false
+	}
+	return uiRunHostAllowed(job.Target.Host, d.ui.Config.Scope.AllowHosts)
+}
+
+// egraphSummary generates collision nodes from already captured JSON request
+// bodies. It never dials and publishes only counts/kinds, never bodies or keys.
+func egraphSummary(groups ...[]probe.CapsuleExchange) (int, int, []string) {
+	nodes, classes := 0, 0
+	kinds := make(map[string]struct{})
+	for _, group := range groups {
+		for _, exchange := range group {
+			body := jsonRequestBody(exchange.Request)
+			if len(body) == 0 {
+				continue
+			}
+			var profile []byte
+			if exchange.Response != nil {
+				profile = []byte(exchange.Response.Body)
+			}
+			graph := obfuscation.BuildJSONEGraph(body, profile)
+			nodes += len(graph.Nodes)
+			classes += len(graph.Classes)
+			for _, node := range graph.Nodes {
+				kinds[node.Kind] = struct{}{}
+			}
+		}
+	}
+	out := make([]string, 0, len(kinds))
+	for kind := range kinds {
+		out = append(out, kind)
+	}
+	sort.Strings(out)
+	return nodes, classes, out
+}
+
+func jsonRequestBody(raw []byte) []byte {
+	at := bytes.Index(raw, []byte("\r\n\r\n"))
+	if at < 0 {
+		return nil
+	}
+	body := bytes.TrimSpace(raw[at+4:])
+	if len(body) == 0 || len(body) > 64<<10 || (body[0] != '{' && body[0] != '[') {
+		return nil
+	}
+	if !json.Valid(body) {
+		return nil
+	}
+	return body
 }
 
 func enabledBizLogicFeatures(cfg BizLogicConfig) []string {

@@ -278,7 +278,7 @@ func TestDifferentialFuzzStopsOnTargetRejected(t *testing.T) {
 }
 
 func TestGadgetModeValidation(t *testing.T) {
-	for _, mode := range []GadgetMode{"", GadgetChained, GadgetStandalone, GadgetUnkeyedCache} {
+	for _, mode := range []GadgetMode{"", GadgetChained, GadgetStandalone, GadgetUnkeyedCache, GadgetHadamard} {
 		if !mode.Valid() {
 			t.Fatalf("mode %q should be valid", mode)
 		}

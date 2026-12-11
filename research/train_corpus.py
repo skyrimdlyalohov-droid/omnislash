@@ -1264,6 +1264,11 @@ def extract_telemetry_features_6(telemetry: Dict[str, Any]) -> List[float]:
 class ConfounderFilter:
     """Filter known nuisance directions from the 6 orthogonal coordinates.
 
+    Benchmark-only: the live meta-ML model consumes the 18 canonical
+    FEATURE_NAMES directly. This 6D projection is used by
+    scripts/industry_benchmark.py and is not part of daemon inference, so
+    wiring it into meta_ml would require a new model, not just a flag.
+
     Known confounders (clean-noise, route-miss-noise) are projected out
     before the Bayes factor is computed, so the anomaly signal is not
     diluted by network artefacts that are unrelated to the framing bug.

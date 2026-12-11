@@ -36,6 +36,7 @@ var volatileJSONKeys = map[string]struct{}{
 	"timestamp": {}, "time": {}, "ts": {}, "nonce": {},
 	"request_id": {}, "requestid": {}, "session_id": {}, "sessionid": {},
 	"sid": {}, "trace_id": {}, "traceid": {}, "correlation_id": {},
+	"session": {}, "xsrf": {},
 	// Random identifiers rotate on every response. They carry no page
 	// structure, so they must not move the SimHash between clean requests.
 	"uuid": {}, "guid": {}, "random": {}, "random_id": {}, "randomid": {},

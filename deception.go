@@ -885,6 +885,15 @@ func NormalizedCompressionDistance(a, b []byte) float64 {
 	if bytes.Equal(a, b) {
 		return 0
 	}
+	if structureKind(a, "") == "text" {
+		a = maskDynamicText(a)
+	}
+	if structureKind(b, "") == "text" {
+		b = maskDynamicText(b)
+	}
+	if bytes.Equal(a, b) {
+		return 0
+	}
 	ca := compressedLen(a)
 	cb := compressedLen(b)
 	var ab []byte

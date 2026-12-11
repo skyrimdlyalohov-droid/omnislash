@@ -99,6 +99,10 @@ type Result struct {
 	// differential-fuzz run. It lets the daemon learn which mutation worked
 	// without re-parsing the raw request from the audit log.
 	Mutation string `json:"mutation,omitempty"`
+	// UnkeyedHeaders lists header names a gadget search proved to change the
+	// response. The daemon passes them to a follow-up cache-poison job on the
+	// same host; raw header values are never stored.
+	UnkeyedHeaders []string `json:"unkeyed_headers,omitempty"`
 	// ParserDivergence is the FSM verdict for the last exchange. It is copied
 	// into the daemon's JSONL record as "parser_divergence".
 	ParserDivergence string `json:"parser_divergence,omitempty"`

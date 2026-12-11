@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"compress/flate"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -168,14 +169,35 @@ func bitsPerByte(message, dict []byte) float64 {
 	return float64(buf.Len()*8) / float64(len(message))
 }
 
+var (
+	textUUIDPattern = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	textHexPattern  = regexp.MustCompile(`(?i)\b[0-9a-f]{16,}\b`)
+	textNumPattern  = regexp.MustCompile(`\b\d+\b`)
+	textWordPattern = regexp.MustCompile(`[A-Za-z][A-Za-z0-9_]{2,63}`)
+)
+
+// maskDynamicText removes per-request values from a plain-text body before
+// MDL/NCD/JSD. It is deliberately applied only when structureKind says the
+// body has no JSON/HTML skeleton; JSON values are already ignored by
+// AnalyzeStructure, and binary bodies must not be rewritten.
+func maskDynamicText(body []byte) []byte {
+	out := textUUIDPattern.ReplaceAll(body, []byte("{uuid}"))
+	out = textHexPattern.ReplaceAll(out, []byte("{hex}"))
+	out = textNumPattern.ReplaceAll(out, []byte("{num}"))
+	return out
+}
+
 // mdlMessage strips volatile values when the body has a structural skeleton;
-// plain-text bodies have no skeleton and are bounded directly.
+// plain-text bodies are masked instead of being used raw.
 func mdlMessage(body []byte) []byte {
 	if len(body) > maxMDLDictBytes {
 		body = body[:maxMDLDictBytes]
 	}
 	if profile := AnalyzeStructure(body, ""); profile.HasTokens() {
 		return []byte(profile.Skeleton)
+	}
+	if structureKind(body, "") == "text" {
+		return maskDynamicText(body)
 	}
 	return body
 }
@@ -305,6 +327,7 @@ func JSDTokens(baseBody, testBody []byte) float64 {
 
 func structuralTokenNames(body []byte) []string {
 	profile := AnalyzeStructure(body, "")
+	headerNames := httpHeaderNames(body)
 	tokens := []string{}
 	if profile.HasTokens() {
 		for _, token := range strings.Split(profile.Skeleton, "|") {
@@ -312,8 +335,20 @@ func structuralTokenNames(body []byte) []string {
 				tokens = append(tokens, token)
 			}
 		}
+	} else if len(headerNames) == 0 && structureKind(body, "") == "text" {
+		// A raw HTTP response carries header values that must never move JSD;
+		// httpHeaderNames covers that case with names only.
+		text := strings.ToLower(string(maskDynamicText(body)))
+		seen := make(map[string]struct{})
+		for _, token := range textWordPattern.FindAllString(text, 128) {
+			if _, ok := seen[token]; ok {
+				continue
+			}
+			seen[token] = struct{}{}
+			tokens = append(tokens, token)
+		}
 	}
-	tokens = append(tokens, httpHeaderNames(body)...)
+	tokens = append(tokens, headerNames...)
 	return tokens
 }
 

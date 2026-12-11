@@ -5,6 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +134,48 @@ func TestLocalStructuralComparatorProtectsDeceptionBaseline(t *testing.T) {
 	d, _ := f.InspectResponseWithContentType("127.0.0.1", "/api/users", 200, shifted, "application/json", time.Millisecond)
 	if !d.Flagged || !strings.Contains(d.Reason, "local skeleton") {
 		t.Fatalf("new JSON key was not flagged via the local skeleton: %+v", d)
+	}
+}
+
+func TestPlainTextDynamicValuesAreMasked(t *testing.T) {
+	base := "event 550e8400-e29b-41d4-a716-446655440000 hash 0123456789abcdef0123456789abcdef id=12345"
+	sample := "event 11111111-2222-3333-4444-555555555555 hash fedcba9876543210fedcba9876543210 id=98765"
+	if shift := NewMDLComparator([]byte(base)).Shift([]byte(sample)); shift != 0 {
+		t.Fatalf("MDL shift on dynamic text = %v, want 0", shift)
+	}
+	if jsd := JSDTokens([]byte(base), []byte(sample)); jsd != 0 {
+		t.Fatalf("JSD on dynamic text = %v, want 0", jsd)
+	}
+	if ncd := NormalizedCompressionDistance([]byte(base), []byte(sample)); ncd != 0 {
+		t.Fatalf("NCD on dynamic text = %v, want 0", ncd)
+	}
+}
+
+func TestVolatileJSONKeysMatchPythonNormalizer(t *testing.T) {
+	_, file, _, ok := runtime.Caller(0)
+	if !ok {
+		t.Fatal("runtime.Caller failed")
+	}
+	raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "research", "offline_primitives.py"))
+	if err != nil {
+		t.Fatalf("read python normalizer: %v", err)
+	}
+	block := regexp.MustCompile(`(?s)_DYNAMIC_JSON_KEYS = \{(.*?)\}`).FindSubmatch(raw)
+	if len(block) != 2 {
+		t.Fatal("python _DYNAMIC_JSON_KEYS block not found")
+	}
+	python := make(map[string]struct{})
+	for _, match := range regexp.MustCompile(`"([^"]+)"`).FindAllSubmatch(block[1], -1) {
+		python[string(match[1])] = struct{}{}
+	}
+	for key := range volatileJSONKeys {
+		if _, ok := python[key]; !ok {
+			t.Errorf("Go volatile key %q is missing from Python _DYNAMIC_JSON_KEYS", key)
+		}
+	}
+	for key := range python {
+		if _, ok := volatileJSONKeys[key]; !ok {
+			t.Errorf("Python dynamic key %q is missing from Go volatileJSONKeys", key)
+		}
 	}
 }

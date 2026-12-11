@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -81,5 +82,49 @@ func TestBizLogicAuditIsInertWhenDisabled(t *testing.T) {
 	d := bizLogicTestDaemon(false)
 	if got := d.observeBizLogic(&JobConfig{Name: "user_a"}, bizLogicTestResult(`{}`)); got != nil {
 		t.Fatalf("disabled contour must not emit audit metrics: %+v", got)
+	}
+}
+
+func TestBizLogicEGraphUsesCapturedJSONWithoutLeakingValues(t *testing.T) {
+	d := bizLogicTestDaemon(true)
+	d.cfg.BizLogic.Features.EGraphJSON = true
+	res := bizLogicTestResult(`{"ok":true}`)
+	res.Exchanges[0].Raw = "POST /v1/orders HTTP/1.1\r\n" +
+		"Content-Type: application/json\r\n\r\n" +
+		`{"role":"user","count":1,"token":"AUDIT_SECRET_VALUE"}`
+
+	audit := d.observeBizLogic(&JobConfig{Name: "user_a", Target: TargetConfig{Host: "lab.test"}}, res)
+	if audit == nil || audit.EGraphNodes == 0 || audit.EGraphClasses == 0 || len(audit.EGraphKinds) == 0 {
+		t.Fatalf("egraph metrics missing: %+v", audit)
+	}
+	encoded, err := json.Marshal(audit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"AUDIT_SECRET_VALUE", `"role"`, `"count"`} {
+		if strings.Contains(string(encoded), secret) {
+			t.Fatalf("egraph audit leaked request values or keys: %s", encoded)
+		}
+	}
+}
+
+func TestBizLogicEGraphFailsClosedOutsideScope(t *testing.T) {
+	d := bizLogicTestDaemon(true)
+	d.cfg.BizLogic.Features.EGraphJSON = true
+	scope, err := omnislash.NewScope(omnislash.ScopeConfig{
+		Enabled: true, AllowHosts: []string{"allowed.test"}, AllowPorts: []int{443},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ui = omnislash.UIOptions{
+		Scope:  scope,
+		Config: &omnislash.Config{Scope: omnislash.ScopeConfig{Enabled: true, AllowHosts: []string{"allowed.test"}}},
+	}
+	res := bizLogicTestResult(`{"ok":true}`)
+	res.Exchanges[0].Raw = "POST /v1/orders HTTP/1.1\r\nContent-Type: application/json\r\n\r\n{\"role\":\"user\"}"
+	audit := d.observeBizLogic(&JobConfig{Name: "user_a", Target: TargetConfig{Host: "evil.test"}}, res)
+	if audit == nil || audit.EGraphNodes != 0 || len(audit.EGraphKinds) != 0 {
+		t.Fatalf("out-of-scope target generated egraph data: %+v", audit)
 	}
 }

@@ -31,12 +31,16 @@ const (
 	GadgetStandalone GadgetMode = "standalone"
 	// GadgetUnkeyedCache is the explicit alias of GadgetStandalone.
 	GadgetUnkeyedCache GadgetMode = "unkeyed-cache"
+	// GadgetHadamard uses Hadamard rows plus OMP to reconstruct single and
+	// pairwise unkeyed-header factors, then falls back to binary group search
+	// when the compressed measurements are not conclusive.
+	GadgetHadamard GadgetMode = "hadamard"
 )
 
 // Standalone reports whether the mode probes live targets without a prior
 // desync verdict and requires canary reflection.
 func (m GadgetMode) Standalone() bool {
-	return m == GadgetStandalone || m == GadgetUnkeyedCache
+	return m == GadgetStandalone || m == GadgetUnkeyedCache || m == GadgetHadamard
 }
 
 // Valid reports whether the mode is one of the two supported discovery flows.
@@ -189,11 +193,99 @@ func (p *GadgetProbe) ExecuteMulti(ctx context.Context, target Target, source Co
 	return p.executeSingle(ctx, target, conn)
 }
 
+// hadamardSearch runs the compressed-sensing path. A nil or ambiguous result
+// returns conclusive=false so the caller can fall back to binary search.
+func (p *GadgetProbe) hadamardSearch(ctx context.Context, target Target, source ConnSource, ownsConns bool) (*Result, bool, error) {
+	candidates, err := p.headerCandidates()
+	if err != nil {
+		return nil, false, err
+	}
+	conn0, err := source.Dial(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	e := newExec(ctx, p.Name(), target, conn0, p.Timeout, p.MaxHeader, p.MaxBody)
+	if ownsConns {
+		_ = conn0.Close()
+	}
+	mux := NewHadamardCacheMux(candidates)
+	mux.Measurements = p.requestBudget()
+	mux.Threshold = p.structuralThreshold()
+	probePath := mux.IsolatePath(target.RequestPath())
+	var baseline *Response
+	mux.Signature = func(headers []string) ([]float64, error) {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		requestHeaders := p.baseHeaders(target, !ownsConns)
+		for _, name := range headers {
+			requestHeaders = append(requestHeaders, rawhttp.Header{Key: name, Value: mux.Isolator})
+		}
+		resp, err := p.exchange(ctx, target, source, e, ownsConns, probePath, requestHeaders)
+		if err != nil && resp == nil {
+			return nil, err
+		}
+		if headers == nil {
+			baseline = resp
+		}
+		return responseSignature(baseline, resp), nil
+	}
+	findings, err := mux.Decode()
+	if err != nil {
+		return e.finish(), false, nil
+	}
+	if len(findings) == 0 {
+		return e.finish(), false, nil
+	}
+	for _, finding := range findings {
+		names := append([]string(nil), finding.Headers...)
+		e.res.UnkeyedHeaders = append(e.res.UnkeyedHeaders, names...)
+		e.addFinding(Finding{
+			Kind:       "unkeyed_header",
+			Confidence: ConfidenceHigh,
+			Detail:     fmt.Sprintf("Hadamard/OMP factor %v, delta=%.4f", names, finding.Delta),
+		})
+	}
+	return e.finish(), true, nil
+}
+
+// responseSignature is the fixed-width vector OMP measures. It deliberately
+// contains only structural values: status, header count, skeleton shift and
+// token JSD. Dynamic body lengths and raw bytes never enter the mux.
+func responseSignature(baseline, resp *Response) []float64 {
+	if resp == nil {
+		return []float64{0, 0, 0, 0, 0}
+	}
+	// Body length is deliberately excluded: token/timestamp lengths are
+	// dynamic and would turn every row into a false measurement.
+	out := []float64{float64(resp.Status), float64(len(resp.Headers)), 0, 0}
+	if baseline != nil {
+		out[2] = omnislash.StructuralShift([]byte(baseline.Body), []byte(resp.Body), "")
+		out[3] = omnislash.JSDTokens([]byte(baseline.Body), []byte(resp.Body))
+	}
+	return out
+}
+
 // search is the group-testing core. A batch that changes the response is
 // bisected until one header remains; negative batches are discarded. The
 // Result keeps every wire write in Exchanges and every parsed response in
 // Responses, so a finding can be exported verbatim through /api/caido/push.
 func (p *GadgetProbe) search(ctx context.Context, target Target, source ConnSource, ownsConns bool) (*Result, error) {
+	if p.Mode == GadgetHadamard && ownsConns {
+		res, conclusive, err := p.hadamardSearch(ctx, target, source, ownsConns)
+		if err != nil {
+			return res, err
+		}
+		if conclusive {
+			return res, nil
+		}
+		// Noisy or ambiguous measurements: fall through to the deterministic
+		// binary group search rather than reporting a weak factor.
+	}
+	return p.searchBinary(ctx, target, source, ownsConns)
+}
+
+func (p *GadgetProbe) searchBinary(ctx context.Context, target Target, source ConnSource, ownsConns bool) (*Result, error) {
 	if !p.Mode.Valid() {
 		return nil, fmt.Errorf("probe: unknown gadget mode %q", p.Mode)
 	}
@@ -285,6 +377,7 @@ func (p *GadgetProbe) search(ctx context.Context, target Target, source ConnSour
 					})
 					break
 				}
+				e.res.UnkeyedHeaders = append(e.res.UnkeyedHeaders, group[0])
 				e.addFinding(Finding{
 					Kind:       "gadget_reflected",
 					Confidence: ConfidenceHigh,
@@ -297,6 +390,7 @@ func (p *GadgetProbe) search(ctx context.Context, target Target, source ConnSour
 				}
 				break
 			}
+			e.res.UnkeyedHeaders = append(e.res.UnkeyedHeaders, group[0])
 			e.addFinding(Finding{
 				Kind:       "unkeyed_header",
 				Confidence: ConfidenceHigh,

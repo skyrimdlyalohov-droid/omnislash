@@ -50,7 +50,15 @@ func (p *CachePoisonProbe) Execute(ctx context.Context, target Target, conn net.
 		{Key: "X-Omnislash-Poison", Value: nonce},
 		{Key: "Connection", Value: "keep-alive"},
 	}
-	poisonHeaders = append(poisonHeaders, p.PoisonHeaders...)
+	for _, header := range p.PoisonHeaders {
+		if strings.TrimSpace(header.Key) == "" {
+			continue
+		}
+		if strings.TrimSpace(header.Value) == "" {
+			header.Value = marker
+		}
+		poisonHeaders = append(poisonHeaders, header)
+	}
 
 	poisoner, err := render(requestSpec{Method: "GET", Path: path, Headers: poisonHeaders})
 	if err != nil {

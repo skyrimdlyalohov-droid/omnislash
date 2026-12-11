@@ -11,7 +11,7 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
-from research.offline_primitives import BALDTracker, MPSInteractionModel, RenyiBudget
+from research.offline_primitives import BALDTracker, MPSInteractionModel, RenyiBudget, structural_skeleton
 
 
 class TensorInteractionTests(unittest.TestCase):
@@ -94,3 +94,13 @@ class StealthBudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StructuralSkeletonTextTests(unittest.TestCase):
+    def test_dynamic_text_values_produce_the_same_shape(self):
+        left = "event 550e8400-e29b-41d4-a716-446655440000 hash 0123456789abcdef0123456789abcdef id=12345"
+        right = "event 11111111-2222-3333-4444-555555555555 hash fedcba9876543210fedcba9876543210 id=98765"
+        self.assertEqual(
+            structural_skeleton(left, "text/plain"),
+            structural_skeleton(right, "text/plain"),
+        )

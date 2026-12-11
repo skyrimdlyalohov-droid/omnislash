@@ -1850,9 +1850,28 @@ _DYNAMIC_ATTRS = {
 }
 
 _DYNAMIC_JSON_KEYS = {
-    "nonce", "csrf", "csrf_token", "xsrf", "token", "session", "session_id",
-    "sid", "request_id", "requestid", "timestamp", "expires", "etag",
+    "access_token", "accesstoken", "ad", "ad_id", "adid", "ads", "advert_id",
+    "auth_token", "authtoken", "bust", "cache_key", "cachekey", "cb",
+    "correlation_id", "csrf", "csrf_token", "csrftoken", "etag", "expires",
+    "expiry", "guid", "idempotency_key", "jsessionid", "nonce", "phpsessid",
+    "random", "random_id", "randomid", "refresh_token", "refreshtoken",
+    "request_id", "requestid", "session", "session_id", "sessionid", "sig",
+    "signature", "sid", "state", "time", "timestamp", "token", "trace_id",
+    "traceid", "ts", "uuid", "xsrf",
 }
+
+_TEXT_UUID_RE = re.compile(
+    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
+    re.IGNORECASE,
+)
+_TEXT_HEX_RE = re.compile(r"\b[0-9a-f]{16,}\b", re.IGNORECASE)
+_TEXT_NUM_RE = re.compile(r"\b\d+\b")
+
+
+def _mask_text_dynamic(text: str) -> str:
+    text = _TEXT_UUID_RE.sub("{uuid}", text)
+    text = _TEXT_HEX_RE.sub("{hex}", text)
+    return _TEXT_NUM_RE.sub("{num}", text)
 
 class _TagCollector(HTMLParser):
     """Collects tag names only; attributes with dynamic values are ignored."""
@@ -1983,7 +2002,7 @@ def structural_skeleton(body: str, content_type: str = "") -> Dict[str, Any]:
             "tag_counts": {k: collector.counts[k] for k in sorted(collector.counts)},
             "dynamic_attrs_ignored": collector.dynamic_attrs_ignored,
         }
-    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.-]{2,}", text.lower())
+    tokens = re.findall(r"[A-Za-z_][A-Za-z0-9_.-]{2,}", _mask_text_dynamic(text).lower())
     shapes = sorted({re.sub(r"\d+", "N", token) for token in tokens if token not in _DYNAMIC_JSON_KEYS})
     return {"kind": "text", "token_shape": shapes[:128]}
 

@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	rawhttp "github.com/projectdiscovery/rawhttp/client"
+
 	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
@@ -96,6 +98,10 @@ type Daemon struct {
 	// the two-capsule algebra can be evaluated without a second dial.
 	bizMu        sync.Mutex
 	bizExchanges map[string][]probe.CapsuleExchange
+	// unkeyedHeaders carries header names proven by a gadget search to the
+	// follow-up cache-poison job for the same host. Only names, never values.
+	unkeyedMu      sync.Mutex
+	unkeyedHeaders map[string][]string
 	// latestBizLogic is the last score-only two-capsule audit, exposed on the
 	// daemon's /stats beside the topological x-ray.
 	latestBizLogic *BizLogicAudit
@@ -186,20 +192,21 @@ func New(cfg *Config, exec Executor, logger *slog.Logger, audit io.Writer) (*Dae
 		conc = 1
 	}
 	d := &Daemon{
-		cfg:          *cfg,
-		exec:         exec,
-		log:          logger,
-		audit:        audit,
-		now:          time.Now,
-		slots:        make(chan struct{}, conc),
-		states:       make(map[string]*JobState, len(cfg.Jobs)),
-		bizExchanges: make(map[string][]probe.CapsuleExchange, 2),
-		mathRoutes:   make(map[string]*omnislash.MathTelemetry, len(cfg.Jobs)),
-		learning:     NewExperienceStore(""),
-		rollFn:       rand.Float64,
-		shuffleFn:    rand.Shuffle,
-		dnsCache:     make(map[string]dnsCacheEntry),
-		lookupIP:     net.DefaultResolver.LookupIP,
+		cfg:            *cfg,
+		exec:           exec,
+		log:            logger,
+		audit:          audit,
+		now:            time.Now,
+		slots:          make(chan struct{}, conc),
+		states:         make(map[string]*JobState, len(cfg.Jobs)),
+		bizExchanges:   make(map[string][]probe.CapsuleExchange, 2),
+		unkeyedHeaders: make(map[string][]string),
+		mathRoutes:     make(map[string]*omnislash.MathTelemetry, len(cfg.Jobs)),
+		learning:       NewExperienceStore(""),
+		rollFn:         rand.Float64,
+		shuffleFn:      rand.Shuffle,
+		dnsCache:       make(map[string]dnsCacheEntry),
+		lookupIP:       net.DefaultResolver.LookupIP,
 	}
 	if cfg.IsLearningEnabled() {
 		d.learning = NewExperienceStore(cfg.LogFile)
@@ -864,12 +871,14 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		// config stays as the operator wrote it, while each attempt uses the
 		// currently best-ranked variant or mutation.
 		attemptJob := d.applyLearningWithRoll(j, roll)
+		d.inheritUnkeyedHeaders(&attemptJob, host)
 		p, err := buildProbe(&attemptJob)
 		if err != nil {
 			d.recordAttempt(&attemptJob, attempt, nil, err, false, roll)
 			return Outcome{Job: j.Name, Result: last, Err: err}
 		}
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
+		d.rememberUnkeyedHeaders(host, res)
 		res = d.confirmCrossExit(ctx, &attemptJob, target, res, err)
 		success := jobSucceeded(&attemptJob, res, err)
 		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
@@ -891,6 +900,62 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 	}
 	d.log.Warn("job finished without success", "job", j.Name, "attempts", attempts, "error", lastErr)
 	return Outcome{Job: j.Name, Result: last, Err: lastErr}
+}
+
+// rememberUnkeyedHeaders stores the header names a gadget search proved to be
+// unkeyed. Header values are never stored; the follow-up poisoner generates
+// fresh markers.
+func (d *Daemon) rememberUnkeyedHeaders(host string, res *probe.Result) {
+	if d == nil || res == nil || len(res.UnkeyedHeaders) == 0 {
+		return
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return
+	}
+	d.unkeyedMu.Lock()
+	defer d.unkeyedMu.Unlock()
+	if d.unkeyedHeaders == nil {
+		d.unkeyedHeaders = make(map[string][]string)
+	}
+	current := d.unkeyedHeaders[host]
+	seen := make(map[string]struct{}, len(current))
+	for _, name := range current {
+		seen[strings.ToLower(name)] = struct{}{}
+	}
+	for _, name := range res.UnkeyedHeaders {
+		name = strings.TrimSpace(name)
+		if name == "" {
+			continue
+		}
+		if _, ok := seen[strings.ToLower(name)]; ok {
+			continue
+		}
+		if len(current) >= 32 {
+			break
+		}
+		seen[strings.ToLower(name)] = struct{}{}
+		current = append(current, name)
+	}
+	d.unkeyedHeaders[host] = current
+}
+
+// inheritUnkeyedHeaders seeds a cache-poison job with the gadget findings for
+// the same host unless the operator already supplied an explicit list.
+func (d *Daemon) inheritUnkeyedHeaders(j *JobConfig, host string) {
+	if d == nil || j == nil || j.Probe != "cache-poison" || len(j.PoisonHeaders) > 0 {
+		return
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" {
+		return
+	}
+	d.unkeyedMu.Lock()
+	headers := append([]string(nil), d.unkeyedHeaders[host]...)
+	d.unkeyedMu.Unlock()
+	if len(headers) > 0 {
+		j.PoisonHeaders = headers
+	}
 }
 
 // confirmCrossExit re-runs a high-confidence finding on a different SniperTier
@@ -1715,10 +1780,19 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			Timeout:         timeout,
 		}, nil
 	case "cache-poison":
+		headers := make([]rawhttp.Header, 0, len(j.PoisonHeaders))
+		for _, name := range j.PoisonHeaders {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			headers = append(headers, rawhttp.Header{Key: name})
+		}
 		return &probe.CachePoisonProbe{
-			Path:    j.Path,
-			Timeout: timeout,
-			Idle:    idle,
+			Path:          j.Path,
+			PoisonHeaders: headers,
+			Timeout:       timeout,
+			Idle:          idle,
 		}, nil
 	case "wcd-path-delimiter":
 		return &probe.WCDPathDelimiterProbe{

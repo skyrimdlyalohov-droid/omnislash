@@ -345,3 +345,29 @@ func TestCechCacheGlueingAcrossThreeNodes(t *testing.T) {
 		t.Fatalf("node outside the isolation guard glued: %q", detail)
 	}
 }
+
+func TestGadgetHadamardFindsUnkeyedHeader(t *testing.T) {
+	mock := &gadgetMock{trigger: "X-Rewrite-URL"}
+	p := &GadgetProbe{
+		Mode:        GadgetHadamard,
+		Headers:     []string{"X-Forwarded-Host", "X-Forwarded-Proto", "X-Original-URL", "X-Rewrite-URL"},
+		BatchSize:   4,
+		MaxRequests: 32,
+	}
+	res, err := p.ExecuteMulti(context.Background(), Target{Addr: "lab.test:80", Host: "lab.test", Path: "/target"}, &pipeGadgetSource{mock: mock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, f := range res.Findings {
+		if f.Kind == "unkeyed_header" && strings.Contains(f.Detail, "X-Rewrite-URL") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Hadamard/OMP did not identify the trigger header: %+v", res.Findings)
+	}
+	if !containsString(res.UnkeyedHeaders, "X-Rewrite-URL") {
+		t.Fatalf("unkeyed headers = %v, want X-Rewrite-URL", res.UnkeyedHeaders)
+	}
+}

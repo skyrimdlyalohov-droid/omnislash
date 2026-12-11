@@ -47,8 +47,11 @@ func TestStructureMDLDetectsNewKeyAndTokenDistribution(t *testing.T) {
 	if got := JSDTokens(changed, base); math.Abs(got-JSDTokens(base, changed)) > 1e-12 {
 		t.Fatal("JSDTokens is not symmetric")
 	}
-	if got := JSDTokens([]byte("plain text"), []byte("other text")); got != 0 {
-		t.Fatalf("tokenless bodies should not invent structure: %.3f", got)
+	if got := JSDTokens([]byte("plain 12345"), []byte("plain 98765")); got != 0 {
+		t.Fatalf("masked dynamic text should not invent structure: %.3f", got)
+	}
+	if got := JSDTokens([]byte("plain text"), []byte("other text")); got <= 0 {
+		t.Fatalf("different text tokens produced no JSD: %.3f", got)
 	}
 }
 

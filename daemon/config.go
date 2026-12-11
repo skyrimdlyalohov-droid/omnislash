@@ -393,16 +393,20 @@ type JobConfig struct {
 	SuccessContains string `json:"success_contains"`
 	// SuccessFinding requires a finding of this kind. It is how a job states
 	// "cache_poisoned", not merely "the probe completed".
-	SuccessFinding string   `json:"success_finding"`
-	PoisonPath     string   `json:"poison_path"`
-	GadgetPath     string   `json:"gadget_path"`
-	Host           string   `json:"host"`
-	TunnelHost     string   `json:"tunnel_host"`
-	PaddingPaths   []string `json:"padding_paths"`
-	Count          int      `json:"count"`
-	Method         string   `json:"method"`
-	Path           string   `json:"path"`
-	SingleUse      bool     `json:"single_use"`
+	SuccessFinding string `json:"success_finding"`
+	PoisonPath     string `json:"poison_path"`
+	// PoisonHeaders are extra request headers the cache-poison probe sends on
+	// the poisoner request only. Empty values are replaced with the probe's
+	// per-run marker so an operator passes names, not secrets.
+	PoisonHeaders []string `json:"poison_headers,omitempty"`
+	GadgetPath    string   `json:"gadget_path"`
+	Host          string   `json:"host"`
+	TunnelHost    string   `json:"tunnel_host"`
+	PaddingPaths  []string `json:"padding_paths"`
+	Count         int      `json:"count"`
+	Method        string   `json:"method"`
+	Path          string   `json:"path"`
+	SingleUse     bool     `json:"single_use"`
 
 	// CEGIS enables the online counterexample-guided grammar loop for
 	// smuggle-chain. Each candidate is sent over a fresh connection from the
@@ -570,7 +574,7 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("daemon: poll_interval must not be negative")
 	}
 	if !probe.GadgetMode(c.FullAuto.GadgetMode).Valid() {
-		return fmt.Errorf("daemon: full_auto.gadget_mode must be chained, standalone or unkeyed-cache")
+		return fmt.Errorf("daemon: full_auto.gadget_mode must be chained, standalone, unkeyed-cache or hadamard")
 	}
 	for i, route := range c.FullAuto.Routes {
 		addr := strings.TrimSpace(route.Addr)
@@ -664,6 +668,12 @@ func validateProbeOptions(j *JobConfig) error {
 		}
 	}
 	switch j.Probe {
+	case "cache-poison":
+		for _, header := range j.PoisonHeaders {
+			if strings.TrimSpace(header) == "" || strings.ContainsAny(header, "\r\n: \t") {
+				return fmt.Errorf("invalid cache-poison header %q", header)
+			}
+		}
 	case "wcd-path-delimiter":
 		for _, delimiter := range j.WCDDelimiters {
 			if delimiter == "" || strings.ContainsAny(delimiter, "\r\n\t ") {

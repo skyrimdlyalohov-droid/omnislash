@@ -31,7 +31,7 @@ A: bash lab/verify.sh — проверяет scope, rate limit, nuclei (-rate-li
    circuit breaker и audit log. Только локальные цели (127.0.0.1 лаборатория).
 
 Q: Что за 4 obfuscation layers?
-A: L1 — LocalGatewayLayer (safety core через шлюз).
+A: L1 — safety-gates на gateway (scope, rate limit, circuit breaker, audit).
    L2 — TLS fingerprint runtime (utls UClient + ClientHelloID).
    L3 — HTTP/2 / L7 header consistency runtime.
    L4 — behavioral timing / jitter / warm-up / adaptive runtime.
