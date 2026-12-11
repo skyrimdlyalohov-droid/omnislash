@@ -246,6 +246,10 @@ def plan_target(target: Dict[str, Any], critical_endpoints: List[str] = None, va
             return jobs
 
     # Cache/tunnel mapping
+    if has_cache_signals(target):
+        cj = _base_job(f"{host}-cache-poison", target, "cache-poison", "h1")
+        cj["success_finding"] = "cache_poisoned"
+        jobs.append(cj)
     if has_cache_signals(target) and has_h2_support(target):
         j = _base_job(f"{host}-h2-tunnel", target, "h2-tunnel", "h2")
         j["poison_path"] = "/"

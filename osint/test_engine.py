@@ -28,6 +28,32 @@ class TestSanitizeHosts(unittest.TestCase):
         self.assertEqual(out["crtsh"], {"good.example.com"})
 
 
+class TestSeedHosts(unittest.TestCase):
+    def test_parses_lines_urls_and_ports(self):
+        raw = """
+        # subfinder output
+        a.example.com
+        https://b.example.com/api?x=1
+        c.example.com:8443
+        *.wild.example.com
+        a.example.com
+        """
+        self.assertEqual(
+            engine.parse_seed_hosts(raw),
+            ["a.example.com", "b.example.com", "c.example.com"],
+        )
+
+    def test_reads_file(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = os.path.join(td, "hosts.txt")
+            with open(path, "w", encoding="utf-8") as handle:
+                handle.write("one.example.com\ntwo.example.com\n")
+            self.assertEqual(
+                engine.parse_seed_hosts(path),
+                ["one.example.com", "two.example.com"],
+            )
+
+
 class TestScoring(unittest.TestCase):
     def test_two_verified_sources_confirmed(self):
         score = engine.score_confidence(["shodan", "censys"], [], False)

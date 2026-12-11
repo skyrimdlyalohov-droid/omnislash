@@ -303,7 +303,8 @@ def normalize_record(item: Any) -> Optional[Observation]:
     method = str(_first(source, "method", "verb") or raw_method or "GET").upper()
     if not METHOD_RE.match(method):
         method = "GET"
-    raw_url = _first(source, "url", "uri") or _first(item, "url", "uri")
+    # "endpoint" is the field Katana emits for a full request URL.
+    raw_url = _first(source, "url", "uri", "endpoint") or _first(item, "url", "uri", "endpoint")
     path = sanitize_path(_first(source, "path") or raw_url or raw_path)
     host = normalize_host(_first(source, "host", "hostname", "authority") or raw_host)
     if not host and isinstance(raw_url, str):
@@ -313,8 +314,9 @@ def normalize_record(item: Any) -> Optional[Observation]:
             host = ""
     if not host or not path:
         return None
-    status_raw = _first(response, "statusCode", "status", "code") or _first(
-        item, "statusCode", "status", "code"
+    # "status_code" is Katana's response field; the others are HAR/Caido.
+    status_raw = _first(response, "statusCode", "status", "code", "status_code") or _first(
+        item, "statusCode", "status", "code", "status_code"
     )
     try:
         status = int(status_raw) if status_raw is not None else None

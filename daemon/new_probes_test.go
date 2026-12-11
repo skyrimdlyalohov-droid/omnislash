@@ -34,7 +34,10 @@ func TestValidateNewSingleAccountProbes(t *testing.T) {
 	binary.H2BinaryPseudoTarget = "authority"
 	binary.OOB = true
 
-	for _, job := range []JobConfig{wcd, schema, idor, binary} {
+	cache := newProbeJob("cache", "cache-poison")
+	cache.Path = "/api/orders/42"
+
+	for _, job := range []JobConfig{wcd, schema, idor, binary, cache} {
 		if err := testConfig(job).Validate(); err != nil {
 			t.Fatalf("job %q rejected: %v", job.Name, err)
 		}

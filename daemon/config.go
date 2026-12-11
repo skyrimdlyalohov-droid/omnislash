@@ -609,6 +609,7 @@ func (c *Config) Validate() error {
 		case "smuggle-chain", "smuggle", "race", "h2race", "h2-cl", "h2-tunnel",
 			"h3-cl",
 			"differential-fuzz", "gadget", "raw-replay", "upgrade-desync",
+			"cache-poison",
 			"wcd-path-delimiter", "error-schema-miner", "idor-entropy-diff", "h2-binary-smuggle",
 			"pause-desync", "desync-pause", "h2c-smuggle", "h2c_smuggle", "h2-flow-desync", "h2_flow_desync":
 		default:

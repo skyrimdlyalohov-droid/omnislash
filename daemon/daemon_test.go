@@ -205,6 +205,7 @@ func TestBuildProbeTypes(t *testing.T) {
 		{"race", "race/single-packet"},
 		{"h2race", "race/h2-last-frame"},
 		{"h2-tunnel", "cache/h2-request-tunnel"},
+		{"cache-poison", "cache-poison"},
 		{"pause-desync", "desync-pause/0cl"},
 		{"h2c-smuggle", "h2c-smuggle"},
 		{"h2-flow-desync", "h2-flow-desync"},

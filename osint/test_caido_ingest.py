@@ -78,6 +78,26 @@ class TestNormalization(unittest.TestCase):
             with self.assertRaises(ci.IngestError):
                 ci.load_scope(os.path.join(directory, "missing.json"))
 
+    def test_katana_endpoint_and_status_code(self):
+        record = {
+            "request": {
+                "method": "GET",
+                "endpoint": "https://mt.avito.ru/api/v1/items?page=2",
+                "headers": {"Host": "mt.avito.ru", "X-Trace-Id": "abc"},
+            },
+            "response": {
+                "status_code": 200,
+                "headers": {"Server": "nginx", "X-Cache": "HIT"},
+            },
+        }
+        obs = ci.normalize_record(record)
+        self.assertIsNotNone(obs)
+        self.assertEqual(obs.host, "mt.avito.ru")
+        self.assertEqual(obs.path, "/api/v1/items")
+        self.assertEqual(obs.status, 200)
+        self.assertIn("x-trace-id", obs.custom_headers)
+        self.assertTrue(obs.proxy_header)
+
 
 class TestIngest(unittest.TestCase):
     def test_offline_json_har_jsonl_and_scope(self):

@@ -29,6 +29,7 @@ import json
 import os
 import re
 import sqlite3
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -139,6 +140,49 @@ def http_get_json(url, headers=None, timeout=25, retries=2, key_state=None):
 def _shodan_key_state():
     keys = [k for k in (os.environ.get("SHODAN_API_KEYS") or os.environ.get("SHODAN_API_KEY") or "").split(",") if k]
     return {"keys": keys, "current": keys[0] if keys else "", "idx": 0}
+
+
+def parse_seed_hosts(value: Optional[str]) -> List[str]:
+    """Parse subfinder/dnsx-style host input: file, comma list or whitespace list.
+
+    Accepts full URLs and host:port, keeps only hostnames. Wildcards are
+    dropped because scope.allow_hosts is fail-closed and never matches them.
+    """
+    if not value:
+        return []
+    text = value
+    if value == "-":
+        text = sys.stdin.read()
+    elif os.path.isfile(value):
+        try:
+            with open(value, "r", encoding="utf-8", errors="replace") as handle:
+                text = handle.read()
+        except OSError:
+            text = value
+    out: List[str] = []
+    seen: Set[str] = set()
+    tokens: List[str] = []
+    for line in text.splitlines():
+        tokens.extend(re.split(r"[\s,]+", line.split("#", 1)[0]))
+    for token in tokens:
+        token = token.strip().strip("'\"")
+        if not token:
+            continue
+        if "://" in token:
+            host = urllib.parse.urlsplit(token).hostname or ""
+        else:
+            host = token.split("/", 1)[0]
+        if host.startswith("["):
+            host = host.split("]", 1)[0].lstrip("[")
+        elif host.count(":") == 1:
+            host = host.rsplit(":", 1)[0]
+        host = host.strip().lower().strip(".")
+        if not host or host.startswith("*."):
+            continue
+        if host not in seen:
+            seen.add(host)
+            out.append(host)
+    return out
 
 
 def resolve_host_ips(host):
@@ -484,19 +528,21 @@ def extract_origin_ips(flags: Dict[str, Any], host_ips: Dict[str, Set[str]], mai
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Omnislash OSIS scoring engine")
-    ap.add_argument("--targets", default=None, help="path to targets file (one host per line) or comma list")
+    ap.add_argument("--targets", default=None, help="path to host file (one host per line) or comma list; accepts subfinder/dnsx output")
     ap.add_argument("--out", default="/tmp/targets_verified.json")
     ap.add_argument("--domain", default=None, help="single domain mode")
     ap.add_argument("--httpx-json", default=None, help="optional httpx JSON/JSONL to enrich tech/baseline/cache headers")
     ap.add_argument("--caido-auth", default=None, help="optional Caido export JSON to import auth context")
     args = ap.parse_args(argv)
 
-    domain = args.domain
+    seeds = parse_seed_hosts(args.targets)
+    domain = (args.domain or "").strip().lower().strip(".") or (seeds[0] if seeds else "")
     if not domain:
-        with open(args.targets, "r") as f:
-            domain = f.read().strip().lower().strip(".")
+        ap.error("--domain or --targets is required")
 
     found = stage1_discovery(domain)
+    if seeds:
+        found.setdefault("seed", set()).update(seeds)
     sanitized = sanitize_hosts(found)
     host_ips = {}
     for hosts in sanitized.values():
@@ -510,7 +556,9 @@ def main(argv=None):
     all_ips = set()
     for ips in host_ips.values():
         all_ips |= ips
-    target_ip = sorted(all_ips)[0] if all_ips else None
+    # Attribute the record to the primary domain, not to an arbitrary seed.
+    domain_ips = sorted(host_ips.get(domain, set()))
+    target_ip = domain_ips[0] if domain_ips else (sorted(all_ips)[0] if all_ips else None)
     behind_waf = is_behind_waf(target_ip) if target_ip else False
     confidence = score_confidence(verified_sources, honeypot_sources, behind_waf)
     is_honeypot, deception_risk = detect_deception(domain, honeypot_sources, flags)

@@ -1714,6 +1714,12 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			SuccessContains: j.SuccessContains,
 			Timeout:         timeout,
 		}, nil
+	case "cache-poison":
+		return &probe.CachePoisonProbe{
+			Path:    j.Path,
+			Timeout: timeout,
+			Idle:    idle,
+		}, nil
 	case "wcd-path-delimiter":
 		return &probe.WCDPathDelimiterProbe{
 			Delimiters:  append([]string(nil), j.WCDDelimiters...),

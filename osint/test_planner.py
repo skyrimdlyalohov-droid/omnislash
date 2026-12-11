@@ -39,6 +39,22 @@ class TestPlanner(unittest.TestCase):
         self.assertEqual(jt["tls"], "h2")
         self.assertEqual(jt["metadata"]["baseline"]["status_code"], 200)
 
+    def test_cache_signals_generate_cache_poison_without_h2(self):
+        t = {
+            "target": "cache-h1.example.com",
+            "is_honeypot": False,
+            "deception_risk": "low",
+            "tech": ["Nginx"],
+            "cache_headers": {"x-cache": "HIT"},
+            "known_ports": [443],
+        }
+        jobs = planner.plan_target(t)
+        probes = [j["probe"] for j in jobs]
+        self.assertIn("cache-poison", probes)
+        cj = next(j for j in jobs if j["probe"] == "cache-poison")
+        self.assertEqual(cj["success_finding"], "cache_poisoned")
+        self.assertEqual(cj["tls"], "h1")
+
     def test_reverse_proxy_generates_smuggle(self):
         t = {
             "target": "rp.example.com",
