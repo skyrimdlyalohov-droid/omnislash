@@ -66,6 +66,15 @@ func TestConcurrentRefreshUsesSingleTier1Request(t *testing.T) {
 		}
 	}
 
+	// Followers that observe an in-flight barrier return without waiting for
+	// the leader, so the single Tier-1 request completes asynchronously.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if tier1.calls.Load() == 1 && capsule.RefreshCount() == 1 && capsule.Phase() == "active" {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
 	if got := tier1.calls.Load(); got != 1 {
 		t.Fatalf("Tier-1 requests: got %d, want exactly 1", got)
 	}

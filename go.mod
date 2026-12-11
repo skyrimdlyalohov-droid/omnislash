@@ -2,7 +2,7 @@ module github.com/skyrimdlyalohov-droid/omnislash
 
 go 1.27
 
-toolchain go1.27.4
+toolchain go1.27.5
 
 require (
 	github.com/bogdanfinn/fhttp v0.7.3
@@ -14,7 +14,7 @@ require (
 	github.com/projectdiscovery/rawhttp v0.3.1
 	github.com/quic-go/qpack v0.6.0
 	github.com/refraction-networking/utls v1.8.2
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 )
 
 require (
@@ -44,7 +44,7 @@ require (
 	github.com/tam7t/hpkp v0.0.0-20160821193359-2b70b4024ed5 // indirect
 	github.com/temoto/robotstxt v1.1.2 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/exp v0.0.0-20250106191152-7588d65b2ba8 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect

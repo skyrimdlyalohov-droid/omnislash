@@ -31,6 +31,8 @@ GIT_DIRTY="$(git status --porcelain 2>/dev/null | wc -l | tr -d ' ')"
   echo "git_dirty_files=$GIT_DIRTY"
   echo "started_utc=$STARTED"
   echo "root=$ROOT"
+  echo "go_version=$(go version | awk '{print $3}')"
+  echo "x_net_version=$(go list -m golang.org/x/net 2>/dev/null | awk '{print $2}')"
 } >> "$SUMMARY"
 
 FAILED=0
@@ -85,6 +87,10 @@ stage_staticcheck() {
   go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 ./...
 }
 
+stage_govulncheck() {
+  go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+}
+
 stage_go_test() {
   go test ./... -count=1
 }
@@ -105,7 +111,10 @@ stage_feature() {
 }
 
 stage_go_race() {
-  go test -race ./... -count=1
+  # Match the CI command exactly: shuffle and the full vet suite catch
+  # order-dependent flakes and analyzers that the default subset skips.
+  HTTP_PROXY="" HTTPS_PROXY="" ALL_PROXY="" NO_PROXY="127.0.0.1,localhost" \
+    go test -race -shuffle=on -vet=all ./... -count=1
 }
 
 stage_osint() {
@@ -125,6 +134,7 @@ run_stage vet              stage_vet
 run_stage python_runtime   stage_python_runtime
 run_stage gofmt            stage_gofmt
 run_stage staticcheck      stage_staticcheck
+run_stage govulncheck      stage_govulncheck
 run_stage go_test          stage_go_test
 run_stage go_test_json     stage_go_test_json
 run_stage feature          stage_feature
