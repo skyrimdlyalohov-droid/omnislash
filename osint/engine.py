@@ -392,24 +392,23 @@ def _title_hash(title: str) -> str:
     return hashlib.sha256(title.strip().encode("utf-8", errors="ignore")).hexdigest()[:16]
 
 
-def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
-    """Parse httpx JSON/JSONL output; returns first/most relevant record fields."""
+def _httpx_items(path: Optional[str]) -> List[Dict[str, Any]]:
+    """Read httpx JSON/JSONL and return records ordered https/200-first."""
     if not path:
-        return {}
+        return []
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as f:
             text = f.read().strip()
     except Exception:
-        return {}
+        return []
     if not text:
-        return {}
+        return []
     items: List[Dict[str, Any]] = []
     try:
         obj = json.loads(text)
         if isinstance(obj, list):
             items = [x for x in obj if isinstance(x, dict)]
         elif isinstance(obj, dict):
-            # could be single object or wrapped
             if "results" in obj and isinstance(obj["results"], list):
                 items = [x for x in obj["results"] if isinstance(x, dict)]
             else:
@@ -425,14 +424,59 @@ def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
                     items.append(obj)
             except Exception:
                 continue
-    if not items:
-        return {}
-    # prefer https/200-ish, else first
-    items.sort(key=lambda x: (0 if str(x.get("url", "")).startswith("https://") else 1, 0 if int(x.get("status_code", x.get("status-code", 0)) or 0) < 400 else 1))
-    it = items[0]
+    items.sort(key=lambda x: (0 if str(x.get("url", "")).startswith("https://") else 1,
+                              0 if _httpx_status(x) < 400 else 1))
+    return items
+
+
+def _httpx_status(it: Dict[str, Any]) -> int:
+    raw = it.get("status_code", it.get("status-code", 0))
+    try:
+        return int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _httpx_ports(it: Dict[str, Any]) -> List[int]:
+    ports: Set[int] = set()
+
+    def add(raw: Any) -> None:
+        try:
+            port = int(str(raw).strip())
+        except (TypeError, ValueError):
+            return
+        if 1 <= port <= 65535:
+            ports.add(port)
+
+    raw_ports = it.get("ports")
+    if isinstance(raw_ports, (list, tuple, set)):
+        for item in raw_ports:
+            add(item)
+    else:
+        add(raw_ports)
+    add(it.get("port"))
+    raw_url = str(it.get("url") or "")
+    if raw_url:
+        try:
+            split = urllib.parse.urlsplit(raw_url)
+        except ValueError:
+            split = None
+        if split is not None:
+            if split.port:
+                add(split.port)
+            elif split.scheme == "https":
+                add(443)
+            elif split.scheme == "http":
+                add(80)
+    raw_host = str(it.get("host") or it.get("input") or "")
+    if raw_host.count(":") == 1 and not raw_host.startswith("["):
+        add(raw_host.rsplit(":", 1)[1])
+    return sorted(ports)
+
+
+def _httpx_record(it: Dict[str, Any]) -> Dict[str, Any]:
     headers = it.get("header") or it.get("headers") or {}
     if isinstance(headers, list):
-        # httpx sometimes emits list of "K: V"
         h2 = {}
         for h in headers:
             if isinstance(h, str) and ":" in h:
@@ -454,7 +498,6 @@ def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
                 if name in {"Cloudflare", "Akamai", "CloudFront", "Fastly", "Varnish"}:
                     cdn_name = name
                     break
-    # merge tech keywords
     merged = list(dict.fromkeys(tech))
     for k, name in TECH_KEYWORDS.items():
         hay = " ".join([webserver.lower()] + [t.lower() for t in merged] + [cdn_name.lower()])
@@ -462,7 +505,7 @@ def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
             merged.append(name)
     cache_headers = {k: norm_headers[k] for k in CACHE_HEADER_KEYS if k in norm_headers}
     baseline = {
-        "status_code": int(it.get("status_code", it.get("status-code", 0)) or 0),
+        "status_code": _httpx_status(it),
         "content_length": int(it.get("content_length", it.get("content-length", 0)) or 0),
         "words": int(it.get("words", it.get("word_count", 0)) or 0),
         "lines": int(it.get("lines", it.get("line_count", 0)) or 0),
@@ -474,8 +517,27 @@ def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
         "webserver": webserver,
         "cache_headers": cache_headers,
         "baseline": baseline,
+        "known_ports": _httpx_ports(it),
         "httpx_raw": {"url": it.get("url"), "host": it.get("host", it.get("input"))},
     }
+
+
+def parse_httpx_json(path: Optional[str]) -> Dict[str, Any]:
+    """Parse httpx JSON/JSONL output; returns the first/most relevant record."""
+    items = _httpx_items(path)
+    return _httpx_record(items[0]) if items else {}
+
+
+def parse_httpx_records(path: Optional[str]) -> Dict[str, Dict[str, Any]]:
+    """Map each httpx record to its own host; signals never cross hosts."""
+    out: Dict[str, Dict[str, Any]] = {}
+    for it in _httpx_items(path):
+        rec = _httpx_record(it)
+        raw = rec.get("httpx_raw", {}).get("host") or rec.get("httpx_raw", {}).get("url") or ""
+        hosts = parse_seed_hosts(str(raw))
+        if hosts:
+            out.setdefault(hosts[0], rec)
+    return out
 
 
 def parse_caido_auth(path: Optional[str]) -> Dict[str, str]:
@@ -526,11 +588,54 @@ def extract_origin_ips(flags: Dict[str, Any], host_ips: Dict[str, Set[str]], mai
     return sorted(ips)
 
 
+def _host_in_scope(host: str, root: str, seeds: Set[str]) -> bool:
+    """Fail-closed host scope: root, its subdomains, or explicit seed hosts."""
+    if not host:
+        return False
+    if host in seeds:
+        return True
+    return host == root or host.endswith("." + root)
+
+
+def build_target_record(host: str, root: str, host_ips: Dict[str, Set[str]],
+                        flags: Dict[str, Any], verified_sources: List[str],
+                        honeypot_sources: List[str],
+                        hx_by_host: Dict[str, Dict[str, Any]],
+                        auth_context: Dict[str, str]) -> Dict[str, Any]:
+    """Build one planner-compatible record with strictly per-host signals."""
+    ips = sorted(host_ips.get(host, set()))
+    ip = ips[0] if ips else None
+    behind_waf = is_behind_waf(ip) if ip else False
+    confidence = score_confidence(verified_sources, honeypot_sources, behind_waf)
+    is_honeypot, deception_risk = detect_deception(host, honeypot_sources, flags)
+    if is_honeypot and deception_risk == "high":
+        confidence = min(confidence, -5)
+    hx = hx_by_host.get(host, {})
+    return {
+        "target": host,
+        "root_domain": root,
+        "ip": ip,
+        "confidence_score": confidence,
+        "behind_waf": behind_waf,
+        "is_honeypot": is_honeypot,
+        "deception_risk": deception_risk,
+        "recommended_profile": "l7_web" if behind_waf else "full",
+        "known_ports": hx.get("known_ports") or [80, 443],
+        "tech": hx.get("tech", []),
+        "cdn_name": hx.get("cdn_name", ""),
+        "webserver": hx.get("webserver", ""),
+        "cache_headers": hx.get("cache_headers", {}),
+        "baseline": hx.get("baseline", {"status_code": 0, "content_length": 0, "words": 0, "lines": 0, "title_hash": ""}),
+        "origin_ips": extract_origin_ips(flags, {host: set(ips)}, ip),
+        "auth_context": auth_context if host == root else {},
+    }
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Omnislash OSIS scoring engine")
     ap.add_argument("--targets", default=None, help="path to host file (one host per line) or comma list; accepts subfinder/dnsx output")
     ap.add_argument("--out", default="/tmp/targets_verified.json")
-    ap.add_argument("--domain", default=None, help="single domain mode")
+    ap.add_argument("--domain", default=None, help="root domain for passive discovery and host scope")
     ap.add_argument("--httpx-json", default=None, help="optional httpx JSON/JSONL to enrich tech/baseline/cache headers")
     ap.add_argument("--caido-auth", default=None, help="optional Caido export JSON to import auth context")
     args = ap.parse_args(argv)
@@ -544,56 +649,33 @@ def main(argv=None):
     if seeds:
         found.setdefault("seed", set()).update(seeds)
     sanitized = sanitize_hosts(found)
-    host_ips = {}
+    candidates: Set[str] = {domain}
     for hosts in sanitized.values():
-        for h in hosts:
-            host_ips[h] = resolve_host_ips(h)
-    flags = stage3_enrich(host_ips)
+        candidates |= hosts
+    seed_set = set(seeds)
+    hosts_for_output = sorted(h for h in candidates if _host_in_scope(h, domain, seed_set))
+    if not hosts_for_output:
+        hosts_for_output = [domain]
 
+    host_ips = {host: resolve_host_ips(host) for host in hosts_for_output}
+    flags = stage3_enrich(host_ips)
     verified_sources = [s for s, f in flags.items() if f.get("verified")]
     honeypot_sources = [s for s, f in flags.items() if f.get("honeypot")]
-
-    all_ips = set()
-    for ips in host_ips.values():
-        all_ips |= ips
-    # Attribute the record to the primary domain, not to an arbitrary seed.
-    domain_ips = sorted(host_ips.get(domain, set()))
-    target_ip = domain_ips[0] if domain_ips else (sorted(all_ips)[0] if all_ips else None)
-    behind_waf = is_behind_waf(target_ip) if target_ip else False
-    confidence = score_confidence(verified_sources, honeypot_sources, behind_waf)
-    is_honeypot, deception_risk = detect_deception(domain, honeypot_sources, flags)
-    if is_honeypot and deception_risk == "high":
-        confidence = min(confidence, -5)
-    recommended_profile = "l7_web" if behind_waf else "full"
-    known_ports = [80, 443]
-
-    hx = parse_httpx_json(args.httpx_json)
+    hx_by_host = parse_httpx_records(args.httpx_json)
     auth_context = parse_caido_auth(args.caido_auth)
-    origin_ips = extract_origin_ips(flags, host_ips, target_ip)
 
-    record = {
-        "target": domain,
-        "ip": target_ip,
-        "confidence_score": confidence,
-        "behind_waf": behind_waf,
-        "is_honeypot": is_honeypot,
-        "deception_risk": deception_risk,
-        "recommended_profile": recommended_profile,
-        "known_ports": known_ports,
-        "tech": hx.get("tech", []),
-        "cdn_name": hx.get("cdn_name", ""),
-        "webserver": hx.get("webserver", ""),
-        "cache_headers": hx.get("cache_headers", {}),
-        "baseline": hx.get("baseline", {"status_code": 0, "content_length": 0, "words": 0, "lines": 0, "title_hash": ""}),
-        "origin_ips": origin_ips,
-        "auth_context": auth_context,
-    }
+    records = [
+        build_target_record(host, domain, host_ips, flags, verified_sources,
+                            honeypot_sources, hx_by_host, auth_context)
+        for host in hosts_for_output
+    ]
+    payload: Any = records[0] if len(records) == 1 else records
 
     with open(args.out, "w") as f:
-        json.dump(record, f, indent=2)
+        json.dump(payload, f, indent=2)
         f.write("\n")
 
-    print(json.dumps(record, indent=2))
+    print(json.dumps(payload, indent=2))
     return 0
 
 

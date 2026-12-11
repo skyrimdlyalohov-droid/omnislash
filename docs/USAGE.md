@@ -45,11 +45,17 @@ bash lab/verify.sh --no-nuclei
 
 ```bash
 python3 osint/engine.py --domain example.com --out /tmp/targets_verified.json
+# subfinder/dnsx output (one host per line), httpx JSONL for per-host signals:
+python3 osint/engine.py --domain example.com --targets hosts.txt \
+  --httpx-json httpx.jsonl --out /tmp/targets_verified.json
 python3 -m unittest discover -s osint -p "test_*.py"
 ```
 
 Полученный `targets_verified.json` → `confidence_score`, `behind_waf`,
-`recommended_profile` → подача цели в gateway/probes.
+`recommended_profile` → подача цели в gateway/probes. При нескольких хостах
+файл содержит список: по записи на хост, с `root_domain` как метаданными.
+`tech`, `cache_headers`, `baseline` и `known_ports` берутся только из httpx-
+записи этого же хоста.
 
 ### 3.4 FAQ
 
