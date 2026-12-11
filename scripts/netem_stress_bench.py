@@ -318,6 +318,8 @@ def finding_signals(record: Dict[str, Any]) -> Tuple[bool, bool]:
 def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     confirmed = 0
     noisy = 0
+    conformal_checked = 0
+    conformal_pass = 0
     exchanges = 0
     first_detection_ms: Optional[float] = None
     first_detection_requests: Optional[int] = None
@@ -328,6 +330,11 @@ def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
             confirmed += 1
         if is_noisy:
             noisy += 1
+        for finding in (record.get("findings") or (record.get("result") or {}).get("findings") or []):
+            if str((finding or {}).get("kind") or "") == "ml_meta_anomaly":
+                conformal_checked += 1
+                if "conformal=true" in str((finding or {}).get("detail") or "").lower():
+                    conformal_pass += 1
         result = record.get("result") or {}
         count = len(result.get("exchanges") or [])
         exchanges += count
@@ -340,6 +347,8 @@ def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
         "runs": runs,
         "confirmed": confirmed,
         "noisy_candidate": noisy,
+        "conformal_checked": conformal_checked,
+        "conformal_pass": conformal_pass,
         "recall": round(confirmed / runs, 4) if runs else 0.0,
         "false_positive_rate": round(noisy / runs, 4) if runs else 0.0,
         "exchanges": exchanges,
@@ -348,8 +357,24 @@ def summarize(records: List[Dict[str, Any]]) -> Dict[str, Any]:
     }
 
 
-def run_phase(name: str, bin_dir: Dict[str, Path], work: Path, clean_port: int,
-              vuln_port: int, noise: bool, use_proxy: bool, attempts: int) -> Dict[str, Any]:
+def prepare_weights(work: Path) -> Path:
+    """Train a temp model with a conformal manifest; never touch state/."""
+    base = work / "base_weights.json"
+    report = work / "base_report.json"
+    trainer = ROOT / "research" / "train_corpus.py"
+    result = run([PYTHON, str(trainer), "--runs", "", "--weights", str(base),
+                  "--report", str(report), "--scenarios", "400",
+                  "--no-default-local"], timeout=300)
+    if result.returncode == 0 and base.exists():
+        return base
+    fallback = work / "fallback_weights.json"
+    shutil.copyfile(ROOT / "state" / "learned_weights.json", fallback)
+    return fallback
+
+
+def run_phase(name: str, bin_dir: Dict[str, Path], work: Path, base_weights: Path,
+              clean_port: int, vuln_port: int, noise: bool, use_proxy: bool,
+              attempts: int) -> Dict[str, Any]:
     phase_dir = work / name
     phase_dir.mkdir(parents=True, exist_ok=True)
     loop_script = ROOT / "research" / "online_loop.py"
@@ -365,7 +390,7 @@ def run_phase(name: str, bin_dir: Dict[str, Path], work: Path, clean_port: int,
         offset = target_dir / "online_offset.json"
         status = target_dir / "online_status.json"
         control = target_dir / "online_control.json"
-        shutil.copyfile(ROOT / "state" / "learned_weights.json", weights)
+        shutil.copyfile(base_weights, weights)
         if use_proxy:
             fault_port = free_port()
             proxy = start_fault_proxy(bin_dir["faultproxy"], fault_port, port,
@@ -431,14 +456,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             netem = enable_netem()
         log(f"noise mode: {'tc netem' if netem else 'lab fault proxy'}")
         attempts = int(os.environ.get("OMNI_BENCH_ATTEMPTS", "8"))
-        baseline = run_phase("baseline", bin_dir, work, clean_port, vuln_port, False, False, attempts)
-        noisy = run_phase("heavy-noise", bin_dir, work, clean_port, vuln_port, True, not netem, attempts)
+        base_weights = prepare_weights(work)
+        baseline = run_phase("baseline", bin_dir, work, base_weights, clean_port, vuln_port, False, False, attempts)
+        noisy = run_phase("heavy-noise", bin_dir, work, base_weights, clean_port, vuln_port, True, not netem, attempts)
         payload = {
             "schema": "omnislash.netem-stress/v1",
             "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "platform": platform.platform(),
             "go": run([GO, "version"]).stdout.strip(),
             "noise_mode": "tc-netem" if netem else "fault-proxy",
+            "conformal_manifest": (read_weights(base_weights).get("model_manifest") or {}).get("conformal"),
             "attempts_per_phase": attempts,
             "baseline": baseline,
             "heavy_noise": noisy,
