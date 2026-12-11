@@ -118,8 +118,7 @@ class MPSInteractionModel:
             vector = nxt
         return vector
 
-    def probability(self, features: Dict[str, Any]) -> float:
-        cats = self.categories(features)
+    def _probability_cats(self, cats: Tuple[str, ...]) -> float:
         vector = [1.0]
         for index, category in enumerate(cats):
             matrix = self._matrix(index, category)
@@ -131,6 +130,58 @@ class MPSInteractionModel:
                     nxt[b] += value * matrix[a][b]
             vector = nxt
         return _sigmoid(vector[0])
+
+    def probability(self, features: Dict[str, Any]) -> float:
+        return self._probability_cats(self.categories(features))
+
+    def pair_weights(self) -> Dict[str, float]:
+        """Export grammar-rule pair couplings learned by this MPS.
+
+        The MPS sites are probe factors, not grammar rules, so a category is
+        mapped only when its suffix is an exact grammar-rule alias (for example
+        ``mutation:chunk_ext``). Categories without an exact alias are ignored;
+        Go keeps its built-in fallback rather than inventing a mapping.
+        """
+        aliases = {
+            "ows", "obs_fold", "chunk_ext", "te_mixed_case",
+            "header_reorder", "unpaired_cr", "ctl_vtab",
+        }
+
+        def rule_for(category: str) -> str:
+            token = str(category).split(":", 1)[-1].lower().replace("-", "_")
+            if token in aliases:
+                return token
+            return ""
+
+        keys: List[Tuple[int, str]] = []
+        for site in range(4):
+            for category in self.cores[site]:
+                if rule_for(category):
+                    keys.append((site, category))
+        out: Dict[str, float] = {}
+        for left in range(len(keys)):
+            site_a, cat_a = keys[left]
+            rule_a = rule_for(cat_a)
+            for right in range(left + 1, len(keys)):
+                site_b, cat_b = keys[right]
+                if site_a == site_b:
+                    continue
+                rule_b = rule_for(cat_b)
+                if not rule_a or not rule_b or rule_a == rule_b:
+                    continue
+                cats_a = ["*"] * 4
+                cats_b = ["*"] * 4
+                cats_a[site_a], cats_b[site_b] = cat_a, cat_b
+                both = ["*"] * 4
+                both[site_a], both[site_b] = cat_a, cat_b
+                p_both = self._probability_cats(tuple(both))
+                p_a = self._probability_cats(tuple(cats_a))
+                p_b = self._probability_cats(tuple(cats_b))
+                coupling = abs(p_both - p_a * p_b)
+                pair = "|".join(sorted((rule_a, rule_b)))
+                if coupling > out.get(pair, 0.0):
+                    out[pair] = round(min(1.0, coupling), 6)
+        return dict(sorted(out.items()))
 
     def update(self, features: Dict[str, Any], target: float, reward: float = 1.0) -> float:
         cats = self.categories(features)
@@ -1064,7 +1115,8 @@ def build_causal_proof_graph(artifacts: List[Dict[str, Any]], *,
 
 WEIGHTS_SCHEMA = "omnislash.learned-weights/v1"
 
-PRESERVED_MODEL_KEYS = ("gbdt_forest", "iso_forest", "model_manifest")
+PRESERVED_MODEL_KEYS = ("gbdt_forest", "iso_forest", "model_manifest",
+                        "mps_pair_weights")
 
 SOLUTION_DERIVED_MARKERS = ("solution-derived", "playbook:")
 

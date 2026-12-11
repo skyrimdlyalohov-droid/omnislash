@@ -793,6 +793,7 @@ def train_corpus(
     )
 
     mps, mps_updates = fit_mps(combined, seed=seed)
+    weights["mps_pair_weights"] = mps.pair_weights()
     cfr, cfr_stats = fit_cfr(combined)
     scm = build_scm(seed=seed)
     backdoor = ("Framing", "Parser", "Y")
@@ -835,6 +836,7 @@ def train_corpus(
             "synthetic_scenarios": len(synthetic),
             "combined_examples": len(combined),
             "mps_updates": mps_updates,
+            "mps_pair_weights": len(weights.get("mps_pair_weights") or {}),
         },
         "runs": run_stats,
         "local": local_stats,

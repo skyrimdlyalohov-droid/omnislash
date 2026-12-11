@@ -96,6 +96,16 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class MPSPairWeightTests(unittest.TestCase):
+    def test_exports_exact_grammar_rule_pairs(self):
+        model = MPSInteractionModel(bond_dim=2, seed=5)
+        model.cores[0]["mutation:chunk_ext"] = [[0.8, 0.1], [0.2, 0.9]]
+        model.cores[1]["mutation:ows"] = [[0.7, 0.3], [0.4, 0.8]]
+        weights = model.pair_weights()
+        self.assertIn("chunk_ext|ows", weights)
+        self.assertGreater(weights["chunk_ext|ows"], 0.0)
+
+
 class StructuralSkeletonTextTests(unittest.TestCase):
     def test_dynamic_text_values_produce_the_same_shape(self):
         left = "event 550e8400-e29b-41d4-a716-446655440000 hash 0123456789abcdef0123456789abcdef id=12345"

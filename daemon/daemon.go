@@ -872,6 +872,7 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		// currently best-ranked variant or mutation.
 		attemptJob := d.applyLearningWithRoll(j, roll)
 		d.inheritUnkeyedHeaders(&attemptJob, host)
+		d.inheritMPSCoupleWeights(&attemptJob)
 		p, err := buildProbe(&attemptJob)
 		if err != nil {
 			d.recordAttempt(&attemptJob, attempt, nil, err, false, roll)
@@ -900,6 +901,29 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 	}
 	d.log.Warn("job finished without success", "job", j.Name, "attempts", attempts, "error", lastErr)
 	return Outcome{Job: j.Name, Result: last, Err: lastErr}
+}
+
+func clonePairWeights(in map[string]float64) map[string]float64 {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]float64, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+// inheritMPSCoupleWeights seeds a smuggle-chain job from the offline MPS
+// prior. An explicit job-level map always wins; absent weights keep the
+// grammar synthesizer's built-in fallback.
+func (d *Daemon) inheritMPSCoupleWeights(j *JobConfig) {
+	if d == nil || j == nil || j.Probe != "smuggle-chain" || len(j.MPSPairWeights) > 0 || d.online == nil {
+		return
+	}
+	if weights := d.online.mpsPairWeights(); len(weights) > 0 {
+		j.MPSPairWeights = weights
+	}
 }
 
 // rememberUnkeyedHeaders stores the header names a gadget search proved to be
@@ -1644,6 +1668,7 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 			SmuggledBody:    j.SmuggledBody,
 			SuccessContains: j.SuccessContains,
 			OnlineCEGIS:     j.CEGIS,
+			MPSPairWeights:  clonePairWeights(j.MPSPairWeights),
 			Attempts:        j.attempts(),
 			Timeout:         timeout,
 			Idle:            idle,

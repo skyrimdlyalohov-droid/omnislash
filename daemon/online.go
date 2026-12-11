@@ -27,13 +27,14 @@ type onlineCell struct {
 }
 
 type onlinePrior struct {
-	ExactWeight float64
-	MinExact    int
-	Global      map[string]onlineCell
-	Hosts       map[string]map[string]onlineCell
-	Tech        map[string]map[string]onlineCell
-	Beta        map[string]onlineCell
-	NegativeCL  map[int]bool
+	ExactWeight    float64
+	MinExact       int
+	Global         map[string]onlineCell
+	Hosts          map[string]map[string]onlineCell
+	Tech           map[string]map[string]onlineCell
+	Beta           map[string]onlineCell
+	MPSPairWeights map[string]float64
+	NegativeCL     map[int]bool
 }
 
 type onlineWeightsFile struct {
@@ -43,6 +44,7 @@ type onlineWeightsFile struct {
 	Hosts            map[string]map[string]onlineCell `json:"hosts"`
 	Tech             map[string]map[string]onlineCell `json:"tech"`
 	Beta             map[string]onlineCell            `json:"beta"`
+	MPSPairWeights   map[string]float64               `json:"mps_pair_weights"`
 	Negative         struct {
 		CL []int `json:"cl"`
 	} `json:"negative"`
@@ -58,13 +60,14 @@ func loadOnlinePrior(path string) (*onlinePrior, error) {
 		return nil, err
 	}
 	p := &onlinePrior{
-		ExactWeight: raw.ExactWeight,
-		MinExact:    raw.MinExactAttempts,
-		Global:      raw.Global,
-		Hosts:       raw.Hosts,
-		Tech:        raw.Tech,
-		Beta:        raw.Beta,
-		NegativeCL:  make(map[int]bool),
+		ExactWeight:    raw.ExactWeight,
+		MinExact:       raw.MinExactAttempts,
+		Global:         raw.Global,
+		Hosts:          raw.Hosts,
+		Tech:           raw.Tech,
+		Beta:           raw.Beta,
+		MPSPairWeights: raw.MPSPairWeights,
+		NegativeCL:     make(map[int]bool),
 	}
 	if p.ExactWeight <= 0 || p.ExactWeight > 1 {
 		p.ExactWeight = 0.8
@@ -104,6 +107,18 @@ func cellScore(cell onlineCell) float64 {
 	}
 	rate := cell.Successes / float64(cell.Attempts)
 	return 0.5*cell.EMA + 0.5*rate
+}
+
+// mpsPairWeights returns a copy of the optional MPS grammar-pair prior.
+func (p *onlinePrior) mpsPairWeights() map[string]float64 {
+	if p == nil || len(p.MPSPairWeights) == 0 {
+		return nil
+	}
+	out := make(map[string]float64, len(p.MPSPairWeights))
+	for key, value := range p.MPSPairWeights {
+		out[key] = value
+	}
+	return out
 }
 
 // cellBeta converts one learned cell into a Beta posterior. Explicit alpha/beta
@@ -153,6 +168,15 @@ func (p *onlinePrior) betaFor(feature, host, tech string) (float64, float64, boo
 	blend(p.Tech[tech][feature])
 	blend(p.Hosts[host][feature])
 	return alpha, beta, found
+}
+
+func (r *onlineRuntime) mpsPairWeights() map[string]float64 {
+	if r == nil {
+		return nil
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.prior.mpsPairWeights()
 }
 
 func (r *onlineRuntime) betaFor(feature, host, tech string) (float64, float64, bool) {

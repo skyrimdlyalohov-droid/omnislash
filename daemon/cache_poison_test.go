@@ -49,3 +49,19 @@ func TestDaemonInheritsUnkeyedHeadersForCachePoison(t *testing.T) {
 		t.Fatalf("headers leaked to another host: %v", other.PoisonHeaders)
 	}
 }
+
+func TestBuildProbePassesMPSPairWeights(t *testing.T) {
+	job := newProbeJob("mps", "smuggle-chain")
+	job.MPSPairWeights = map[string]float64{"chunk_ext|ows": 0.75}
+	p, err := buildProbe(&job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	smuggle, ok := p.(*probe.SmuggleChainProbe)
+	if !ok {
+		t.Fatalf("probe type = %T", p)
+	}
+	if smuggle.MPSPairWeights["chunk_ext|ows"] != 0.75 {
+		t.Fatalf("MPS pair weights = %v", smuggle.MPSPairWeights)
+	}
+}

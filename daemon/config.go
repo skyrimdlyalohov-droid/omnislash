@@ -413,6 +413,9 @@ type JobConfig struct {
 	// same pinned session; 400/501 grammars are excluded. Opt-in because it
 	// adds one request per candidate.
 	CEGIS bool `json:"cegis,omitempty"`
+	// MPSPairWeights couples grammar classes for the CEGIS composition score.
+	// The offline trainer writes them; an operator job may override them.
+	MPSPairWeights map[string]float64 `json:"mps_pair_weights,omitempty"`
 
 	// Differential-fuzz fields.
 	Mutations        []string           `json:"mutations"`

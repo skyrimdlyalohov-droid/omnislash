@@ -219,6 +219,9 @@ class SyntheticCorpusTests(unittest.TestCase):
 
             self.assertEqual(outputs[0][0], outputs[1][0])
             self.assertEqual(outputs[0][1], outputs[1][1])
+            saved = json.loads(outputs[0][0].decode("utf-8"))
+            self.assertIn("mps_pair_weights", saved)
+            self.assertIsInstance(saved["mps_pair_weights"], dict)
             for report in reports:
                 self.assertGreaterEqual(report["counts"]["synthetic_scenarios"], MIN_SCENARIOS)
                 self.assertEqual(report["runs"]["active_files_skipped"], 1)

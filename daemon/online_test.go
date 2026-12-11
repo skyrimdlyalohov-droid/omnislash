@@ -91,3 +91,19 @@ func TestOnlineRankingRefinesDaemonVariantOrder(t *testing.T) {
 		t.Fatalf("original job mutated: variant = %q", job.Variant)
 	}
 }
+
+func TestOnlinePriorLoadsMPSPairWeights(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "weights.json")
+	data := `{"exact_weight":0.8,"min_exact_attempts":2,"global":{},"hosts":{},"tech":{},"beta":{},"mps_pair_weights":{"chunk_ext|ows":0.75}}`
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prior, err := loadOnlinePrior(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := prior.mpsPairWeights()["chunk_ext|ows"]; got != 0.75 {
+		t.Fatalf("mps pair weight = %v", got)
+	}
+}
