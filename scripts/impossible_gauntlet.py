@@ -933,6 +933,11 @@ class BehaviorProxy:
                     if self.mode == "rewrite":
                         data = data.replace(b"X-Cache-A:", b"X-Dropped-A:")
                         data = data.replace(b"X-Cache-B:", b"X-Dropped-B:")
+                    if self.mode == "clte_rewrite":
+                        # Break both framing headers, so the hidden parser pair
+                        # cannot see a CL.TE carrier through this exit.
+                        data = data.replace(b"Content-Length:", b"X-Dropped-CL:")
+                        data = data.replace(b"Transfer-Encoding:", b"X-Dropped-TE:")
                     try:
                         dst.sendall(data)
                     except OSError:

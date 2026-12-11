@@ -1,0 +1,85 @@
+{
+  "schema": "omnislash.nightmare-torture/v1",
+  "generated_at": "2026-12-11T22:07:53Z",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "go": "go version go1.27.5 linux/amd64",
+  "work_dir": "/tmp/omnislash-nightmare-vk5qr0sz",
+  "ml_poisoning": {
+    "requests": 54,
+    "records": 18,
+    "poc_files": 0,
+    "high_findings": 0,
+    "online_processed": 18,
+    "synthetic_noise_records": 12,
+    "linucb_arms": 3,
+    "positive_rewards": 1,
+    "total_rewards": 18,
+    "mode_collapse": false,
+    "ok": true
+  },
+  "h2_torture": {
+    "package": "./probe",
+    "test": "TestTortureH2",
+    "returncode": 0,
+    "elapsed_seconds": 0.752,
+    "passed": true,
+    "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.028s"
+  },
+  "udp_torture": {
+    "package": "./probe",
+    "test": "TestTortureUDP",
+    "returncode": 0,
+    "elapsed_seconds": 1.021,
+    "passed": true,
+    "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.376s"
+  },
+  "resource_torture": {
+    "package": "./probe",
+    "test": "TestTortureDeepJSON|TestTortureGzipBomb|TestTortureSlowDrip",
+    "returncode": 0,
+    "elapsed_seconds": 3.253,
+    "passed": true,
+    "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t2.575s"
+  },
+  "state_torture": {
+    "package": "./daemon",
+    "test": "TestTorture",
+    "returncode": 0,
+    "elapsed_seconds": 0.702,
+    "passed": true,
+    "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/daemon\t0.015s"
+  },
+  "crucible": {
+    "rounds": 6,
+    "proxies": 10,
+    "broken": 6,
+    "honest": 4,
+    "requests": 6,
+    "budget": 240,
+    "elapsed_ms": 851.921,
+    "waf_requests": 7,
+    "waf_traps": 1,
+    "trap_probe_status": 200,
+    "trap_probe_body": "OMNI-NIGHTMARE-TRAP",
+    "trap_hits": 0,
+    "positive_exits": [
+      "socks5://127.0.0.1:48373",
+      "socks5://127.0.0.1:60797"
+    ],
+    "two_exit_confirmed": true,
+    "bad_proxy_positive_hits": 0,
+    "poc_files": 3,
+    "recall": 1.0,
+    "ok": true
+  },
+  "checks": {
+    "ml_poisoning": true,
+    "h2_torture": true,
+    "udp_torture": true,
+    "resource_torture": true,
+    "state_torture": true,
+    "crucible": true
+  },
+  "passed": true,
+  "elapsed_seconds": 15.125
+}

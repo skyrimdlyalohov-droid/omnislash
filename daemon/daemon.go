@@ -71,6 +71,10 @@ type JobState struct {
 }
 
 // Outcome is the result of one scheduled execution (all attempts included).
+// ErrAuditUnavailable means the evidence writer rejected a record. The daemon
+// stops the job instead of continuing a scan whose findings cannot be audited.
+var ErrAuditUnavailable = errors.New("daemon: audit write failed")
+
 type Outcome struct {
 	Job     string        `json:"job"`
 	Success bool          `json:"success"`
@@ -90,6 +94,7 @@ type Daemon struct {
 	mu       sync.Mutex
 	states   map[string]*JobState
 	auditMu  sync.Mutex
+	auditErr error
 	learning *ExperienceStore
 	// latestTDA is the most recent topological x-ray, exposed on /stats only.
 	tdaMu     sync.Mutex
@@ -883,6 +888,9 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		res = d.confirmCrossExit(ctx, &attemptJob, target, res, err)
 		success := jobSucceeded(&attemptJob, res, err)
 		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
+		if auditErr := d.auditFailure(); auditErr != nil {
+			return Outcome{Job: j.Name, Result: res, Err: auditErr}
+		}
 		d.maybeExportPoC(&attemptJob, res)
 		d.maybeAutoPushCaido(ctx, &attemptJob, res)
 		last, lastErr = res, err
@@ -1373,6 +1381,18 @@ type Record struct {
 	MathTelemetry *omnislash.MathTelemetry `json:"math_telemetry,omitempty"`
 }
 
+func (d *Daemon) auditFailure() error {
+	if d == nil {
+		return nil
+	}
+	d.auditMu.Lock()
+	defer d.auditMu.Unlock()
+	if d.auditErr == nil {
+		return nil
+	}
+	return fmt.Errorf("%w: %v", ErrAuditUnavailable, d.auditErr)
+}
+
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {
 	d.recordAttempt(j, attempt, res, err, success, explorationRoll{})
 }
@@ -1483,7 +1503,12 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		line, marshalErr := json.Marshal(rec)
 		if marshalErr == nil {
 			d.auditMu.Lock()
-			_, _ = d.audit.Write(append(line, '\n'))
+			if _, writeErr := d.audit.Write(append(line, '\n')); writeErr != nil {
+				d.auditErr = writeErr
+				if d.log != nil {
+					d.log.Error("audit write failed; failing the job closed", "error", writeErr)
+				}
+			}
 			d.auditMu.Unlock()
 		}
 	}
