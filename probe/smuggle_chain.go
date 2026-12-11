@@ -276,6 +276,14 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		addFindingOnce(e.res, Finding{Kind: "split_record_write", Confidence: ConfidenceLow, Detail: splitDetail})
 	}
 	idle := orDuration(p.Idle, 2*time.Second)
+	// A marker-free confirmation needs a control victim from the same target.
+	// It is sent once, before any poison, on a fresh connection. If it fails
+	// the probe keeps the historical marker-only behaviour.
+	var baselineVictim *Response
+	shiftHits := 0
+	if p.SuccessContains == "" && !p.SplitWrites {
+		baselineVictim, _ = p.readVictim(ctx, source, target, victim)
+	}
 	// Payload-response latencies are the delay-embedding samples used to lock
 	// the second chunk to the anti-phase of the backend buffer reset.
 	phaseSamples := make([]float64, 0, attempts)
@@ -363,60 +371,35 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			// itself; CL.TE delivers it to the victim socket. Check both.
 			for _, r := range append([]*Response{probeResp}, after...) {
 				if r != nil && p.markerIn(r) {
-					e.addFinding(Finding{
-						Kind:       "smuggle_confirmed",
-						Confidence: ConfidenceHigh,
-						Detail:     fmt.Sprintf("response %d contained %q after a %s chain", r.Seq, p.SuccessContains, variant),
-						Response:   r.Seq,
-					})
-					minimal := obfuscation.MinimizeASTPayload(obfuscation.ParseRequestAST(payload),
-						func(candidate obfuscation.RequestAST) bool { return obfuscation.HasFramingConflict(candidate) })
-					addFindingOnce(e.res, Finding{Kind: "ast_minimized_poc", Confidence: ConfidenceLow,
-						Detail: fmt.Sprintf("framing-conflict PoC after ddmin: %q", minimal.Render())})
-					if p.ACLProbe != nil {
-						bypass, err := p.escalateACL(target)
-						if err != nil {
-							addFindingOnce(e.res, Finding{Kind: "internal_acl_oracle_error", Confidence: ConfidenceLow,
-								Detail: err.Error()})
-						} else if bypass != nil {
-							addFindingOnce(e.res, Finding{Kind: "internal_acl_bypass", Confidence: ConfidenceHigh,
-								Detail: fmt.Sprintf("route=%s host=%s status=%d BDM=%.3f JSD=%.3f score=%.3f steps=%v",
-									bypass.Deformation.Path, bypass.Deformation.Host, bypass.Status,
-									bypass.BDMShift, bypass.JSD, bypass.Score, bypass.Deformation.Steps)})
-						}
-					}
-					if p.QueueProbe != nil {
-						bridge := &BrownianBridgeSync{Omega: p.BridgeOmega, Horizon: idle,
-							Seed: p.BridgeSeed}
-						plan := bridge.Plan()
-						tagA, tagB := bridge.CapsuleTags()
-						samples, err := p.QueueProbe(plan, tagA, tagB)
-						if err != nil {
-							addFindingOnce(e.res, Finding{Kind: "bell_queue_oracle_error", Confidence: ConfidenceLow,
-								Detail: err.Error()})
-						} else {
-							correlator := &BellQueueCorrelator{Samples: samples, TagA: tagA, TagB: tagB}
-							violated, s, margin, err := correlator.Violates()
-							if err != nil {
-								addFindingOnce(e.res, Finding{Kind: "bell_queue_oracle_error", Confidence: ConfidenceLow,
-									Detail: err.Error()})
-							} else if violated {
-								addFindingOnce(e.res, Finding{Kind: "bell_queue_coupling", Confidence: ConfidenceHigh,
-									Detail: fmt.Sprintf("CHSH S=%.3f > 2.0 by %.3f, tags=%s/%s, delayA=%s delayB=%s bridge_sigma=%.4f",
-										s, margin, tagA, tagB, plan.DelayA, plan.DelayB, plan.Variance)})
-							}
-						}
-					}
+					p.confirmChain(e, payload, target, idle, variant,
+						fmt.Sprintf("response %d contained %q after a %s chain", r.Seq, p.SuccessContains, variant),
+						r.Seq)
 					return e.finish(), nil
 				}
 			}
 		}
+
+		// Marker-free oracle: compare the victim response with the control
+		// victim from the same target. A status corruption (the existing
+		// prefix_corruption rule) or a structural/MDL/skeleton shift is a
+		// real desync only after it reproduces on a second independent victim.
+		if confirmed, detail, response := p.shiftOracle(baselineVictim, after, probeResp); confirmed {
+			shiftHits++
+			if shiftHits >= 2 {
+				p.confirmChain(e, payload, target, idle, variant, detail, response)
+				return e.finish(), nil
+			}
+		}
 	}
 
+	detail := fmt.Sprintf("marker %q did not appear after %d attempts", p.SuccessContains, attempts)
+	if p.SuccessContains == "" && !p.SplitWrites {
+		detail = fmt.Sprintf("marker-free status/structural oracle did not confirm after %d attempts", attempts)
+	}
 	e.addFinding(Finding{
 		Kind:       "smuggle_chain_unconfirmed",
 		Confidence: ConfidenceLow,
-		Detail:     fmt.Sprintf("marker %q did not appear after %d attempts", p.SuccessContains, attempts),
+		Detail:     detail,
 	})
 	return e.finish(), nil
 }
@@ -495,6 +478,119 @@ func (p *SmuggleChainProbe) renderVictim(target Target) ([]byte, error) {
 	}
 	headers = append(headers, p.stubbornVictimHeaders()...)
 	return render(requestSpec{Method: method, Path: path, Headers: headers})
+}
+
+// readVictim sends the control victim on a fresh connection. It reuses the
+// same rendered bytes and target headers as the poisoned victim.
+func (p *SmuggleChainProbe) readVictim(ctx context.Context, source ConnSource, target Target, victim []byte) (*Response, error) {
+	if source == nil {
+		return nil, errors.New("probe: nil source")
+	}
+	conn, err := source.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	e := newExec(ctx, p.Name()+"-baseline", target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+	if err := e.write(victim); err != nil {
+		return nil, err
+	}
+	resp, err := e.read()
+	if resp != nil {
+		resp.Seq = 1
+	}
+	return resp, err
+}
+
+// shiftOracle is the marker-free confirmation oracle. It reuses the existing
+// status-corruption rule and the value-free StructuralShift/MDLComparator
+// primitives; it does not introduce a new classification family.
+func (p *SmuggleChainProbe) shiftOracle(baseline *Response, after []*Response, probeResp *Response) (bool, string, int) {
+	if baseline == nil {
+		return false, "", 0
+	}
+	var victim *Response
+	if len(after) > 0 {
+		victim = after[0]
+	} else {
+		victim = probeResp
+	}
+	if victim == nil || victim.Status == 0 {
+		return false, "", 0
+	}
+	if len(after) > 1 {
+		return true, fmt.Sprintf("victim produced %d responses after one request (baseline %d, victim %d)",
+			len(after), baseline.Status, victim.Status), victim.Seq
+	}
+	statusShift := victim.Status != baseline.Status && isCorruptionStatus(victim.Status)
+	contentType := ""
+	for _, h := range victim.Headers {
+		if strings.EqualFold(h.Key, "Content-Type") {
+			contentType = h.Value
+			break
+		}
+	}
+	structural := omnislash.StructuralShift([]byte(baseline.Body), []byte(victim.Body), contentType)
+	mdl := omnislash.NewMDLComparator([]byte(baseline.Body)).Shift([]byte(victim.Body))
+	structureShift := structural >= obfuscation.DefaultShapeThreshold || mdl >= obfuscation.DefaultShapeThreshold
+	if statusShift || structureShift {
+		return true, fmt.Sprintf("victim status %d vs baseline %d; structure=%.3f MDL=%.3f after %s chain",
+			victim.Status, baseline.Status, structural, mdl, p.Name()), victim.Seq
+	}
+	return false, "", 0
+}
+
+// confirmChain performs the common high-confidence confirmation side effects:
+// finding promotion, AST-minimized PoC, optional ACL escalation and Bell queue
+// correlation. Both the marker path and the marker-free oracle use it.
+func (p *SmuggleChainProbe) confirmChain(e *exec, payload []byte, target Target, idle time.Duration,
+	variant SmuggleVariant, detail string, responseSeq int) {
+	if e == nil {
+		return
+	}
+	e.addFinding(Finding{
+		Kind:       "smuggle_confirmed",
+		Confidence: ConfidenceHigh,
+		Detail:     detail,
+		Response:   responseSeq,
+	})
+	minimal := obfuscation.MinimizeASTPayload(obfuscation.ParseRequestAST(payload),
+		func(candidate obfuscation.RequestAST) bool { return obfuscation.HasFramingConflict(candidate) })
+	addFindingOnce(e.res, Finding{Kind: "ast_minimized_poc", Confidence: ConfidenceLow,
+		Detail: fmt.Sprintf("framing-conflict PoC after ddmin: %q", minimal.Render())})
+	if p.ACLProbe != nil {
+		bypass, err := p.escalateACL(target)
+		if err != nil {
+			addFindingOnce(e.res, Finding{Kind: "internal_acl_oracle_error", Confidence: ConfidenceLow,
+				Detail: err.Error()})
+		} else if bypass != nil {
+			addFindingOnce(e.res, Finding{Kind: "internal_acl_bypass", Confidence: ConfidenceHigh,
+				Detail: fmt.Sprintf("route=%s host=%s status=%d BDM=%.3f JSD=%.3f score=%.3f steps=%v",
+					bypass.Deformation.Path, bypass.Deformation.Host, bypass.Status,
+					bypass.BDMShift, bypass.JSD, bypass.Score, bypass.Deformation.Steps)})
+		}
+	}
+	if p.QueueProbe != nil {
+		bridge := &BrownianBridgeSync{Omega: p.BridgeOmega, Horizon: idle, Seed: p.BridgeSeed}
+		plan := bridge.Plan()
+		tagA, tagB := bridge.CapsuleTags()
+		samples, err := p.QueueProbe(plan, tagA, tagB)
+		if err != nil {
+			addFindingOnce(e.res, Finding{Kind: "bell_queue_oracle_error", Confidence: ConfidenceLow,
+				Detail: err.Error()})
+		} else {
+			correlator := &BellQueueCorrelator{Samples: samples, TagA: tagA, TagB: tagB}
+			violated, s, margin, err := correlator.Violates()
+			if err != nil {
+				addFindingOnce(e.res, Finding{Kind: "bell_queue_oracle_error", Confidence: ConfidenceLow,
+					Detail: err.Error()})
+			} else if violated {
+				addFindingOnce(e.res, Finding{Kind: "bell_queue_coupling", Confidence: ConfidenceHigh,
+					Detail: fmt.Sprintf("CHSH S=%.3f > 2.0 by %.3f, tags=%s/%s, delayA=%s delayB=%s bridge_sigma=%.4f",
+						s, margin, tagA, tagB, plan.DelayA, plan.DelayB, plan.Variance)})
+			}
+		}
+	}
 }
 
 func (p *SmuggleChainProbe) markerIn(r *Response) bool {

@@ -566,7 +566,7 @@ func smuggleEdgeReject(baseline, probeResp *Response) (edgeRejected bool, wafBlo
 
 func isCorruptionStatus(code int) bool {
 	switch code {
-	case 400, 405, 411, 413, 501:
+	case 400, 404, 405, 411, 413, 501:
 		return true
 	default:
 		return false

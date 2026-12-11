@@ -774,3 +774,90 @@ func TestSmuggleChainSynthesizerOptInPipeline(t *testing.T) {
 		t.Fatalf("split write produced %d exchanges, want at least 2", len(res.Exchanges))
 	}
 }
+
+// TestSmuggleChainAutonomousShiftConfirms covers the marker-free oracle: the
+// control victim is 200, the desynced victim is a 404/405 corruption, and the
+// structural shift reproduces on a second independent victim. No marker is
+// configured anywhere in this test.
+func TestSmuggleChainAutonomousShiftConfirms(t *testing.T) {
+	var mu sync.Mutex
+	post := 0
+	addr, _ := rawServer(t, func(conn net.Conn) error {
+		br := bufio.NewReader(conn)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return err
+			}
+			if line == "\r\n" || line == "\n" {
+				break
+			}
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+		_, _ = io.Copy(io.Discard, br)
+		mu.Lock()
+		post++
+		index := post
+		mu.Unlock()
+		switch index {
+		case 1:
+			return writeHTTPBody(conn, 200, `{"ok":true,"items":[{"id":1,"name":"stable"}]}`)
+		case 2:
+			return writeHTTPBody(conn, 200, "carrier")
+		default:
+			return writeHTTPBody(conn, 404, `{"error":"not found","path":"/admin","trace":"alpha-beta-gamma"}`)
+		}
+	})
+	p := &SmuggleChainProbe{
+		Attempts: 2, Timeout: 2 * time.Second, Idle: 30 * time.Millisecond,
+	}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: addr, Host: "lab.test"}, &countingSource{addr: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasFinding(res, "smuggle_confirmed") {
+		t.Fatalf("autonomous shift did not confirm: %+v", res.Findings)
+	}
+	for _, finding := range res.Findings {
+		if finding.Kind == "smuggle_confirmed" && finding.Confidence != ConfidenceHigh {
+			t.Fatalf("confirmation confidence = %s, want high", finding.Confidence)
+		}
+	}
+	if hasFinding(res, "smuggle_chain_unconfirmed") {
+		t.Fatalf("unconfirmed finding survived a confirmed shift: %+v", res.Findings)
+	}
+}
+
+// TestSmuggleChainAutonomousShiftRejectsStable is the negative control for the
+// marker-free oracle: identical 200 responses and identical JSON must remain
+// unconfirmed.
+func TestSmuggleChainAutonomousShiftRejectsStable(t *testing.T) {
+	addr, _ := rawServer(t, func(conn net.Conn) error {
+		br := bufio.NewReader(conn)
+		for {
+			line, err := br.ReadString('\n')
+			if err != nil {
+				return err
+			}
+			if line == "\r\n" || line == "\n" {
+				break
+			}
+		}
+		_ = conn.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+		_, _ = io.Copy(io.Discard, br)
+		return writeHTTPBody(conn, 200, `{"ok":true,"items":[{"id":1,"name":"stable"}]}`)
+	})
+	p := &SmuggleChainProbe{Attempts: 3, Timeout: 2 * time.Second, Idle: 30 * time.Millisecond}
+	res, err := p.ExecuteMulti(context.Background(),
+		Target{Addr: addr, Host: "lab.test"}, &countingSource{addr: addr})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if hasFinding(res, "smuggle_confirmed") {
+		t.Fatalf("stable responses produced a false confirmation: %+v", res.Findings)
+	}
+	if !hasFinding(res, "smuggle_chain_unconfirmed") {
+		t.Fatalf("stable responses were not left unconfirmed: %+v", res.Findings)
+	}
+}
