@@ -90,7 +90,20 @@ class SplitConformal:
     def nonconformity(gbdt_prob: float, iso_score: float) -> float:
         return max(float(gbdt_prob), float(iso_score))
 
-    def calibrate(self, scores: Sequence[float]) -> Dict[str, Any]:
+    @staticmethod
+    def noise_score(w2_scale_ms: float, cusum_score: float) -> float:
+        """One scalar for Mondrian stratification, shared with the Go reader."""
+        return max(float(w2_scale_ms or 0.0), max(0.0, float(cusum_score or 0.0)) * 5.0)
+
+    @staticmethod
+    def noise_bucket(value: float, low_max: float = 0.5, mid_max: float = 2.0) -> str:
+        if value <= low_max:
+            return "low"
+        if value <= mid_max:
+            return "mid"
+        return "high"
+
+    def _thresholds(self, scores: Sequence[float]) -> Dict[str, Any]:
         ordered = sorted(float(score) for score in scores)
         size = len(ordered)
         thresholds: Dict[str, Any] = {}
@@ -106,7 +119,29 @@ class SplitConformal:
                 "threshold": quantile,
                 "calibration": size,
             }
-        return {"score": "max(gbdt,iso)", "alphas": thresholds}
+        return thresholds
+
+    def calibrate(self, scores: Sequence[float],
+                  noise_scores: Optional[Sequence[float]] = None,
+                  low_max: float = 0.5, mid_max: float = 2.0) -> Dict[str, Any]:
+        ordered = [float(score) for score in scores]
+        result: Dict[str, Any] = {
+            "score": "max(gbdt,iso)",
+            "alphas": self._thresholds(ordered),
+            "noise_buckets": {"low_max": float(low_max), "mid_max": float(mid_max)},
+        }
+        if noise_scores is not None and len(noise_scores) == len(ordered):
+            strata: Dict[str, Dict[str, Any]] = {}
+            for bucket in ("low", "mid", "high"):
+                subset = [
+                    score for score, noise in zip(ordered, noise_scores)
+                    if self.noise_bucket(float(noise), low_max, mid_max) == bucket
+                ]
+                if subset:
+                    strata[bucket] = self._thresholds(subset)
+            if strata:
+                result["strata"] = strata
+        return result
 
     @staticmethod
     def p_value(score: float, calibration_scores: Sequence[float]) -> float:

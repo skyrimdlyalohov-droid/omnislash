@@ -47,8 +47,16 @@ type ModelManifest struct {
 // ConformalManifest is the Python-side SplitConformal document: a score name
 // plus per-alpha quantiles.
 type ConformalManifest struct {
-	Score  string                        `json:"score,omitempty"`
-	Alphas map[string]ConformalThreshold `json:"alphas,omitempty"`
+	Score        string                                   `json:"score,omitempty"`
+	Alphas       map[string]ConformalThreshold            `json:"alphas,omitempty"`
+	NoiseBuckets *NoiseBuckets                            `json:"noise_buckets,omitempty"`
+	Strata       map[string]map[string]ConformalThreshold `json:"strata,omitempty"`
+}
+
+// NoiseBuckets are the Mondrian edges shared with research/meta_ml.py.
+type NoiseBuckets struct {
+	LowMax float64 `json:"low_max"`
+	MidMax float64 `json:"mid_max"`
 }
 
 // ConformalThreshold is one Split-Conformal calibration quantile. A nil
@@ -418,17 +426,44 @@ func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 	if m != nil && m.iso != nil {
 		result.ISOAnomaly = m.iso.anomalyScore(extractFeatures(telemetry))
 	}
-	result.IsAnomaly = (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
+	rawAnomaly := (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
 		telemetry.W2Source != "location_shift"
-	if m != nil && m.manifest != nil && m.manifest.Conformal != nil {
-		if entry, ok := m.manifest.Conformal.Alphas["0.01"]; ok && entry.Threshold != nil {
-			score := math.Max(result.GBDTProb, result.ISOAnomaly)
-			result.ConformalAlpha = entry.Alpha
-			result.ConformalThreshold = *entry.Threshold
-			result.ConformalPass = score >= result.ConformalThreshold
-		}
+	result.IsAnomaly = rawAnomaly
+	if entry, ok := conformalEntry(m, telemetry); ok && entry.Threshold != nil {
+		score := math.Max(result.GBDTProb, result.ISOAnomaly)
+		result.ConformalAlpha = entry.Alpha
+		result.ConformalThreshold = *entry.Threshold
+		// Strict comparison avoids a discrete GBDT leaf tying the quantile and
+		// turning every clean jitter sample into a conformal pass.
+		result.ConformalPass = score > result.ConformalThreshold
+		// A calibrated manifest is authoritative: the raw model tag only
+		// becomes a finding when the Mondrian stratum agrees.
+		result.IsAnomaly = rawAnomaly && result.ConformalPass
 	}
 	return result
+}
+
+func conformalEntry(m *MetaML, telemetry *omnislash.MathTelemetry) (ConformalThreshold, bool) {
+	if m == nil || m.manifest == nil || m.manifest.Conformal == nil || telemetry == nil {
+		return ConformalThreshold{}, false
+	}
+	manifest := m.manifest.Conformal
+	thresholds := manifest.Alphas
+	if manifest.NoiseBuckets != nil && len(manifest.Strata) > 0 {
+		noise := math.Max(telemetry.W2ScaleMS, math.Max(0, telemetry.CUSUMScore)*5.0)
+		bucket := "high"
+		switch {
+		case noise <= manifest.NoiseBuckets.LowMax:
+			bucket = "low"
+		case noise <= manifest.NoiseBuckets.MidMax:
+			bucket = "mid"
+		}
+		if selected, ok := manifest.Strata[bucket]; ok && len(selected) > 0 {
+			thresholds = selected
+		}
+	}
+	entry, ok := thresholds["0.01"]
+	return entry, ok
 }
 
 // extractFeatures maps the 18 MathTelemetry fields to the canonical feature

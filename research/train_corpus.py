@@ -273,6 +273,71 @@ def telemetry_vector_from_example(example: TrainingExample) -> List[float]:
     return extract_telemetry_features(telemetry_from_example(example))
 
 
+def build_noise_calibration_vectors(seed: int = 7, per_bucket: int = 24) -> List[List[float]]:
+    """Synthetic clean-target telemetry under heavy jitter/loss.
+
+    These are calibration-only negatives: high W2/CUSUM with no structural
+    shift, plus a few jitter-induced structural false positives. They raise the
+    Mondrian high/mid thresholds without changing the trained model or the
+    18-feature contract.
+    """
+    rng = random.Random(seed ^ 0x5EA5)
+    vectors: List[List[float]] = []
+    levels = (
+        ("low", 0.2, 0.05),
+        ("mid", 0.9, 0.35),
+        ("high", 5.5, 0.85),
+    )
+    for _, w2_scale, cusum in levels:
+        for _ in range(per_bucket):
+            telemetry = {
+                "cusum_score": max(0.0, cusum + rng.uniform(-0.05, 0.10)),
+                "hinf_baseline_ms": rng.uniform(120.0, 260.0),
+                "anytime_cs_stopped_at_step": rng.randint(2, 8),
+                "w2_location_ms": rng.uniform(8.0, 80.0),
+                "w2_scale_ms": max(0.0, w2_scale + rng.uniform(-0.2, 0.4)),
+                "w2_shape_score": rng.uniform(0.0, 0.15),
+                "mdl_delta_bits": 0.0,
+                "bdm_score": rng.uniform(0.0, 0.15),
+                "jsd_tokens": 0.0,
+                "mahalanobis_d": rng.uniform(0.5, 4.0),
+                "granger_f_stat": rng.uniform(0.0, 2.0),
+                "koopman_period_ms": rng.uniform(50.0, 300.0),
+                "tda_beta0": rng.randint(0, 2),
+                "tda_beta1": rng.randint(0, 2),
+                "tda_max_persistence": rng.uniform(0.0, 0.5),
+                "acl_oracle_score": rng.uniform(0.0, 0.3),
+                "bell_chsh_s": rng.uniform(-0.2, 0.2),
+                "kripke_countermodels": rng.randint(0, 2),
+            }
+            vectors.append(extract_telemetry_features(telemetry))
+    # Jitter can create large MDL/JSD without a confirmed target shift; these
+    # low-noise calibration negatives make the low stratum robust to that.
+    for _ in range(per_bucket):
+        telemetry = {
+            "cusum_score": 0.0,
+            "hinf_baseline_ms": rng.uniform(100.0, 220.0),
+            "anytime_cs_stopped_at_step": rng.randint(2, 6),
+            "w2_location_ms": rng.uniform(0.0, 20.0),
+            "w2_scale_ms": 0.0,
+            "w2_shape_score": 0.0,
+            "mdl_delta_bits": rng.uniform(240.0, 620.0),
+            "bdm_score": rng.uniform(0.2, 0.8),
+            "jsd_tokens": rng.uniform(0.45, 0.85),
+            "mahalanobis_d": rng.uniform(0.0, 8.0),
+            "granger_f_stat": rng.uniform(0.0, 3.0),
+            "koopman_period_ms": rng.uniform(50.0, 300.0),
+            "tda_beta0": rng.randint(0, 2),
+            "tda_beta1": rng.randint(0, 2),
+            "tda_max_persistence": rng.uniform(0.0, 0.8),
+            "acl_oracle_score": rng.uniform(0.0, 0.4),
+            "bell_chsh_s": rng.uniform(-0.2, 0.2),
+            "kripke_countermodels": rng.randint(0, 2),
+        }
+        vectors.append(extract_telemetry_features(telemetry))
+    return vectors
+
+
 # ---------------------------------------------------------------------------
 # Archived audit and local reference ingestion.
 
@@ -797,14 +862,21 @@ def train_corpus(
             "regression gate failed: %s" % json.dumps(gate_results, sort_keys=True)
         )
 
-    calibration_scores = [
-        SplitConformal.nonconformity(
-            gbdt.predict_proba(telemetry_vector_from_example(example)),
-            iso.anomaly_score(telemetry_vector_from_example(example)),
-        )
-        for example in calibration_examples
+    calibration_vectors = [
+        telemetry_vector_from_example(example) for example in calibration_examples
     ]
-    conformal = SplitConformal().calibrate(calibration_scores)
+    calibration_vectors.extend(build_noise_calibration_vectors(seed))
+    calibration_scores = [
+        SplitConformal.nonconformity(gbdt.predict_proba(vector), iso.anomaly_score(vector))
+        for vector in calibration_vectors
+    ]
+    scale_index = CANONICAL_FEATURES.index("w2_scale_ms")
+    cusum_index = CANONICAL_FEATURES.index("cusum_score")
+    noise_scores = [
+        SplitConformal.noise_score(vector[scale_index], vector[cusum_index])
+        for vector in calibration_vectors
+    ]
+    conformal = SplitConformal().calibrate(calibration_scores, noise_scores)
     weights["gbdt_forest"] = gbdt.to_dict()
     weights["iso_forest"] = iso.to_dict()
     weights["model_manifest"] = build_model_manifest(
@@ -904,6 +976,7 @@ def train_corpus(
                 },
                 "features": list(CANONICAL_FEATURES),
                 "conformal": conformal,
+                "conformal_calibration": len(calibration_vectors),
             },
         },
         "regression_gate": {

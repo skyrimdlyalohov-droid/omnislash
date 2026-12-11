@@ -1,6 +1,6 @@
 {
   "schema": "omnislash.netem-stress/v1",
-  "generated_at": "2026-12-11T19:30:01Z",
+  "generated_at": "2026-12-11T19:48:43Z",
   "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
   "go": "go version go1.27.5 linux/amd64",
   "noise_mode": "fault-proxy",
@@ -8,16 +8,58 @@
     "alphas": {
       "0.01": {
         "alpha": 0.01,
-        "calibration": 250,
+        "calibration": 346,
         "threshold": 0.9113857865187297
       },
       "0.05": {
         "alpha": 0.05,
-        "calibration": 250,
+        "calibration": 346,
         "threshold": 0.9113857865187297
       }
     },
-    "score": "max(gbdt,iso)"
+    "noise_buckets": {
+      "low_max": 0.5,
+      "mid_max": 2.0
+    },
+    "score": "max(gbdt,iso)",
+    "strata": {
+      "high": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 234,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 234,
+          "threshold": 0.9113857865187297
+        }
+      },
+      "low": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 42,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 42,
+          "threshold": 0.9113857865187297
+        }
+      },
+      "mid": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 70,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 70,
+          "threshold": 0.9113857865187297
+        }
+      }
+    }
   },
   "attempts_per_phase": 6,
   "baseline": {
@@ -25,9 +67,9 @@
     "noise": false,
     "attempts": 6,
     "clean": {
-      "elapsed_seconds": 8.942,
+      "elapsed_seconds": 9.907,
       "daemon_rc": 1,
-      "daemon_stderr_tail": "=loaded path=/tmp/omnislash-netem-m0ejjf_b/baseline/clean/learned_weights.json model_id=934630cf79f9a11e831dab3719311d7a74afeacec9bcd356d2f1a1ae04f95fd8 gbdt_trees=14 iso_trees=32\ntime=2026-12-12T00:29:19.274+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T00:29:19.274+05:00 level=INFO msg=\"startup proxy check finished\" checked=0 healthy=0 failed=0 duration=0s\ntime=2026-12-12T00:29:27.786+05:00 level=WARN msg=\"job finished without success\" job=clean-no-fp attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source      CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.065/0.072/0.000/proxy_noise  2/false       368.000/0.534/0.508  1.151  0/0/0.000       0.000    0.000       H1/0.000   2/1.000/15        -1.508  0.000/0.643  0.031/0.565/false\nerror: job clean-no-fp did not reach its goal\n",
+      "daemon_stderr_tail": "d path=/tmp/omnislash-netem-8_hccw06/baseline/clean/learned_weights.json model_id=934630cf79f9a11e831dab3719311d7a74afeacec9bcd356d2f1a1ae04f95fd8 gbdt_trees=14 iso_trees=32\ntime=2026-12-12T00:47:56.461+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T00:47:56.461+05:00 level=INFO msg=\"startup proxy check finished\" checked=0 healthy=0 failed=0 duration=0s\ntime=2026-12-12T00:48:05.361+05:00 level=WARN msg=\"job finished without success\" job=clean-no-fp attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.462/0.142/0.000/location_shift  2/false       368.000/0.534/0.508  1.610  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/15        -1.507  0.000/1.797  0.031/0.579/false\nerror: job clean-no-fp did not reach its goal\n",
       "metrics": {
         "runs": 6,
         "confirmed": 0,
@@ -36,25 +78,25 @@
         "conformal_pass": 0,
         "recall": 0.0,
         "false_positive_rate": 0.0,
-        "exchanges": 32,
+        "exchanges": 36,
         "first_detection_ms": null,
         "first_detection_requests": null
       },
       "online_loop": {
         "returncode": 0,
         "stderr": "",
-        "offset_before": 85097,
-        "offset_after": 104600,
-        "offset_delta": 19503,
+        "offset_before": 117022,
+        "offset_after": 117022,
+        "offset_delta": 0,
         "global_before": 60,
-        "global_after": 61,
+        "global_after": 60,
         "linucb_arms": 6
       }
     },
     "vulnerable": {
-      "elapsed_seconds": 5.61,
+      "elapsed_seconds": 6.151,
       "daemon_rc": 1,
-      "daemon_stderr_tail": "T192931.584528524Z.http findings=1\ntime=2026-12-12T00:29:32.640+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-m0ejjf_b/baseline/vulnerable/poc/vuln-clte_20261211T192932.640126547Z.http findings=1\ntime=2026-12-12T00:29:33.694+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-m0ejjf_b/baseline/vulnerable/poc/vuln-clte_20261211T192933.694376216Z.http findings=1\ntime=2026-12-12T00:29:33.694+05:00 level=WARN msg=\"job finished without success\" job=vuln-clte attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       344.000/0.607/0.627  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.627  0.000/0.000  0.031/0.584/false\nerror: job vuln-clte did not reach its goal\n",
+      "daemon_stderr_tail": "T194810.267146223Z.http findings=1\ntime=2026-12-12T00:48:11.334+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-8_hccw06/baseline/vulnerable/poc/vuln-clte_20261211T194811.334076580Z.http findings=1\ntime=2026-12-12T00:48:12.406+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-8_hccw06/baseline/vulnerable/poc/vuln-clte_20261211T194812.406366175Z.http findings=1\ntime=2026-12-12T00:48:12.406+05:00 level=WARN msg=\"job finished without success\" job=vuln-clte attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       344.000/0.607/0.627  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.627  0.000/0.000  0.031/0.584/false\nerror: job vuln-clte did not reach its goal\n",
       "metrics": {
         "runs": 6,
         "confirmed": 6,
@@ -64,15 +106,15 @@
         "recall": 1.0,
         "false_positive_rate": 0.0,
         "exchanges": 12,
-        "first_detection_ms": 50.998,
+        "first_detection_ms": 51.401,
         "first_detection_requests": 2
       },
       "online_loop": {
         "returncode": 0,
         "stderr": "",
-        "offset_before": 16220,
-        "offset_after": 19465,
-        "offset_delta": 3245,
+        "offset_before": 19469,
+        "offset_after": 19469,
+        "offset_delta": 0,
         "global_before": 55,
         "global_after": 55,
         "linucb_arms": 1
@@ -84,36 +126,36 @@
     "noise": true,
     "attempts": 6,
     "clean": {
-      "elapsed_seconds": 19.172,
+      "elapsed_seconds": 21.41,
       "daemon_rc": 1,
-      "daemon_stderr_tail": "thy=0 failed=0 duration=0s\ntime=2026-12-12T00:29:43.033+05:00 level=INFO msg=\"PoC exported\" job=clean-no-fp path=/tmp/omnislash-netem-m0ejjf_b/heavy-noise/clean/poc/clean-no-fp_20261211T192943.033096927Z.http findings=1\ntime=2026-12-12T00:29:51.143+05:00 level=INFO msg=\"PoC exported\" job=clean-no-fp path=/tmp/omnislash-netem-m0ejjf_b/heavy-noise/clean/poc/clean-no-fp_20261211T192951.143572384Z.http findings=1\ntime=2026-12-12T00:29:53.187+05:00 level=WARN msg=\"job finished without success\" job=clean-no-fp attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       240.000/0.628/0.810  0.000  0/0/0.000       0.000    0.000       H1/2.000   0/1.000/0         -1.810  0.000/0.000  0.031/0.584/false\nerror: job clean-no-fp did not reach its goal\n",
+      "daemon_stderr_tail": "mnislash-netem-8_hccw06/heavy-noise/clean/learned_weights.json model_id=934630cf79f9a11e831dab3719311d7a74afeacec9bcd356d2f1a1ae04f95fd8 gbdt_trees=14 iso_trees=32\ntime=2026-12-12T00:48:13.838+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T00:48:13.838+05:00 level=INFO msg=\"startup proxy check finished\" checked=0 healthy=0 failed=0 duration=0s\ntime=2026-12-12T00:48:34.876+05:00 level=WARN msg=\"job finished without success\" job=clean-no-fp attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source           CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  61.571/19.794/0.000/location_shift  2/false       360.000/0.529/0.508  14.001  0/0/0.000       0.000    0.000       H1/0.000   2/1.000/15        -1.446  0.292/276.885  0.911/0.569/false\nerror: job clean-no-fp did not reach its goal\n",
       "metrics": {
         "runs": 6,
         "confirmed": 0,
-        "noisy_candidate": 2,
-        "conformal_checked": 2,
-        "conformal_pass": 2,
+        "noisy_candidate": 0,
+        "conformal_checked": 0,
+        "conformal_pass": 0,
         "recall": 0.0,
-        "false_positive_rate": 0.3333,
-        "exchanges": 22,
+        "false_positive_rate": 0.0,
+        "exchanges": 29,
         "first_detection_ms": null,
         "first_detection_requests": null
       },
       "online_loop": {
         "returncode": 0,
         "stderr": "",
-        "offset_before": 80330,
-        "offset_after": 81995,
-        "offset_delta": 1665,
-        "global_before": 62,
-        "global_after": 62,
-        "linucb_arms": 4
+        "offset_before": 81285,
+        "offset_after": 101937,
+        "offset_delta": 20652,
+        "global_before": 59,
+        "global_after": 60,
+        "linucb_arms": 5
       }
     },
     "vulnerable": {
-      "elapsed_seconds": 8.253,
+      "elapsed_seconds": 8.528,
       "daemon_rc": 1,
-      "daemon_stderr_tail": "8.212667699Z.http findings=1\ntime=2026-12-12T00:29:59.622+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-m0ejjf_b/heavy-noise/vulnerable/poc/vuln-clte_20261211T192959.622845840Z.http findings=1\ntime=2026-12-12T00:30:01.446+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-m0ejjf_b/heavy-noise/vulnerable/poc/vuln-clte_20261211T193001.446544732Z.http findings=1\ntime=2026-12-12T00:30:01.446+05:00 level=WARN msg=\"job finished without success\" job=vuln-clte attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       344.000/0.647/0.573  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.573  0.000/0.000  0.031/0.589/false\nerror: job vuln-clte did not reach its goal\n",
+      "daemon_stderr_tail": "0.058751329Z.http findings=1\ntime=2026-12-12T00:48:41.470+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-8_hccw06/heavy-noise/vulnerable/poc/vuln-clte_20261211T194841.470134501Z.http findings=1\ntime=2026-12-12T00:48:43.293+05:00 level=INFO msg=\"PoC exported\" job=vuln-clte path=/tmp/omnislash-netem-8_hccw06/heavy-noise/vulnerable/poc/vuln-clte_20261211T194843.292931672Z.http findings=1\ntime=2026-12-12T00:48:43.293+05:00 level=WARN msg=\"job finished without success\" job=vuln-clte attempts=6 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       344.000/0.647/0.573  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.573  0.000/0.000  0.031/0.589/false\nerror: job vuln-clte did not reach its goal\n",
       "metrics": {
         "runs": 6,
         "confirmed": 6,
@@ -123,15 +165,15 @@
         "recall": 1.0,
         "false_positive_rate": 0.0,
         "exchanges": 14,
-        "first_detection_ms": 380.44,
+        "first_detection_ms": 393.591,
         "first_detection_requests": 2
       },
       "online_loop": {
         "returncode": 0,
         "stderr": "",
-        "offset_before": 16272,
-        "offset_after": 20353,
-        "offset_delta": 4081,
+        "offset_before": 16271,
+        "offset_after": 20351,
+        "offset_delta": 4080,
         "global_before": 55,
         "global_after": 55,
         "linucb_arms": 1

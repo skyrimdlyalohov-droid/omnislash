@@ -259,3 +259,50 @@ func TestMetaMLConformalFlagAndLegacyFallback(t *testing.T) {
 		t.Fatalf("legacy manifest must keep pre-conformal behavior: %+v", result)
 	}
 }
+
+func TestMetaMLMondrianStrataAndStrictTie(t *testing.T) {
+	low := 0.40
+	high := 0.90
+	model := &MetaML{manifest: &ModelManifest{Conformal: &ConformalManifest{
+		Alphas: map[string]ConformalThreshold{
+			"0.01": {Alpha: 0.01, Threshold: &high, Calibration: 10},
+		},
+		NoiseBuckets: &NoiseBuckets{LowMax: 0.5, MidMax: 2.0},
+		Strata: map[string]map[string]ConformalThreshold{
+			"low":  {"0.01": {Alpha: 0.01, Threshold: &low, Calibration: 10}},
+			"high": {"0.01": {Alpha: 0.01, Threshold: &high, Calibration: 10}},
+		},
+	}}}
+	lowResult := model.Run(&omnislash.MathTelemetry{W2ScaleMS: 0.1})
+	if !lowResult.ConformalPass || lowResult.ConformalThreshold != low {
+		t.Fatalf("low stratum result = %+v", lowResult)
+	}
+	highResult := model.Run(&omnislash.MathTelemetry{W2ScaleMS: 7.0})
+	if highResult.ConformalPass || highResult.ConformalThreshold != high {
+		t.Fatalf("high stratum result = %+v", highResult)
+	}
+	tie := 0.5
+	tieModel := &MetaML{manifest: &ModelManifest{Conformal: &ConformalManifest{
+		Alphas: map[string]ConformalThreshold{"0.01": {Alpha: 0.01, Threshold: &tie}},
+	}}}
+	if tieModel.Run(&omnislash.MathTelemetry{}).ConformalPass {
+		t.Fatal("an exact quantile tie must not be a conformal pass")
+	}
+}
+
+func TestMetaMLConformalGatesRawAnomaly(t *testing.T) {
+	high := 0.999
+	model := &MetaML{
+		gbdt: &gbdtForest{BaseLogit: 5, LR: 1, Trees: []*gbdtNode{{Leaf: true, Weight: 1}}},
+		manifest: &ModelManifest{Conformal: &ConformalManifest{
+			Alphas: map[string]ConformalThreshold{"0.01": {Alpha: 0.01, Threshold: &high}},
+		}},
+	}
+	result := model.Run(&omnislash.MathTelemetry{})
+	if result.GBDTProb < 0.99 {
+		t.Fatalf("gbdt fixture = %.4f", result.GBDTProb)
+	}
+	if result.IsAnomaly {
+		t.Fatalf("raw anomaly was not gated by conformal: %+v", result)
+	}
+}

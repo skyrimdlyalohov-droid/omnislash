@@ -67,6 +67,16 @@ class TestSplitConformal(unittest.TestCase):
         self.assertGreater(low, high)
         self.assertGreaterEqual(low, high)
 
+    def test_mondrian_strata_are_exported(self):
+        scores = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+        noise = [0.1, 0.2, 1.0, 1.2, 5.0, 6.0]
+        conformal = SplitConformal().calibrate(scores, noise)
+        self.assertIn("strata", conformal)
+        self.assertIn("low", conformal["strata"])
+        self.assertIn("high", conformal["strata"])
+        self.assertEqual(conformal["noise_buckets"]["low_max"], 0.5)
+        self.assertIn("threshold", conformal["strata"]["high"]["0.01"])
+
     def test_manifest_carries_quantiles_per_alpha(self):
         conformal = SplitConformal().calibrate([0.1, 0.2, 0.3, 0.4, 0.5])
         gbdt = ShallowGBDT(n_estimators=1, max_depth=1, lr=0.15, seed=7)
