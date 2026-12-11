@@ -128,3 +128,27 @@ func TestBizLogicEGraphFailsClosedOutsideScope(t *testing.T) {
 		t.Fatalf("out-of-scope target generated egraph data: %+v", audit)
 	}
 }
+
+func TestBizLogicProbeFindingsPromotesAccessVerdicts(t *testing.T) {
+	findings := bizLogicProbeFindings([]BizLogicFinding{
+		{Kind: "BOLA", Confidence: probe.ConfidenceHigh, Detail: "foreign object leaked", Score: 0.8},
+		{Kind: "BFLA", Confidence: probe.ConfidenceMedium, Detail: "verb mismatch", Score: 0.4},
+	}, &BizLogicBlindOracle{MutualInfo: 0.7, Clusters: 2, Discriminate: true})
+	if len(findings) != 3 {
+		t.Fatalf("findings = %+v, want BOLA, BFLA and blind_403", findings)
+	}
+	byKind := map[string]probe.Finding{}
+	for _, finding := range findings {
+		byKind[finding.Kind] = finding
+	}
+	if byKind["bola"].Confidence != probe.ConfidenceHigh || byKind["bfla"].Confidence != probe.ConfidenceMedium {
+		t.Fatalf("confidence mapping = %+v", byKind)
+	}
+	if byKind["blind_403"].Confidence != probe.ConfidenceHigh {
+		t.Fatalf("blind_403 confidence = %+v", byKind["blind_403"])
+	}
+	encoded, _ := json.Marshal(findings)
+	if strings.Contains(string(encoded), "Authorization") || strings.Contains(string(encoded), "cookie") {
+		t.Fatalf("findings leaked credentials: %s", encoded)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
@@ -163,5 +164,49 @@ func TestLoadConfigDefaultPoCDirNextToLogFile(t *testing.T) {
 	}
 	if want := filepath.Join(dir, "logs", "audit.jsonl"); cfg.LogFile != want {
 		t.Fatalf("LogFile = %q, want %q", cfg.LogFile, want)
+	}
+}
+
+func TestPoCExportBellQueueAndScopeBlock(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testConfig(prefixJob("bell", "metrics.example.test:443"))
+	cfg.PoCDir = dir
+	d, err := New(cfg, &orderExec{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := "GET /queue HTTP/1.1\r\nHost: metrics.example.test\r\n\r\n"
+	res := &probe.Result{
+		Probe:     "smuggle-chain",
+		RawPair:   &probe.RawPair{Clean: raw, Mutated: raw, Minimal: raw, Mutation: "bell"},
+		Exchanges: []probe.Exchange{{Seq: 1, Raw: raw}},
+		Responses: []probe.Response{{Seq: 1, Status: 200}},
+		Findings: []probe.Finding{{
+			Kind: "bell_queue_coupling", Confidence: probe.ConfidenceHigh,
+			Detail: "CHSH S=2.6 tags=A/B", Score: 1,
+		}},
+	}
+	d.maybeExportPoC(&cfg.Jobs[0], res)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.http"))
+	if len(files) != 1 {
+		t.Fatalf("bell PoC files = %v, want one", files)
+	}
+	if err := os.Remove(files[0]); err != nil {
+		t.Fatal(err)
+	}
+
+	scope, err := omnislash.NewScope(omnislash.ScopeConfig{
+		Enabled: true, AllowHosts: []string{"other.test"}, AllowPorts: []int{443},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.ui = omnislash.UIOptions{
+		Scope:  scope,
+		Config: &omnislash.Config{Scope: omnislash.ScopeConfig{Enabled: true, AllowHosts: []string{"other.test"}}},
+	}
+	d.maybeExportPoC(&cfg.Jobs[0], res)
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.http")); len(files) != 0 {
+		t.Fatalf("out-of-scope bell PoC was exported: %v", files)
 	}
 }

@@ -75,7 +75,8 @@ func significantPoCFindings(findings []probe.Finding) []poCFinding {
 		score := poCFindingScore(f)
 		switch f.Kind {
 		case "desync_confirmed", "wcd_cache_poisoned", "cache_poisoned", "idor_entropy_shift",
-			"smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync":
+			"smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync",
+			"bell_queue_coupling", "bola", "bfla", "blind_403":
 		case "combined_weak_shift", "ml_meta_anomaly":
 			if score < 0.5 {
 				continue

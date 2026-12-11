@@ -94,6 +94,12 @@ func (d *Daemon) observeBizLogic(job *JobConfig, res *probe.Result) *BizLogicAud
 		Features: enabledBizLogicFeatures(d.cfg.BizLogic),
 	}
 	defer d.setLatestBizLogic(audit)
+	// The captured bytes already passed the transport scope. This second check
+	// keeps the audit->Finding promotion fail-closed for a job configured with
+	// a host outside the current UI scope.
+	if !d.bizLogicScopeAllows(job) {
+		return audit
+	}
 	if res == nil {
 		return audit
 	}
@@ -151,7 +157,47 @@ func (d *Daemon) observeBizLogic(job *JobConfig, res *probe.Result) *BizLogicAud
 		MutualInfo: blind.MutualInfo, Clusters: blind.Clusters,
 		ShapeGap: blind.ShapeGap, BDMGap: blind.BDMGap, Discriminate: blind.Discriminate,
 	}
+	if res != nil {
+		res.Findings = append(res.Findings, bizLogicProbeFindings(audit.AccessFindings, audit.BlindOracle)...)
+	}
 	return audit
+}
+
+// bizLogicProbeFindings promotes already-solved business-logic anomalies into
+// the standard Finding stream. Details contain object IDs/routes only; tokens
+// and request bodies never enter this function.
+func bizLogicProbeFindings(access []BizLogicFinding, blind *BizLogicBlindOracle) []probe.Finding {
+	out := make([]probe.Finding, 0, len(access)+1)
+	for _, finding := range access {
+		kind := strings.ToLower(strings.TrimSpace(finding.Kind))
+		switch kind {
+		case "bola", "bfla":
+		default:
+			continue
+		}
+		out = append(out, probe.Finding{
+			Kind:       kind,
+			Confidence: finding.Confidence,
+			Detail:     finding.Detail,
+			Score:      finding.Score,
+		})
+	}
+	if blind != nil && blind.Discriminate {
+		confidence := probe.ConfidenceLow
+		switch {
+		case blind.MutualInfo >= 0.60:
+			confidence = probe.ConfidenceHigh
+		case blind.MutualInfo >= 0.30:
+			confidence = probe.ConfidenceMedium
+		}
+		out = append(out, probe.Finding{
+			Kind:       "blind_403",
+			Confidence: confidence,
+			Detail:     fmt.Sprintf("403 oracle separates valid/invalid objects (mi=%.4f clusters=%d)", blind.MutualInfo, blind.Clusters),
+			Score:      blind.MutualInfo,
+		})
+	}
+	return out
 }
 
 // capturedCapsuleExchanges converts already captured responses into the

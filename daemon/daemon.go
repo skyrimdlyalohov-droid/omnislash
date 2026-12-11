@@ -1454,6 +1454,10 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		// record: a promoted meta-ML finding belongs in both the JSONL and the
 		// PoC gate of this same attempt.
 		rec.MathTelemetry = d.observeMath(j, res)
+		// BizLogic findings are appended to res.Findings; run them before the
+		// slice is copied into the audit record so BOLA/BFLA/blind_403 are not
+		// lost between the PoC gate and the JSONL line.
+		rec.BizLogic = d.observeBizLogic(j, res)
 		rec.Findings = res.Findings
 		// The audit line is the only copy that leaves the process. Redact
 		// capsule credentials here; the in-memory Result keeps the real bytes
@@ -1468,7 +1472,6 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		for _, r := range res.Responses {
 			rec.Statuses = append(rec.Statuses, r.Status)
 		}
-		rec.BizLogic = d.observeBizLogic(j, res)
 	}
 	// The orchestrator's sonar sees the same result the audit log records. No
 	// extra dial happens here: latency, NCD and entropy are derived from bytes
@@ -1538,6 +1541,10 @@ var autoPushConfirmedKinds = map[string]bool{
 	"universal_key_confirmed":  true,
 	"upgrade_desync_confirmed": true,
 	"neighbor_shift":           true,
+	"bell_queue_coupling":      true,
+	"bola":                     true,
+	"bfla":                     true,
+	"blind_403":                true,
 }
 
 // autoPushConfirmedKind accepts every high-confidence gadget_* verdict, not
