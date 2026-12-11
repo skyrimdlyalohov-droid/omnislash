@@ -137,12 +137,17 @@ func upsertMetaMLFinding(res *probe.Result, report *omnislash.MathTelemetry,
 	if score >= 0.9 {
 		confidence = probe.ConfidenceHigh
 	}
+	detail := fmt.Sprintf("gbdt=%.6f iso=%.6f w2_source=%s",
+		scores.GBDTProb, scores.ISOAnomaly, report.W2Source)
+	if scores.ConformalAlpha > 0 {
+		detail += fmt.Sprintf(" conformal=%t alpha=%.2f threshold=%.6f",
+			scores.ConformalPass, scores.ConformalAlpha, scores.ConformalThreshold)
+	}
 	finding := probe.Finding{
 		Kind:       "ml_meta_anomaly",
 		Confidence: confidence,
-		Detail: fmt.Sprintf("gbdt=%.6f iso=%.6f w2_source=%s",
-			scores.GBDTProb, scores.ISOAnomaly, report.W2Source),
-		Score: score,
+		Detail:     detail,
+		Score:      score,
 	}
 	for i := range res.Findings {
 		if res.Findings[i].Kind == "ml_meta_anomaly" {

@@ -32,22 +32,35 @@ const (
 // ModelManifest mirrors research/meta_ml.py build_model_manifest. It carries
 // integrity and feature-contract metadata only, never training data.
 type ModelManifest struct {
-	Schema       string   `json:"schema"`
-	ModelID      string   `json:"model_id"`
-	GBDTSHA256   string   `json:"gbdt_sha256"`
-	ISOSHA256    string   `json:"iso_sha256"`
-	GBDTTrees    int      `json:"gbdt_trees"`
-	ISOTrees     int      `json:"iso_trees"`
-	FeatureCount int      `json:"feature_count"`
-	FeatureNames []string `json:"feature_names"`
-	CreatedAt    string   `json:"created_at"`
+	Schema       string                        `json:"schema"`
+	ModelID      string                        `json:"model_id"`
+	GBDTSHA256   string                        `json:"gbdt_sha256"`
+	ISOSHA256    string                        `json:"iso_sha256"`
+	GBDTTrees    int                           `json:"gbdt_trees"`
+	ISOTrees     int                           `json:"iso_trees"`
+	FeatureCount int                           `json:"feature_count"`
+	FeatureNames []string                      `json:"feature_names"`
+	CreatedAt    string                        `json:"created_at"`
+	Conformal    map[string]ConformalThreshold `json:"conformal,omitempty"`
+}
+
+// ConformalThreshold is one Split-Conformal calibration quantile. A nil
+// Threshold means the manifest was written without calibration and inference
+// must keep the pre-conformal behaviour.
+type ConformalThreshold struct {
+	Alpha       float64  `json:"alpha"`
+	Threshold   *float64 `json:"threshold"`
+	Calibration int      `json:"calibration"`
 }
 
 // MetaMLResult holds the computed meta-ML scores.
 type MetaMLResult struct {
-	GBDTProb   float64 `json:"gbdt_prob"`
-	ISOAnomaly float64 `json:"iso_anomaly_score"`
-	IsAnomaly  bool    `json:"is_anomaly"`
+	GBDTProb           float64 `json:"gbdt_prob"`
+	ISOAnomaly         float64 `json:"iso_anomaly_score"`
+	IsAnomaly          bool    `json:"is_anomaly"`
+	ConformalAlpha     float64 `json:"conformal_alpha,omitempty"`
+	ConformalThreshold float64 `json:"conformal_threshold,omitempty"`
+	ConformalPass      bool    `json:"conformal_pass,omitempty"`
 }
 
 // gbdtNode is one explicitly serialised CART node. Splits and leaf weights are
@@ -140,6 +153,10 @@ func (m *MetaML) Summary() map[string]any {
 		summary["iso_trees"] = manifest.ISOTrees
 		summary["feature_count"] = manifest.FeatureCount
 		summary["created_at"] = manifest.CreatedAt
+		if entry, ok := manifest.Conformal["0.01"]; ok && entry.Threshold != nil {
+			summary["conformal_alpha"] = entry.Alpha
+			summary["conformal_threshold"] = *entry.Threshold
+		}
 	}
 	return summary
 }
@@ -394,6 +411,14 @@ func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 	}
 	result.IsAnomaly = (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
 		telemetry.W2Source != "location_shift"
+	if m != nil && m.manifest != nil {
+		if entry, ok := m.manifest.Conformal["0.01"]; ok && entry.Threshold != nil {
+			score := math.Max(result.GBDTProb, result.ISOAnomaly)
+			result.ConformalAlpha = entry.Alpha
+			result.ConformalThreshold = *entry.Threshold
+			result.ConformalPass = score >= result.ConformalThreshold
+		}
+	}
 	return result
 }
 

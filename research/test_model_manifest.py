@@ -15,6 +15,7 @@ from research.meta_ml import (
     IsolationForest,
     MODEL_MANIFEST_SCHEMA,
     ShallowGBDT,
+    SplitConformal,
     build_model_manifest,
 )
 
@@ -56,3 +57,23 @@ class TestModelManifest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestSplitConformal(unittest.TestCase):
+    def test_p_value_is_monotone_in_nonconformity(self):
+        calibration = [0.1, 0.2, 0.3, 0.4, 0.5]
+        low = SplitConformal.p_value(0.15, calibration)
+        high = SplitConformal.p_value(0.45, calibration)
+        self.assertGreater(low, high)
+        self.assertGreaterEqual(low, high)
+
+    def test_manifest_carries_quantiles_per_alpha(self):
+        conformal = SplitConformal().calibrate([0.1, 0.2, 0.3, 0.4, 0.5])
+        gbdt = ShallowGBDT(n_estimators=1, max_depth=1, lr=0.15, seed=7)
+        gbdt.fit([[0.0], [1.0]], [0.0, 1.0])
+        iso = IsolationForest(n_trees=1, subsample=2, seed=7)
+        iso.fit([[0.0], [1.0]])
+        manifest = build_model_manifest(gbdt, iso, conformal=conformal)
+        self.assertIn("conformal", manifest)
+        self.assertIn("0.01", manifest["conformal"]["alphas"])
+        self.assertGreaterEqual(manifest["conformal"]["alphas"]["0.01"]["threshold"], 0.0)

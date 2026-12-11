@@ -241,3 +241,19 @@ func TestMetaMLMissingFileStatus(t *testing.T) {
 		t.Fatalf("status = %s", m.Status())
 	}
 }
+
+func TestMetaMLConformalFlagAndLegacyFallback(t *testing.T) {
+	threshold := 0.20
+	model := &MetaML{manifest: &ModelManifest{Conformal: map[string]ConformalThreshold{
+		"0.01": {Alpha: 0.01, Threshold: &threshold, Calibration: 16},
+	}}}
+	result := model.Run(&omnislash.MathTelemetry{})
+	if result.ConformalAlpha != 0.01 || result.ConformalThreshold != 0.20 || !result.ConformalPass {
+		t.Fatalf("conformal result = %+v, want pass at alpha 0.01", result)
+	}
+	legacy := &MetaML{}
+	result = legacy.Run(&omnislash.MathTelemetry{})
+	if result.ConformalPass || result.ConformalAlpha != 0 {
+		t.Fatalf("legacy manifest must keep pre-conformal behavior: %+v", result)
+	}
+}

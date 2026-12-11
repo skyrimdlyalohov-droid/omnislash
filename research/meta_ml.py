@@ -75,6 +75,48 @@ def _c_scale(n: int) -> float:
     return value if value > 0.0 else 1.0
 
 
+class SplitConformal:
+    """Stdlib split-conformal calibration over the meta-ML anomaly score.
+
+    Nonconformity is ``max(gbdt_prob, iso_anomaly_score)``: a higher score is
+    more anomalous. The manifest stores only the upper quantile per alpha, so
+    inference can answer the flag question without shipping calibration rows.
+    """
+
+    def __init__(self, alphas: Sequence[float] = (0.01, 0.05)) -> None:
+        self.alphas = tuple(sorted({float(a) for a in alphas if 0.0 < float(a) < 1.0}))
+
+    @staticmethod
+    def nonconformity(gbdt_prob: float, iso_score: float) -> float:
+        return max(float(gbdt_prob), float(iso_score))
+
+    def calibrate(self, scores: Sequence[float]) -> Dict[str, Any]:
+        ordered = sorted(float(score) for score in scores)
+        size = len(ordered)
+        thresholds: Dict[str, Any] = {}
+        for alpha in self.alphas:
+            if size == 0:
+                quantile = None
+            else:
+                index = int(math.ceil((size + 1) * (1.0 - alpha))) - 1
+                index = max(0, min(size - 1, index))
+                quantile = ordered[index]
+            thresholds[str(alpha)] = {
+                "alpha": float(alpha),
+                "threshold": quantile,
+                "calibration": size,
+            }
+        return {"score": "max(gbdt,iso)", "alphas": thresholds}
+
+    @staticmethod
+    def p_value(score: float, calibration_scores: Sequence[float]) -> float:
+        values = list(calibration_scores)
+        if not values:
+            return 1.0
+        at_least = sum(1 for value in values if value >= score)
+        return (1.0 + at_least) / (len(values) + 1.0)
+
+
 class ShallowGBDT:
     """Gradient boosting of shallow CART regression trees for binary log-loss."""
 
@@ -486,7 +528,8 @@ def _canonical_model_bytes(value: Any) -> bytes:
 
 
 def build_model_manifest(
-    gbdt: ShallowGBDT, iso: IsolationForest, created_at: Optional[str] = None
+    gbdt: ShallowGBDT, iso: IsolationForest, created_at: Optional[str] = None,
+    conformal: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Build the integrity manifest shared with the Go loader.
 
@@ -514,4 +557,5 @@ def build_model_manifest(
         "feature_names": list(FEATURE_NAMES),
         "created_at": created_at
         or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        **({"conformal": conformal} if conformal else {}),
     }

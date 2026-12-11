@@ -43,6 +43,7 @@ try:
         IsolationForest,
         RegressionGate,
         ShallowGBDT,
+        SplitConformal,
         build_model_manifest,
         extract_telemetry_features,
         load_gbdt,
@@ -57,6 +58,7 @@ except ImportError:  # pragma: no cover - direct script execution
         IsolationForest,
         RegressionGate,
         ShallowGBDT,
+        SplitConformal,
         build_model_manifest,
         extract_telemetry_features,
         load_gbdt,
@@ -86,6 +88,7 @@ try:
         examples_from_training_jsonl,
         feature_key,
         save_weights,
+        split_by_host,
     )
 except ImportError:  # pragma: no cover - direct script execution
     from offline_primitives import (  # type: ignore
@@ -106,6 +109,7 @@ except ImportError:  # pragma: no cover - direct script execution
         examples_from_training_jsonl,
         feature_key,
         save_weights,
+        split_by_host,
     )
 
 SCHEMA = "omnislash.train-corpus/v1"
@@ -759,8 +763,15 @@ def train_corpus(
     )
 
     # --- Meta-ML: GBDT + Isolation Forest over 18 math telemetry features ---
-    X = [telemetry_vector_from_example(example) for example in combined]
-    y = [float(example.label) for example in combined]
+    # Split-conformal calibration is host-isolated: the calibration hosts never
+    # appear in the fit, so the quantile is not in-sample optimism.
+    train_examples, calibration_examples, _ = split_by_host(combined, holdout)
+    if not train_examples:
+        train_examples = list(combined)
+    if not calibration_examples:
+        calibration_examples = list(combined[-max(1, len(combined) // 5):])
+    X = [telemetry_vector_from_example(example) for example in train_examples]
+    y = [float(example.label) for example in train_examples]
     gbdt = ShallowGBDT(n_estimators=14, max_depth=3, lr=0.15, seed=seed)
     gbdt.fit(X, y)
     iso = IsolationForest(n_trees=32, subsample=64, seed=seed)
@@ -786,10 +797,18 @@ def train_corpus(
             "regression gate failed: %s" % json.dumps(gate_results, sort_keys=True)
         )
 
+    calibration_scores = [
+        SplitConformal.nonconformity(
+            gbdt.predict_proba(telemetry_vector_from_example(example)),
+            iso.anomaly_score(telemetry_vector_from_example(example)),
+        )
+        for example in calibration_examples
+    ]
+    conformal = SplitConformal().calibrate(calibration_scores)
     weights["gbdt_forest"] = gbdt.to_dict()
     weights["iso_forest"] = iso.to_dict()
     weights["model_manifest"] = build_model_manifest(
-        gbdt, iso, created_at=DETERMINISTIC_TIMESTAMP
+        gbdt, iso, created_at=DETERMINISTIC_TIMESTAMP, conformal=conformal
     )
 
     mps, mps_updates = fit_mps(combined, seed=seed)
@@ -884,6 +903,7 @@ def train_corpus(
                     "trees": len(iso.trees),
                 },
                 "features": list(CANONICAL_FEATURES),
+                "conformal": conformal,
             },
         },
         "regression_gate": {
