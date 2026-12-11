@@ -48,6 +48,47 @@ func (d *Dialer) TargetCooling(host string) (time.Time, bool) {
 	return d.pool.TargetCooling(host)
 }
 
+// SupportsUDP reports whether the pool has at least one UDP-capable exit.
+func (d *Dialer) SupportsUDP() bool {
+	return d != nil && d.pool != nil && d.pool.SupportsUDP()
+}
+
+// ProxyByLabel resolves a redacted label back to the pool entry.
+func (d *Dialer) ProxyByLabel(label string) (*Proxy, bool) {
+	if d == nil || d.pool == nil || label == "" {
+		return nil, false
+	}
+	return d.pool.ProxyByLabel(label)
+}
+
+// RecordTargetStatus feeds one probe response into the target cooldown and the
+// global safety breaker. Probes call it so safety is not limited to the HTTP
+// transport stack.
+func (d *Dialer) RecordTargetStatus(host string, pr *Proxy, status int) {
+	if d == nil || d.pool == nil || status <= 0 {
+		return
+	}
+	d.pool.RecordTargetStatus(host, pr, status)
+}
+
+// TargetBlockStatus reports whether status is one of the configured block
+// statuses for target cooling.
+func (d *Dialer) TargetBlockStatus(status int) bool {
+	if d == nil || d.pool == nil {
+		return false
+	}
+	cfg := d.pool.cfg.Safety.TargetCooldown
+	if !cfg.Enabled {
+		return false
+	}
+	for _, code := range cfg.Statuses {
+		if code == status {
+			return true
+		}
+	}
+	return false
+}
+
 // NewDialer creates a dialer for pool.
 func NewDialer(pool *Pool, logger *slog.Logger) *Dialer {
 	if logger == nil {

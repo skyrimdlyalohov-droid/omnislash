@@ -40,8 +40,13 @@ type Runner struct {
 	Warmer *omnislash.TunnelWarmer
 
 	// ProxyRetries is the number of transparent retries after a proxy-only
-	// transport failure. Zero means two retries (three total attempts).
+	// transport failure. Zero means three retries (four total attempts).
 	ProxyRetries int
+
+	// SniperOnly pins every session to the SniperTier reserve. It is used for
+	// cross-exit confirmation, where the second run must not use the same
+	// Infantry exit as the first.
+	SniperOnly bool
 
 	// MaxResponseBytes bounds the bytes a probe may read from one connection.
 	// Exceeding it returns ErrResponseTooLarge; the response is never truncated
@@ -247,6 +252,7 @@ func (r *Runner) runOnce(ctx context.Context, target Target, p Probe, exclude []
 		}
 		return runErr
 	})
+	RecordTargetSafety(r.Dialer, target, used, out)
 	return out, used, err
 }
 
@@ -308,9 +314,12 @@ func (r *Runner) newSession(target Target, exclude []*omnislash.Proxy) (*omnisla
 		session *omnislash.Session
 		err     error
 	)
-	if len(exclude) == 0 {
+	switch {
+	case r.SniperOnly:
+		session, err = r.Dialer.NewSniperSessionExcluding(ttl, exclude)
+	case len(exclude) == 0:
 		session, err = r.Dialer.NewSession(ttl)
-	} else {
+	default:
 		session, err = r.Dialer.NewSessionExcluding(ttl, exclude)
 	}
 	if err != nil {

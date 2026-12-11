@@ -640,6 +640,14 @@ func (p *Pool) Stats() Stats {
 }
 
 func (p *Pool) pick(exclude map[*Proxy]struct{}, key string) (*Proxy, error) {
+	return p.pickFiltered(exclude, key, nil)
+}
+
+// pickFiltered applies the configured strategy to a capability-filtered
+// subset. allow == nil keeps the historical behaviour, including sticky
+// affinity; a filter disables sticky because a cached entry may not satisfy
+// the requested capability.
+func (p *Pool) pickFiltered(exclude map[*Proxy]struct{}, key string, allow func(*Proxy) bool) (*Proxy, error) {
 	if p.closed.Load() {
 		return nil, ErrPoolClosed
 	}
@@ -648,9 +656,23 @@ func (p *Pool) pick(exclude map[*Proxy]struct{}, key string) (*Proxy, error) {
 	if n == 0 {
 		return nil, ErrNoProxyAvailable
 	}
+	if allow != nil {
+		// snapshot() returns the pool's backing slice, so never filter in
+		// place: that would overwrite the pool with the filtered subset.
+		filtered := make([]*Proxy, 0, len(proxies))
+		for _, pr := range proxies {
+			if allow(pr) {
+				filtered = append(filtered, pr)
+			}
+		}
+		proxies = filtered
+		if len(proxies) == 0 {
+			return nil, fmt.Errorf("%w (%d total, %d excluded, 0 matched)", ErrNoProxyAvailable, n, len(exclude))
+		}
+	}
 	now := p.now()
 
-	if p.cfg.Strategy == StrategySticky && key != "" {
+	if allow == nil && p.cfg.Strategy == StrategySticky && key != "" {
 		p.stickyMu.Lock()
 		if e, ok := p.sticky[key]; ok {
 			if now.Before(e.expires) && !inSet(exclude, e.proxy) && e.proxy.available(now) {
@@ -677,10 +699,10 @@ func (p *Pool) pick(exclude map[*Proxy]struct{}, key string) (*Proxy, error) {
 		chosen = p.pickRoundRobin(proxies, now, exclude)
 	}
 	if chosen == nil {
-		return nil, fmt.Errorf("%w (%d total, %d excluded)", ErrNoProxyAvailable, n, len(exclude))
+		return nil, fmt.Errorf("%w (%d total, %d excluded, %d matched)", ErrNoProxyAvailable, n, len(exclude), len(proxies))
 	}
 
-	if p.cfg.Strategy == StrategySticky && key != "" {
+	if allow == nil && p.cfg.Strategy == StrategySticky && key != "" {
 		p.stickyMu.Lock()
 		if len(p.sticky) >= maxStickyEntries {
 			for k, e := range p.sticky {
@@ -868,37 +890,34 @@ func (p *Pool) AcquireSniper(ctx context.Context) (*Proxy, error) {
 	if err := p.Allow(); err != nil {
 		return nil, err
 	}
-	now := p.now()
-	var candidates []*Proxy
-	for _, pr := range p.snapshot() {
-		if !pr.available(now) {
-			continue
-		}
-		if pr.tierLocked(now) != TierSniper {
-			continue
-		}
-		candidates = append(candidates, pr)
-	}
-	if len(candidates) == 0 {
+	chosen, err := p.pickSniper(nil)
+	if err != nil || chosen == nil {
 		return nil, ErrNoSniper
 	}
-	var chosen *Proxy
-	switch p.cfg.Strategy {
-	case StrategyRandom:
-		chosen = p.pickRandom(candidates, now, nil)
-	case StrategyLeastUsed:
-		chosen = p.pickLeastUsed(candidates, now, nil)
-	case StrategyLatencyAware:
-		chosen = p.pickLatencyAware(candidates, now, nil)
-	case StrategyThompson:
-		chosen = p.pickThompson(candidates, now, nil)
-	default:
-		chosen = p.pickRoundRobin(candidates, now, nil)
-	}
-	if chosen == nil {
+	return chosen, nil
+}
+
+// pickSniper selects from SniperTier only. It does not spend a global token:
+// the pinned session charges the real dial exactly once.
+func (p *Pool) pickSniper(exclude map[*Proxy]struct{}) (*Proxy, error) {
+	return p.pickSniperFiltered(exclude, nil)
+}
+
+// pickSniperUDP selects a SniperTier proxy that also passed UDP ASSOCIATE.
+func (p *Pool) pickSniperUDP(exclude map[*Proxy]struct{}) (*Proxy, error) {
+	return p.pickSniperFiltered(exclude, func(pr *Proxy) bool { return pr.SupportsUDP() })
+}
+
+func (p *Pool) pickSniperFiltered(exclude map[*Proxy]struct{}, allow func(*Proxy) bool) (*Proxy, error) {
+	chosen, err := p.pickFiltered(exclude, "", func(pr *Proxy) bool {
+		if pr.tierLocked(p.now()) != TierSniper {
+			return false
+		}
+		return allow == nil || allow(pr)
+	})
+	if err != nil || chosen == nil {
 		return nil, ErrNoSniper
 	}
-	chosen.uses.Add(1)
 	return chosen, nil
 }
 

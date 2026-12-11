@@ -58,6 +58,79 @@ func (d *Dialer) NewSessionExcluding(ttl time.Duration, exclude []*Proxy) (*Sess
 }
 
 func (d *Dialer) newSession(ttl time.Duration, exclude []*Proxy) (*Session, error) {
+	return d.newSessionFiltered(ttl, exclude, nil)
+}
+
+// NewUDPSession pins a proxy that passed RFC 1928 UDP ASSOCIATE. It is the
+// explicit capability gate for H3: a TCP-only pool returns ErrNoUDPProxy
+// instead of silently attempting a datagram through a stream proxy.
+func (d *Dialer) NewUDPSession(ttl time.Duration) (*Session, error) {
+	if d == nil || d.pool == nil {
+		return nil, fmt.Errorf("omnislash: nil dialer or pool")
+	}
+	if ttl <= 0 {
+		return nil, fmt.Errorf("omnislash: session ttl must be > 0")
+	}
+	if d.pool.closed.Load() {
+		return nil, ErrPoolClosed
+	}
+	if !d.pool.SupportsUDP() {
+		return nil, ErrNoUDPProxy
+	}
+	return d.newSessionFiltered(ttl, nil, func(pr *Proxy) bool { return pr.SupportsUDP() })
+}
+
+// NewSniperSessionExcluding pins one SniperTier exit that is not in exclude.
+// The exclusion keeps cross-exit confirmation on a different egress address.
+func (d *Dialer) NewSniperSessionExcluding(ttl time.Duration, exclude []*Proxy) (*Session, error) {
+	if d == nil || d.pool == nil {
+		return nil, fmt.Errorf("omnislash: nil dialer or pool")
+	}
+	if ttl <= 0 {
+		return nil, fmt.Errorf("omnislash: session ttl must be > 0")
+	}
+	if d.pool.closed.Load() {
+		return nil, ErrPoolClosed
+	}
+	pr, err := d.pool.pickSniper(blockedProxySet(exclude))
+	if err != nil || pr == nil {
+		return nil, ErrNoSniper
+	}
+	return d.pinnedSession(pr, ttl), nil
+}
+
+// NewSniperUDPSessionExcluding is the H3 counterpart: SniperTier and UDP.
+func (d *Dialer) NewSniperUDPSessionExcluding(ttl time.Duration, exclude []*Proxy) (*Session, error) {
+	if d == nil || d.pool == nil {
+		return nil, fmt.Errorf("omnislash: nil dialer or pool")
+	}
+	if ttl <= 0 {
+		return nil, fmt.Errorf("omnislash: session ttl must be > 0")
+	}
+	if d.pool.closed.Load() {
+		return nil, ErrPoolClosed
+	}
+	pr, err := d.pool.pickSniperUDP(blockedProxySet(exclude))
+	if err != nil || pr == nil {
+		return nil, ErrNoSniper
+	}
+	return d.pinnedSession(pr, ttl), nil
+}
+
+func blockedProxySet(exclude []*Proxy) map[*Proxy]struct{} {
+	if len(exclude) == 0 {
+		return nil
+	}
+	blocked := make(map[*Proxy]struct{}, len(exclude))
+	for _, node := range exclude {
+		if node != nil {
+			blocked[node] = struct{}{}
+		}
+	}
+	return blocked
+}
+
+func (d *Dialer) newSessionFiltered(ttl time.Duration, exclude []*Proxy, allow func(*Proxy) bool) (*Session, error) {
 	if d == nil || d.pool == nil {
 		return nil, fmt.Errorf("omnislash: nil dialer or pool")
 	}
@@ -69,30 +142,33 @@ func (d *Dialer) newSession(ttl time.Duration, exclude []*Proxy) (*Session, erro
 	}
 	var pr *Proxy
 	var err error
-	if len(exclude) == 0 {
+	switch {
+	case allow != nil:
+		pr, err = d.pool.pickFiltered(blockedProxySet(exclude), "", allow)
+	case len(exclude) == 0:
 		pr, err = d.pool.pick(nil, "")
-	} else {
-		blocked := make(map[*Proxy]struct{}, len(exclude))
-		for _, node := range exclude {
-			if node != nil {
-				blocked[node] = struct{}{}
-			}
-		}
+	default:
 		// Fastest healthy node first: latency-aware selection is the whole
 		// point of rotating after "no response", not another random draw.
-		pr = d.pool.pickLatencyAware(d.pool.snapshot(), d.pool.now(), blocked)
+		pr = d.pool.pickLatencyAware(d.pool.snapshot(), d.pool.now(), blockedProxySet(exclude))
 		if pr != nil {
 			pr.uses.Add(1)
 		} else {
-			pr, err = d.pool.pick(blocked, "")
+			pr, err = d.pool.pick(blockedProxySet(exclude), "")
 		}
 	}
 	if err != nil {
-		if !d.pool.cfg.AllowDirect {
+		// A capability-filtered session (UDP) must never degrade to direct
+		// egress: that would silently move an H3 datagram off the proxy.
+		if allow != nil || !d.pool.cfg.AllowDirect {
 			return nil, fmt.Errorf("omnislash: create session: %w", err)
 		}
 		pr = nil
 	}
+	return d.pinnedSession(pr, ttl), nil
+}
+
+func (d *Dialer) pinnedSession(pr *Proxy, ttl time.Duration) *Session {
 	now := d.pool.now()
 	s := &Session{
 		dialer:  d,
@@ -106,7 +182,7 @@ func (d *Dialer) newSession(ttl time.Duration, exclude []*Proxy) (*Session, erro
 		s.fingerprint = id
 		s.fingerprintName = fingerprintName(id)
 	}
-	return s, nil
+	return s
 }
 
 // Proxy returns the pinned proxy, or nil for a direct-egress session. Its

@@ -579,7 +579,9 @@ func (s *Scraper) validateAll(ctx context.Context, candidates []*Proxy) ([]*Prox
 			continue
 		}
 		r.pr.setEgress(r.res.EgressIP, r.res.Latency)
-		r.pr.markSuccess(s.now(), r.res.Latency)
+		// See Validator.ValidateBatch: validation wall time is not an admission
+		// latency sample, and including it makes SniperTier unreachable.
+		r.pr.markSuccess(s.now(), 0)
 		accepted = append(accepted, r.pr)
 	}
 	return accepted, rejected

@@ -246,7 +246,39 @@ func attributionOf(conn net.Conn) Attribution {
 	if !ok || pr == nil {
 		return Attribution{}
 	}
-	return Attribution{Proxy: pr.Label(), ExitIP: pr.EgressIP(), Verified: true}
+	exitIP := pr.EgressIP()
+	// Verified means the exit address itself was observed by admission, not
+	// merely that a proxy object carried the socket. A file-loaded pool that
+	// skipped admission honestly reports verified=false.
+	return Attribution{Proxy: pr.Label(), ExitIP: exitIP, Verified: exitIP != ""}
+}
+
+// RecordTargetSafety feeds the attempt's response status into the pool safety
+// layer. One call per attempt: a configured block status wins over the final
+// status so a 429 followed by a 200 still counts as a block event.
+func RecordTargetSafety(d *omnislash.Dialer, target Target, pr *omnislash.Proxy, res *Result) {
+	if d == nil || res == nil || len(res.Responses) == 0 {
+		return
+	}
+	host := target.Host
+	if host == "" {
+		if h, _, err := net.SplitHostPort(target.Addr); err == nil {
+			host = h
+		}
+	}
+	if host == "" {
+		return
+	}
+	status := 0
+	for _, r := range res.Responses {
+		if d.TargetBlockStatus(r.Status) {
+			status = r.Status
+		}
+	}
+	if status == 0 {
+		status = res.Responses[len(res.Responses)-1].Status
+	}
+	d.RecordTargetStatus(host, pr, status)
 }
 
 func (r *Result) addWrite(seq int, raw []byte, at time.Duration, took time.Duration) {

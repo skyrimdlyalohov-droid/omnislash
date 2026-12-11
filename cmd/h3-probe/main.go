@@ -107,7 +107,8 @@ func main() {
 	res, err := runner.ExecutePacket(ctx, probe.Target{Addr: *addr, Host: *host, Path: *path}, packetDialer)
 	if session != nil {
 		if pr := session.Proxy(); pr != nil {
-			res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: pr.EgressIP(), Verified: true}
+			exitIP := pr.EgressIP()
+			res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: exitIP, Verified: exitIP != ""}
 		}
 	}
 	if err != nil {

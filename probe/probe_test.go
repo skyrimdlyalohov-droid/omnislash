@@ -293,7 +293,7 @@ func TestAttributionFromConnection(t *testing.T) {
 	pr := &omnislash.Proxy{Scheme: "http", Addr: "203.0.113.7:8080"}
 	conn := proxyConn{Conn: mustDial(t, addr), proxy: pr}
 	got := attributionOf(conn)
-	if !got.Verified || got.Proxy != "http://203.0.113.7:8080" {
+	if got.Verified || got.Proxy != "http://203.0.113.7:8080" {
 		t.Fatalf("attribution = %+v", got)
 	}
 	if got.ExitIP != "" {
@@ -308,7 +308,7 @@ func TestAttributionUnwrapsTLS(t *testing.T) {
 	pr := &omnislash.Proxy{Scheme: "socks5", Addr: "198.51.100.9:1080"}
 	raw := proxyConn{Conn: mustDial(t, addr), proxy: pr}
 	tc := tls.Client(raw, &tls.Config{InsecureSkipVerify: true})
-	if got := attributionOf(tc); !got.Verified || got.Proxy != "socks5://198.51.100.9:1080" {
+	if got := attributionOf(tc); got.Verified || got.Proxy != "socks5://198.51.100.9:1080" {
 		t.Fatalf("TLS attribution = %+v", got)
 	}
 }

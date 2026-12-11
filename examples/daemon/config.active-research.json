@@ -14,6 +14,29 @@
     "dns_cache_ttl": "5m",
     "dns_timeout": "3s"
   },
+  "scraper": {
+    "validation": {
+      "enabled": true,
+      "mode": "connect",
+      "canary_urls": ["https://api.ipify.org", "https://ifconfig.me/ip"],
+      "real_ip_url": "https://api.ipify.org",
+      "require_same_egress_ip": true,
+      "require_distinct_from_real_ip": true,
+      "min_canaries": 2,
+      "timeout": "12s",
+      "concurrency": 32,
+      "attempts": 2,
+      "admission": {
+        "enabled": true,
+        "tls_canary_url": "https://www.cloudflare.com/cdn-cgi/trace",
+        "hold": "1s",
+        "echo_bytes": 256,
+        "samples": 2,
+        "timeout": "10s",
+        "tls_skip_verify": false
+      }
+    }
+  },
   "health": {
     "enabled": true,
     "startup_check": true,

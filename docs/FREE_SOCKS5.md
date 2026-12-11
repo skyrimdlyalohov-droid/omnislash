@@ -39,8 +39,14 @@ later returned only one. Re-run the audit before a real batch.
 - `socks5://...` — TCP-only; eligible for H1/H2.
 - `socks5+udp://...` — TCP + UDP; eligible for H3.
 
-If an `h3-cl` job runs against a pool with no `socks5+udp` proxy, the job is
-recorded as:
+A file is external input. In `trust_tier=strict` the daemon runs
+`Validator.ValidateBatch` on every file-loaded proxy at startup; if
+`scraper.validation.enabled` is false the daemon refuses to start. A file that
+did not pass admission never reaches a probe.
+
+H3 selects the UDP capability explicitly: it cannot pin a `socks5://` proxy and
+then skip. If an `h3-cl` job runs against a pool with no `socks5+udp` proxy, the
+job is recorded as:
 
 ```json
 {"job":"h3-skip","success":false,
@@ -56,7 +62,7 @@ With a `socks5+udp://` proxy the same job runs:
 
 ```json
 {"job":"h3-skip","success":true,"outcome":"Target Response",
- "attribution":{"proxy":"socks5+udp://127.0.0.1:1080","verified":true},
+ "attribution":{"proxy":"socks5+udp://127.0.0.1:1080","verified":false},
  "findings":[{"kind":"h3_cl_desync","confidence":"high"},
              {"kind":"h3_cl_desync","confidence":"high"},
              {"kind":"h3_te_desync","confidence":"high"}]}
@@ -64,3 +70,13 @@ With a `socks5+udp://` proxy the same job runs:
 
 The local `brook` SOCKS5 relay is used for the lab; public free SOCKS5 proxies
 must be re-audited and are not a substitute for a paid, stable UDP pool.
+
+`attribution.verified` now means the exit address was observed by admission,
+not merely that a proxy object carried the socket. A lab relay loaded without
+admission therefore reports `verified:false` even when the probe succeeded.
+
+## Gate
+
+`bash scripts/regression-gate.sh <label>` runs build, vet, gofmt, staticcheck,
+`go test ./...`, `go test -race ./...`, the python-runtime check, the OSINT and
+research suites, and records the weights hash under `benchdata/gate/<label>/`.

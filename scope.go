@@ -193,7 +193,9 @@ func (s *Scope) CheckTarget(ctx context.Context, target string) (string, error) 
 	}
 	// Always resolve locally so a proxy cannot rebind an approved hostname to a
 	// private address. resolve_locally additionally pins the first validated IP
-	// as the CONNECT target.
+	// as the CONNECT target. This is a deliberate anti-rebinding trade-off:
+	// even with resolve_locally=false the operator's resolver sees the target
+	// name, and there is no remote-DNS mode.
 	ips, err := s.resolve(ctx, host)
 	if err != nil {
 		return "", fmt.Errorf("scope: resolve %q: %w", host, err)

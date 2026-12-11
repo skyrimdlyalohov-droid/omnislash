@@ -49,6 +49,12 @@ type targetCooler interface {
 	TargetCooling(host string) (time.Time, bool)
 }
 
+// crossExitConfirmer re-runs a high-confidence probe on a different SniperTier
+// exit. Test executors may omit it; a missing sniper is not a failure.
+type crossExitConfirmer interface {
+	Confirm(ctx context.Context, target probe.Target, p probe.Probe, tlsMode, primaryLabel string) (*probe.Result, error)
+}
+
 // JobState is the runtime view of one job.
 type JobState struct {
 	Name        string    `json:"name"`
@@ -864,6 +870,7 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 			return Outcome{Job: j.Name, Result: last, Err: err}
 		}
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
+		res = d.confirmCrossExit(ctx, &attemptJob, target, res, err)
 		success := jobSucceeded(&attemptJob, res, err)
 		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
 		d.maybeExportPoC(&attemptJob, res)
@@ -884,6 +891,92 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 	}
 	d.log.Warn("job finished without success", "job", j.Name, "attempts", attempts, "error", lastErr)
 	return Outcome{Job: j.Name, Result: last, Err: lastErr}
+}
+
+// confirmCrossExit re-runs a high-confidence finding on a different SniperTier
+// exit. A missing sniper reserve is skipped, never treated as a failed probe.
+// Only a successful second run that lacks the finding downgrades the verdict;
+// a transport error on the confirmer proves nothing about the target.
+func (d *Daemon) confirmCrossExit(ctx context.Context, j *JobConfig, target probe.Target, res *probe.Result, runErr error) *probe.Result {
+	if d == nil || res == nil || runErr != nil || !hasHighFinding(res) {
+		return res
+	}
+	confirmer, ok := d.exec.(crossExitConfirmer)
+	if !ok {
+		return res
+	}
+	primary := res.Attribution.Proxy
+	if primary == "" {
+		// Without a primary label the second run cannot be guaranteed to use
+		// a different exit, so it would not be a cross-exit confirmation.
+		return res
+	}
+	// Rebuild the probe: the first run may have mutated probe state. One
+	// attempt is enough for a confirmation and keeps the second exit cheap.
+	confirmJob := *j
+	confirmJob.Attempts = 1
+	confirmJob.CEGIS = false
+	confirmationProbe, err := buildProbe(&confirmJob)
+	if err != nil {
+		return res
+	}
+	cres, err := confirmer.Confirm(ctx, target, confirmationProbe, j.tlsMode(), primary)
+	if err != nil {
+		if errors.Is(err, omnislash.ErrNoSniper) {
+			d.log.Debug("cross-exit confirmation skipped: no sniper reserve", "job", j.Name)
+			return res
+		}
+		d.log.Warn("cross-exit confirmation failed; keeping the primary verdict", "job", j.Name, "error", err)
+		return res
+	}
+	confirmed := highFindingKinds(cres)
+	downgraded := false
+	for i := range res.Findings {
+		if res.Findings[i].Confidence != probe.ConfidenceHigh {
+			continue
+		}
+		if _, ok := confirmed[res.Findings[i].Kind]; ok {
+			continue
+		}
+		res.Findings[i].Confidence = probe.ConfidenceMedium
+		downgraded = true
+	}
+	if downgraded {
+		res.Findings = append(res.Findings, probe.Finding{
+			Kind:       "cross_exit_unconfirmed",
+			Confidence: probe.ConfidenceLow,
+			Detail:     "high-confidence finding did not reproduce on a second SniperTier exit",
+		})
+		d.log.Warn("cross-exit confirmation did not reproduce every finding", "job", j.Name)
+	} else {
+		d.log.Info("cross-exit confirmation reproduced the finding", "job", j.Name)
+	}
+	return res
+}
+
+func hasHighFinding(res *probe.Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		if f.Confidence == probe.ConfidenceHigh {
+			return true
+		}
+	}
+	return false
+}
+
+func highFindingKinds(res *probe.Result) map[string]struct{} {
+	kinds := make(map[string]struct{})
+	if res == nil {
+		return kinds
+	}
+	for _, f := range res.Findings {
+		if f.Confidence == probe.ConfidenceHigh {
+			kinds[f.Kind] = struct{}{}
+		}
+	}
+	return kinds
 }
 
 // explorationRoll is decided once per attempt. Both ranking stages consume the
@@ -1918,8 +2011,14 @@ func (s *RunnerSet) runH3(ctx context.Context, target probe.Target, p *probe.H3C
 	if s == nil || s.dialer == nil {
 		return nil, errors.New("daemon: no dialer for h3")
 	}
-	session, err := s.dialer.NewSession(2 * time.Minute)
+	if !s.dialer.SupportsUDP() {
+		return nil, probe.ErrNoUDPProxy
+	}
+	session, err := s.dialer.NewUDPSession(2 * time.Minute)
 	if err != nil {
+		if errors.Is(err, omnislash.ErrNoUDPProxy) {
+			return nil, probe.ErrNoUDPProxy
+		}
 		return nil, err
 	}
 	defer session.Close()
@@ -1929,9 +2028,62 @@ func (s *RunnerSet) runH3(ctx context.Context, target probe.Target, p *probe.H3C
 	}
 	res, err := p.ExecutePacket(ctx, target, session)
 	if res != nil {
-		res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: pr.EgressIP(), Verified: true}
+		probe.RecordTargetSafety(s.dialer, target, pr, res)
+		exitIP := pr.EgressIP()
+		res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: exitIP, Verified: exitIP != ""}
 	}
 	return res, err
+}
+
+// Confirm re-runs a probe on a different SniperTier exit. It is called only
+// for high-confidence findings, so a missing sniper reserve never changes a
+// normal attempt. ErrNoSniper means "cannot confirm on a second exit", not a
+// proxy failure.
+func (s *RunnerSet) Confirm(ctx context.Context, target probe.Target, p probe.Probe, tlsMode, primaryLabel string) (*probe.Result, error) {
+	if s == nil || s.dialer == nil || p == nil {
+		return nil, errors.New("daemon: no cross-exit confirmer")
+	}
+	var exclude []*omnislash.Proxy
+	if pr, ok := s.dialer.ProxyByLabel(primaryLabel); ok {
+		exclude = append(exclude, pr)
+	}
+	if hp, ok := p.(*probe.H3CLProbe); ok {
+		session, err := s.dialer.NewSniperUDPSessionExcluding(2*time.Minute, exclude)
+		if err != nil {
+			return nil, err
+		}
+		defer session.Close()
+		pr := session.Proxy()
+		if pr == nil || !pr.SupportsUDP() {
+			return nil, omnislash.ErrNoSniper
+		}
+		res, err := hp.ExecutePacket(ctx, target, session)
+		if res != nil {
+			probe.RecordTargetSafety(s.dialer, target, pr, res)
+			exitIP := pr.EgressIP()
+			res.Attribution = probe.Attribution{Proxy: pr.Label(), ExitIP: exitIP, Verified: exitIP != ""}
+		}
+		return res, err
+	}
+	r := s.runnerFor(tlsMode)
+	if r == nil {
+		return nil, errors.New("daemon: no runner for tls mode")
+	}
+	clone := *r
+	clone.SniperOnly = true
+	clone.ProxyRetries = -1
+	return clone.Run(ctx, target, p)
+}
+
+func (s *RunnerSet) runnerFor(tlsMode string) *probe.Runner {
+	switch tlsMode {
+	case "none":
+		return s.None
+	case "h2":
+		return s.H2
+	default:
+		return s.H1
+	}
 }
 
 func (s *RunnerSet) Run(ctx context.Context, target probe.Target, p probe.Probe, tlsMode string) (*probe.Result, error) {

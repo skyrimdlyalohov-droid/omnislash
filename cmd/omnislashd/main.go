@@ -136,6 +136,9 @@ func run() error {
 	}
 
 	logger := newLogger(opts.logLevel)
+	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	cfg, err := daemon.LoadConfig(opts.configPath)
 	if err != nil {
 		return err
@@ -158,6 +161,29 @@ func run() error {
 		proxies, err = omnislash.LoadProxyFile(cfg.Proxies, transport.DefaultScheme)
 		if err != nil {
 			return fmt.Errorf("omnislashd: proxies: %w", err)
+		}
+	}
+	// A file is external input. In strict tier the daemon runs the same
+	// validation/admission funnel as the scraper before any probe can use it.
+	if len(proxies) > 0 && transport.TrustTier == omnislash.TrustTierStrict {
+		validation := transport.Scraper.Validation
+		if !validation.Enabled {
+			return errors.New("omnislashd: strict tier refuses file-loaded proxies without scraper.validation")
+		}
+		validator, err := omnislash.NewValidatorForTier(validation, transport.TrustTier, logger)
+		if err != nil {
+			return fmt.Errorf("omnislashd: validator: %w", err)
+		}
+		logger.Info("admitting file-loaded proxies",
+			"candidates", len(proxies), "concurrency", validation.Concurrency)
+		accepted, rejected := validator.ValidateBatch(
+			ctx, proxies,
+			validation.Concurrency, validation.Timeout.Std(), logger,
+		)
+		logger.Info("file proxy admission finished", "accepted", len(accepted), "rejected", rejected)
+		proxies = accepted
+		if len(proxies) == 0 && !transport.AllowDirect {
+			return omnislash.ErrNoProxies
 		}
 	}
 	pool, err := omnislash.NewPool(transport, proxies, logger)
@@ -207,9 +233,6 @@ func run() error {
 		d.Learn(caseFile.Seeds())
 		logger.Info("playbook loaded", "path", path, "id", caseFile.ID, "provenance", caseFile.Provenance.Kind)
 	}
-
-	ctx, stop := notifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	// Resolve the run's unique hosts before the first job gets a context. A
 	// cold resolver used to consume the probe's own timeout and cancel four

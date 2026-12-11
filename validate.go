@@ -243,7 +243,11 @@ func (v *Validator) ValidateBatch(ctx context.Context, candidates []*Proxy, conc
 			continue
 		}
 		r.pr.setEgress(r.res.EgressIP, r.res.Latency)
-		r.pr.markSuccess(time.Now(), r.res.Latency)
+		// The whole validation wall time includes canaries and the admission
+		// hold; feeding it into latencySamples would inflate the IQR gate and
+		// make SniperTier unreachable. Only admission echo samples feed the
+		// tier metric.
+		r.pr.markSuccess(time.Now(), 0)
 		accepted = append(accepted, r.pr)
 	}
 	return accepted, rejected

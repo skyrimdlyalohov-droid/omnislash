@@ -92,3 +92,26 @@ One pinned Session, H1 + H2 + H3 concurrent through the local SOCKS5:
 
 Peak `during` is the sampler maximum; after `Session.Close()` + 1 s the
 transport returns to the pre-session baseline. No goroutine or fd leak.
+
+## Update 2026-12-11 — integration gaps closed
+
+The audit above found four wiring gaps; the following changed afterwards:
+
+- `omnislashd` now runs `Validator.ValidateBatch` on file-loaded proxies in
+  `strict` tier. A strict file pool without `scraper.validation` is refused at
+  startup; a dead proxy is rejected before any job, as verified with
+  `socks5://127.0.0.1:9` → `accepted=0 rejected=1` → `ErrNoProxies`.
+- Probe responses now feed `Pool.RecordTargetStatus` from `probe.Runner` and
+  the H3 path. A local 429 target produced
+  `target cooling down after repeated blocks` and `WAF Blocked` in the audit.
+- H3 pins a UDP-capable proxy explicitly (`Dialer.NewUDPSession`). In a mixed
+  pool `socks5://127.0.0.1:1081` + `socks5+udp://127.0.0.1:1080` with
+  round-robin strategy, the job ran on the UDP exit instead of skipping.
+- `SniperTier` latency samples no longer include the whole validation wall
+  time, and `DialSniperContext`/`AcquireSniper` are wired through
+  `RunnerSet.Confirm` for high-confidence cross-exit confirmation.
+- `Attribution.Verified` now requires an observed egress IP, so an unvalidated
+  relay reports `verified:false` instead of claiming verification.
+
+Local DNS resolution remains deliberate anti-rebinding behaviour; it is not a
+leak-control knob.

@@ -30,6 +30,10 @@ var (
 	// UDP association went away. The relay is dead even if the local UDP
 	// socket would still accept writes, so callers must stop immediately.
 	ErrUDPControlClosed = errors.New("omnislash: UDP control connection closed")
+
+	// ErrNoUDPProxy means the configured pool has no endpoint that passed the
+	// RFC 1928 UDP ASSOCIATE capability check.
+	ErrNoUDPProxy = errors.New("omnislash: no UDP-capable proxy in the pool")
 )
 
 // defaultUDPAssociationTTL only bounds session creation for Dialer.ListenPacket.
