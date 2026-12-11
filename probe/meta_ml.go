@@ -32,16 +32,23 @@ const (
 // ModelManifest mirrors research/meta_ml.py build_model_manifest. It carries
 // integrity and feature-contract metadata only, never training data.
 type ModelManifest struct {
-	Schema       string                        `json:"schema"`
-	ModelID      string                        `json:"model_id"`
-	GBDTSHA256   string                        `json:"gbdt_sha256"`
-	ISOSHA256    string                        `json:"iso_sha256"`
-	GBDTTrees    int                           `json:"gbdt_trees"`
-	ISOTrees     int                           `json:"iso_trees"`
-	FeatureCount int                           `json:"feature_count"`
-	FeatureNames []string                      `json:"feature_names"`
-	CreatedAt    string                        `json:"created_at"`
-	Conformal    map[string]ConformalThreshold `json:"conformal,omitempty"`
+	Schema       string             `json:"schema"`
+	ModelID      string             `json:"model_id"`
+	GBDTSHA256   string             `json:"gbdt_sha256"`
+	ISOSHA256    string             `json:"iso_sha256"`
+	GBDTTrees    int                `json:"gbdt_trees"`
+	ISOTrees     int                `json:"iso_trees"`
+	FeatureCount int                `json:"feature_count"`
+	FeatureNames []string           `json:"feature_names"`
+	CreatedAt    string             `json:"created_at"`
+	Conformal    *ConformalManifest `json:"conformal,omitempty"`
+}
+
+// ConformalManifest is the Python-side SplitConformal document: a score name
+// plus per-alpha quantiles.
+type ConformalManifest struct {
+	Score  string                        `json:"score,omitempty"`
+	Alphas map[string]ConformalThreshold `json:"alphas,omitempty"`
 }
 
 // ConformalThreshold is one Split-Conformal calibration quantile. A nil
@@ -153,9 +160,11 @@ func (m *MetaML) Summary() map[string]any {
 		summary["iso_trees"] = manifest.ISOTrees
 		summary["feature_count"] = manifest.FeatureCount
 		summary["created_at"] = manifest.CreatedAt
-		if entry, ok := manifest.Conformal["0.01"]; ok && entry.Threshold != nil {
-			summary["conformal_alpha"] = entry.Alpha
-			summary["conformal_threshold"] = *entry.Threshold
+		if manifest.Conformal != nil {
+			if entry, ok := manifest.Conformal.Alphas["0.01"]; ok && entry.Threshold != nil {
+				summary["conformal_alpha"] = entry.Alpha
+				summary["conformal_threshold"] = *entry.Threshold
+			}
 		}
 	}
 	return summary
@@ -411,8 +420,8 @@ func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 	}
 	result.IsAnomaly = (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
 		telemetry.W2Source != "location_shift"
-	if m != nil && m.manifest != nil {
-		if entry, ok := m.manifest.Conformal["0.01"]; ok && entry.Threshold != nil {
+	if m != nil && m.manifest != nil && m.manifest.Conformal != nil {
+		if entry, ok := m.manifest.Conformal.Alphas["0.01"]; ok && entry.Threshold != nil {
 			score := math.Max(result.GBDTProb, result.ISOAnomaly)
 			result.ConformalAlpha = entry.Alpha
 			result.ConformalThreshold = *entry.Threshold

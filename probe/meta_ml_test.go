@@ -244,8 +244,10 @@ func TestMetaMLMissingFileStatus(t *testing.T) {
 
 func TestMetaMLConformalFlagAndLegacyFallback(t *testing.T) {
 	threshold := 0.20
-	model := &MetaML{manifest: &ModelManifest{Conformal: map[string]ConformalThreshold{
-		"0.01": {Alpha: 0.01, Threshold: &threshold, Calibration: 16},
+	model := &MetaML{manifest: &ModelManifest{Conformal: &ConformalManifest{
+		Alphas: map[string]ConformalThreshold{
+			"0.01": {Alpha: 0.01, Threshold: &threshold, Calibration: 16},
+		},
 	}}}
 	result := model.Run(&omnislash.MathTelemetry{})
 	if result.ConformalAlpha != 0.01 || result.ConformalThreshold != 0.20 || !result.ConformalPass {
