@@ -5,24 +5,35 @@
     "nodes": 5,
     "verdict": false
   },
-  "corpus_sha256": "9e5cc9598a44ee4f33fe182c4a6e8c1f37bea7e2576531bcf10f79287c5a3d22",
+  "corpus_sha256": "2d2d1fa55099082be1b88eeb0f8d8697e366009f3e227738b49734df265fc04a",
   "counts": {
     "audit_examples": 0,
-    "combined_examples": 1161,
+    "combined_examples": 1142,
     "local_examples": 0,
-    "mps_updates": 1161,
+    "mps_pair_weights": 1,
+    "mps_updates": 1142,
     "synthetic_scenarios": 1200
   },
   "local": {
     "examples_by_kind": {},
     "files": [],
-    "missing": []
+    "missing": [
+      "/home/veter/test-project/PayloadsAllTheThings",
+      "/home/veter/test-project/PortSwigger",
+      "/home/veter/test-project/examples/har",
+      "/home/veter/test-project/har",
+      "/home/veter/test-project/lab/portswigger",
+      "/home/veter/test-project/nuclei-templates",
+      "/home/veter/test-project/payloads",
+      "/home/veter/test-project/portswigger",
+      "/home/veter/test-project/runs/har"
+    ]
   },
   "models": {
     "cfr": {
       "coefficients": 9,
       "effect": 1.0,
-      "rows": 1161,
+      "rows": 1142,
       "treated": 297
     },
     "dmrg": {
@@ -40,6 +51,64 @@
       "verified": true
     },
     "meta_ml": {
+      "conformal": {
+        "alphas": {
+          "0.01": {
+            "alpha": 0.01,
+            "calibration": 386,
+            "threshold": 0.913647984068556
+          },
+          "0.05": {
+            "alpha": 0.05,
+            "calibration": 386,
+            "threshold": 0.913647984068556
+          }
+        },
+        "noise_buckets": {
+          "low_max": 0.5,
+          "mid_max": 2.0
+        },
+        "score": "max(gbdt,iso)",
+        "strata": {
+          "high": {
+            "0.01": {
+              "alpha": 0.01,
+              "calibration": 268,
+              "threshold": 0.913647984068556
+            },
+            "0.05": {
+              "alpha": 0.05,
+              "calibration": 268,
+              "threshold": 0.913647984068556
+            }
+          },
+          "low": {
+            "0.01": {
+              "alpha": 0.01,
+              "calibration": 42,
+              "threshold": 0.913647984068556
+            },
+            "0.05": {
+              "alpha": 0.05,
+              "calibration": 42,
+              "threshold": 0.913647984068556
+            }
+          },
+          "mid": {
+            "0.01": {
+              "alpha": 0.01,
+              "calibration": 76,
+              "threshold": 0.913647984068556
+            },
+            "0.05": {
+              "alpha": 0.05,
+              "calibration": 76,
+              "threshold": 0.913647984068556
+            }
+          }
+        }
+      },
+      "conformal_calibration": 386,
       "features": [
         "cusum_score",
         "hinf_baseline_ms",
@@ -61,7 +130,7 @@
         "kripke_countermodels"
       ],
       "gbdt": {
-        "base_logit": -1.067841,
+        "base_logit": -1.030894,
         "learning_rate": 0.15,
         "max_depth": 3,
         "n_estimators": 14,
@@ -77,10 +146,10 @@
     "mps": {
       "bond_dim": 6,
       "categories": {
-        "alpn": 10,
-        "framing": 16,
-        "gadget": 18,
-        "path": 14
+        "alpn": 11,
+        "framing": 18,
+        "gadget": 20,
+        "path": 15
       }
     },
     "scm": {
@@ -127,10 +196,10 @@
   "public_corpora": {
     "cisa-kev": {
       "records": 600,
-      "sha256": "a11fde6cd22e7c7200938d150b788d48fe145fe8ea9b5efbc14ee167fe8ff023",
+      "sha256": "ac0aee9b948a52946bb7b4ec2129aa9d5e81ae9e00710de3646d59d2754a768b",
       "size": 0,
-      "source_sha256": "9d3982cc8fc0afcd9911e4e17d11277024bd1e8467d2df3d61a71d2442f5c801",
-      "source_size": 1917492,
+      "source_sha256": "3753f7a53e2c032812b82e8ba137e4be7b97785ac9fa0c7f10cc93a9c2efd97f",
+      "source_size": 1935636,
       "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
     },
     "nuclei-templates": {
@@ -176,12 +245,12 @@
   "schema": "omnislash.train-corpus/v1",
   "seed": 7,
   "weights": {
-    "examples": 871,
+    "examples": 852,
     "holdout_hosts": [
       "warmup-sim-d",
       "warmup-sim-h"
     ],
     "path": "learned_weights.json",
-    "sha256": "1381c31240a150bf70945a83793a65c2e074d396a84dabdf62fa333b7379bf61"
+    "sha256": "7543d83f95578fcb2d6cc8e17f5e87acff326bbf1fdb06d9cdbecaf3ea3666b5"
   }
 }

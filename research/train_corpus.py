@@ -144,6 +144,15 @@ PARSER_FRAMINGS = (
     "plain", "cl-te", "dup-cl", "ws-before-colon", "cl0",
     "h2-cl", "h2-te", "pseudo-crlf",
 )
+# Existing grammar aliases understood by MPSInteractionModel.pair_weights.
+# Synthetic grammar-pair rows keep the MPS prior reproducible without network
+# traffic and without touching the 18-dim telemetry contract.
+GRAMMAR_PAIR_ALIASES = (
+    ("ows", "chunk_ext"),
+    ("te_mixed_case", "header_reorder"),
+    ("obs_fold", "ctl_vtab"),
+    ("unpaired_cr", "chunk_ext"),
+)
 SYNTH_PATHS = ("/", "/resources", "/static", "/api/status", "/login", "/admin")
 SYNTH_HOSTS = (
     "warmup-sim-a", "warmup-sim-b", "warmup-sim-c", "warmup-sim-d",
@@ -598,18 +607,28 @@ def build_synthetic_scenarios(count: int = DEFAULT_SCENARIOS, seed: int = 7) -> 
             response, role="victim", target_host=host, baseline=BASELINE_RESPONSE
         )
         status = int(response.get("status") or 0)
+        # Some deterministic rows carry exact grammar-rule aliases in the
+        # existing MPS sites. This keeps the corpus size and the 18-feature
+        # telemetry contract unchanged while giving fit_mps reproducible
+        # grammar-pair evidence.
+        grammar_pair = GRAMMAR_PAIR_ALIASES[index % len(GRAMMAR_PAIR_ALIASES)]
+        feature_framing = framing
+        feature_gadget = _slug(path_value)
+        if index % 8 == 0:
+            feature_framing = grammar_pair[0]
+            feature_gadget = grammar_pair[1]
         features: Dict[str, str] = {
             "probe": "synthetic-parser-waf",
             "tls:" + tls: "1",
-            "framing:" + framing: "1",
+            "framing:" + feature_framing: "1",
             "cl:" + str(cl): "1",
             "path:" + _slug(path_value): "1",
             "shape:" + shaped.shape.value: "1",
             "status:" + str(status): "1",
             "source_kind:" + ("waf" if is_waf else "parser"): "1",
         }
-        if divergent:
-            features["gadget:" + _slug(path_value)] = "1"
+        if divergent or index % 8 == 0:
+            features["gadget:" + feature_gadget] = "1"
         if framing == "dup-cl":
             features["duplicate_cl:1"] = "1"
             features["negative_reason"] = "duplicate_cl"
@@ -623,6 +642,7 @@ def build_synthetic_scenarios(count: int = DEFAULT_SCENARIOS, seed: int = 7) -> 
             source="synthetic:parser-waf", confidence=0.9 if is_waf else 1.0,
         )
         out.append(enforce_negative_tags(example, ("waf-stub",) if is_waf else ()))
+
     return out
 
 

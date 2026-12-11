@@ -272,6 +272,12 @@ type RobustTimingStats struct {
 	LogE       float64
 	N          int
 	Stop       bool
+	// BaselineMS is the existing HInf-filtered channel RTT baseline supplied
+	// by the caller. RelativeShift is the Hodges-Lehmann location shift as a
+	// fraction of that baseline; it lets a 1.5-2 ms parser delay on a 1-5 ms
+	// channel clear the same 50% relative threshold a slow channel uses.
+	BaselineMS    float64
+	RelativeShift float64
 }
 
 // CombinedShiftScore maps a Mahalanobis distance to a normalized [0,1]
@@ -322,7 +328,7 @@ const combinedMetricsDim = 5
 // EvaluateRobustTiming combines the distributional estimators with the
 // sequential test. sigmaMS must be the pre-registered transport noise scale
 // (the jitter-gate IQR in milliseconds), not an estimate from these pairs.
-func EvaluateRobustTiming(clean, mutated []float64, alpha, sigmaMS float64) (RobustTimingStats, bool) {
+func EvaluateRobustTiming(clean, mutated []float64, alpha, sigmaMS, baselineMS float64) (RobustTimingStats, bool) {
 	stats := RobustTimingStats{}
 	if len(clean) == 0 || len(mutated) == 0 {
 		return stats, false
@@ -351,6 +357,20 @@ func EvaluateRobustTiming(clean, mutated []float64, alpha, sigmaMS float64) (Rob
 	stats.LogE = cs.LogE
 	stats.N = cs.N
 	stats.Stop = cs.Stop()
+	stats.BaselineMS = baselineMS
+	if baselineMS > 0 {
+		stats.RelativeShift = math.Abs(stats.HL) / baselineMS
+	}
+	// The absolute e-value test is calibrated against the transport jitter and
+	// can miss a sub-jitter parser delay on a very fast channel. Reuse the
+	// existing W2 location attribution and the HInf baseline as a relative
+	// gate: >=50% of the channel RTT is anomalous even when 1.5-2 ms is below
+	// the absolute anomaly band. It requires the same minimum pair count and
+	// never fires on a clean or slow channel.
+	if stats.N >= minRobustPairs && stats.W2Source == "location_shift" &&
+		math.Abs(stats.HL) >= DefaultMinSigmaMS && stats.RelativeShift >= 0.50 {
+		stats.Stop = true
+	}
 	return stats, stats.Stop
 }
 
@@ -434,6 +454,7 @@ func gaussJordanInverse(a [][]float64) bool {
 
 // Format is a compact, deterministic detail string for raw-exchange review.
 func (s RobustTimingStats) Format() string {
-	return fmt.Sprintf("hl_ms=%.3f w1_ms=%.3f w2sq=%.3f shape=%.3f skew=%.3f source=%s rho=%.3f log_e=%.3f n=%d",
-		s.HL, s.W1, s.W2Sq, s.ShapeRatio, s.SkewRatio, s.W2Source, s.Rho, s.LogE, s.N)
+	return fmt.Sprintf("hl_ms=%.3f w1_ms=%.3f w2sq=%.3f shape=%.3f skew=%.3f source=%s rho=%.3f log_e=%.3f n=%d baseline_ms=%.3f relative=%.3f",
+		s.HL, s.W1, s.W2Sq, s.ShapeRatio, s.SkewRatio, s.W2Source, s.Rho, s.LogE, s.N,
+		s.BaselineMS, s.RelativeShift)
 }

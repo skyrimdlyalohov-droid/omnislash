@@ -139,10 +139,13 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	metricNoise := []float64{}
 	var lastCleanReq, lastMutReq []byte
 	var lastMutationName string
+	baselineFilter := omnislash.NewHInfFilter(2,
+		math.Max(sigmaMS/2, DefaultMinSigmaMS), math.Max(sigmaMS, DefaultMinSigmaMS))
 	// The cross-module audit must observe quiet targets too. Capture the
 	// numeric-only evidence on every return path, including early stops; the
 	// score-only report is promoted by the daemon, never these sample arrays.
 	defer func() {
+		e.res.Math.HInfBaselineMS = baselineFilter.Estimate()
 		e.res.Math.CleanResiduals = append([]float64(nil), cleanResiduals...)
 		e.res.Math.MutResiduals = append([]float64(nil), mutResiduals...)
 		e.res.Math.MutLatencies = append([]float64(nil), mutLatencies...)
@@ -266,7 +269,9 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 				}
 			}
 			warm := kalman.initialized // first observation has no residual by definition
-			_, resid := kalman.Update(float64(cleanTTFB.Microseconds()) / 1000.0)
+			cleanLatency := float64(cleanTTFB.Microseconds()) / 1000.0
+			baselineFilter.Update(cleanLatency)
+			_, resid := kalman.Update(cleanLatency)
 			cleanSonar.ObserveSigned(resid)
 			if warm {
 				cleanResid, cleanHasResid = resid, true
@@ -324,7 +329,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			ciStop, signal := cs.ShouldStop(minRobustPairs)
 			if ciStop || eValueStop && len(cleanResiduals) >= minRobustPairs {
 				csStopped = true
-				if stats, ok := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS); ok && (signal || stats.Stop) {
+				if stats, ok := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS, baselineFilter.Estimate()); ok && (signal || stats.Stop) {
 					recordRobustTiming(e, stats)
 				}
 				return e.finish(), nil
@@ -344,7 +349,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		}
 	}
 
-	stats, robustOK := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS)
+	stats, robustOK := EvaluateRobustTiming(cleanResiduals, mutResiduals, p.robustAlpha(), sigmaMS, baselineFilter.Estimate())
 	if robustOK {
 		recordRobustTiming(e, stats)
 	}

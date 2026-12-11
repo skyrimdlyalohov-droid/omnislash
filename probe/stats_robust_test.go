@@ -145,7 +145,7 @@ func TestAnytimeValidCSStopsOnlyOnSustainedShift(t *testing.T) {
 func TestEvaluateRobustTiming(t *testing.T) {
 	clean := []float64{-1, 1, -1, 1}
 	mutated := []float64{19, 21, 19, 21}
-	stats, ok := EvaluateRobustTiming(clean, mutated, 0.05, 2)
+	stats, ok := EvaluateRobustTiming(clean, mutated, 0.05, 2, 20)
 	if !ok || !stats.Stop {
 		t.Fatalf("sustained 20ms parser delay was not detected: %+v", stats)
 	}
@@ -159,11 +159,32 @@ func TestEvaluateRobustTiming(t *testing.T) {
 		t.Fatal("detail format is empty")
 	}
 
-	quiet, ok := EvaluateRobustTiming(clean, clean, 0.05, 2)
+	quiet, ok := EvaluateRobustTiming(clean, clean, 0.05, 2, 20)
 	if ok || quiet.Stop {
 		t.Fatalf("identical streams must not stop the measurement: %+v", quiet)
 	}
-	if _, ok := EvaluateRobustTiming(nil, mutated, 0.05, 2); ok {
+	if _, ok := EvaluateRobustTiming(nil, mutated, 0.05, 2, 20); ok {
 		t.Fatal("empty clean side must not produce evidence")
+	}
+}
+
+func TestEvaluateRobustTimingFastChannelRelativeShift(t *testing.T) {
+	// 1-5 ms channel with a 1.5-2 ms parser delay: the absolute e-value is
+	// deliberately small, but the relative shift is over 50% of the baseline.
+	clean := []float64{-0.4, 0.2, -0.1, 0.1}
+	mutated := []float64{1.4, 1.9, 1.5, 1.8}
+	stats, ok := EvaluateRobustTiming(clean, mutated, 0.05, 0.5, 2.0)
+	if !ok || !stats.Stop {
+		t.Fatalf("fast-channel relative shift was ignored: %+v", stats)
+	}
+	if stats.RelativeShift < 0.50 {
+		t.Fatalf("relative shift = %.3f, want >= 0.50", stats.RelativeShift)
+	}
+	if stats.W2Source != "location_shift" {
+		t.Fatalf("fast-channel source = %q, want location_shift", stats.W2Source)
+	}
+	slow, ok := EvaluateRobustTiming(clean, []float64{1.4, 1.9, 1.5, 1.8}, 0.05, 0.5, 200.0)
+	if ok || slow.Stop {
+		t.Fatalf("1.5-2 ms shift on a 200 ms channel must stay sub-threshold: %+v", slow)
 	}
 }

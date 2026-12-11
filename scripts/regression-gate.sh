@@ -67,7 +67,12 @@ run_stage() {
   } >> "$SUMMARY"
 }
 
-stage_build()       { go build ./...; }
+stage_build() {
+  mkdir -p bin
+  go build ./...
+  go build -trimpath -o bin/omnislash ./cmd/omnislash
+  go build -trimpath -o bin/omnislashd ./cmd/omnislashd
+}
 stage_vet()         { go vet ./...; }
 stage_python_runtime() { bash scripts/check_no_python_runtime.sh; }
 
@@ -125,8 +130,17 @@ stage_research() {
   python3 -m unittest discover -s research -p 'test_*.py'
 }
 
+# Reference snapshot: the committed brain must carry mps_pair_weights and a
+# Mondrian conformal manifest. Update this hash only after rerunning
+# `python3 research/train_corpus.py` and reviewing the generated sections.
+EXPECTED_WEIGHTS_SHA256="bce7d587d99ed9377c0082524ac36b2371647eb07938b63075e7669a29a5a2bc"
+
 stage_weights() {
   sha256sum state/learned_weights.json
+  actual="$(sha256sum state/learned_weights.json | awk '{print $1}')"
+  echo "expected_weights_sha256=$EXPECTED_WEIGHTS_SHA256"
+  echo "actual_weights_sha256=$actual"
+  [ "$actual" = "$EXPECTED_WEIGHTS_SHA256" ]
 }
 
 run_stage build            stage_build
@@ -152,7 +166,8 @@ count_pkg() { grep -cE "$1" "$OUT/$2.log" 2>/dev/null || true; }
   echo "go_test_no_test_packages=$(count_pkg 'no test files' go_test)"
   echo "go_race_ok_packages=$(count_pkg '^ok[[:space:]]' go_race)"
   echo "go_race_fail_packages=$(count_pkg '^FAIL[[:space:]]' go_race)"
-  echo "weights_sha256=$(awk '{print $1}' "$OUT/weights.log" 2>/dev/null || true)"
+  echo "weights_sha256=$(awk '/actual_weights_sha256=/{sub("actual_weights_sha256=",""); print; exit}' "$OUT/weights.log" 2>/dev/null || true)"
+  echo "expected_weights_sha256=$(awk '/expected_weights_sha256=/{sub("expected_weights_sha256=",""); print; exit}' "$OUT/weights.log" 2>/dev/null || true)"
   echo "finished_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ "$FAILED" -eq 0 ]; then echo "overall=PASS"; else echo "overall=FAIL"; fi
 } >> "$SUMMARY"
