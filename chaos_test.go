@@ -156,3 +156,67 @@ func TestChaosEmptyPoolWaitsForHealthCheck(t *testing.T) {
 		t.Fatalf("WaitForProxy: %v", err)
 	}
 }
+
+// TestChaosWAFTarpitFalseCandyIsQuarantined models the adversarial WAF:
+// 200 OK with a JS captcha, increasing latency, repeated on every mutation.
+// The deception filter must flag it and the cooldown action must block the
+// target instead of letting the canned page become a positive finding.
+func TestChaosWAFTarpitFalseCandyIsQuarantined(t *testing.T) {
+	f := NewDeceptionFilter(DeceptionConfig{
+		Enabled:             true,
+		Action:              "cooldown",
+		BaselineSamples:     2,
+		MaxBodySample:       64 << 10,
+		SimilarityThreshold: 0.85,
+		RepeatStatus:        200,
+		RepeatThreshold:     3,
+		RepeatWindow:        Duration(10 * time.Second),
+		LatencySpikeFactor:  2,
+		QuarantineSecrets:   true,
+	}, nil)
+
+	captcha := []byte(`<html><script>window.__challenge="captcha";</script><body>admin panel blocked token="SECRET12345" /api/v1/admin</body></html>`)
+	var decision DeceptionDecision
+	for index := 0; index < 4; index++ {
+		latency := time.Duration(20+index*260) * time.Millisecond
+		decision, _ = f.InspectResponse("waf.example", "/api/items", 200, captcha, latency)
+	}
+	if !decision.Flagged {
+		t.Fatalf("WAF false candy was not flagged: %+v", decision)
+	}
+	switch decision.Kind {
+	case DeceptionRepeat, DeceptionSynthetic200, DeceptionTarpit:
+	default:
+		t.Fatalf("unexpected deception kind %q", decision.Kind)
+	}
+	if _, block := f.ShouldBlock("waf.example", "/api/items"); !block {
+		t.Fatal("cooldown action did not block the flagged WAF target")
+	}
+}
+
+// TestChaosConceptDriftCUSUMReArms covers the proxy-side drift detector during
+// the same 400 ms regime jump the Python marathon exercises. A sustained jump
+// is a real exit-path drift (cooldown), then the detector re-arms and stays
+// quiet after the return to normal; it never turns into a target finding.
+func TestChaosConceptDriftCUSUMReArms(t *testing.T) {
+	tracker := NewCUSUMTracker(20, 10, 200)
+	for i := 0; i < 30; i++ {
+		if tracker.Observe(20) {
+			t.Fatalf("clean RTT tripped CUSUM at sample %d", i+1)
+		}
+	}
+	trips := 0
+	for i := 0; i < 30; i++ {
+		if tracker.Observe(400) {
+			trips++
+		}
+	}
+	if trips == 0 {
+		t.Fatal("sustained 400 ms RTT jump was not detected as proxy drift")
+	}
+	for i := 0; i < 30; i++ {
+		if tracker.Observe(20) {
+			t.Fatalf("CUSUM did not re-arm after the RTT regime returned at sample %d", i+1)
+		}
+	}
+}

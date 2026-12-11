@@ -172,6 +172,13 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 			}
 			out = nil
 		}
+		// A mid-session reset, half-close or normalization failure that
+		// produced no parsed response is a broken exit path, not target
+		// evidence. Retire it through the same cooldown policy as a failed
+		// handshake so a second job cannot immediately reuse it.
+		if used != nil && r.Dialer != nil && !errors.Is(runErr, ErrNoH2ALPN) && isRetryableProxyFailure(out, runErr) {
+			r.Dialer.RecordFailure(used, runErr)
+		}
 		if runErr == nil {
 			return out, nil
 		}

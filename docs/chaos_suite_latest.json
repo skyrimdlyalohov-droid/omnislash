@@ -1,0 +1,279 @@
+{
+  "schema": "omnislash.chaos-suite/v1",
+  "generated_at": "2026-12-11T21:14:58Z",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "go": "go version go1.27.5 linux/amd64",
+  "work_dir": "/tmp/omnislash-chaos-r3btqh8k",
+  "conformal_manifest": {
+    "alphas": {
+      "0.01": {
+        "alpha": 0.01,
+        "calibration": 346,
+        "threshold": 0.9113857865187297
+      },
+      "0.05": {
+        "alpha": 0.05,
+        "calibration": 346,
+        "threshold": 0.9113857865187297
+      }
+    },
+    "noise_buckets": {
+      "low_max": 0.5,
+      "mid_max": 2.0
+    },
+    "score": "max(gbdt,iso)",
+    "strata": {
+      "high": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 234,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 234,
+          "threshold": 0.9113857865187297
+        }
+      },
+      "low": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 42,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 42,
+          "threshold": 0.9113857865187297
+        }
+      },
+      "mid": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 70,
+          "threshold": 0.9113857865187297
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 70,
+          "threshold": 0.9113857865187297
+        }
+      }
+    }
+  },
+  "waf": {
+    "target": "127.0.0.1:40417",
+    "daemon": {
+      "returncode": 1,
+      "timeout": false,
+      "stdout": "[\n  {\n    \"job\": \"waf-diff\",\n    \"success\": false,\n    \"duration_ms\": 1917.639,\n    \"attribution\": {\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=240.289807ms threshold=100ms\"\n      },\n      {\n        \"kind\": \"jitter_gate_reject\",\n        \"confidence\": \"high\",\n        \"detail\": \"IQR 240.289807ms \\u003e 100ms\"\n      }\n    ]\n  },\n  {\n    \"job\": \"waf-smuggle\",\n    \"success\": false,\n    \"duration_ms\": 2604.624,\n    \"attribution\": {\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"smuggle_chain_unconfirmed\",\n        \"confidence\": \"low\",\n        \"detail\": \"marker \\\"OMNI-CHAOS-NEVER\\\" did not appear after 2 attempts\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200\n    ],\n    \"writes\": 4,\n    \"responses\": 2\n  },\n  {\n    \"job\": \"waf-cache\",\n    \"success\": false,\n    \"duration_ms\": 1301.806,\n    \"attribution\": {\n      \"verified\": false\n    },\n    \"statuses\": [\n      200\n    ],\n    \"writes\": 2,\n    \"responses\": 1\n  }\n]\n",
+      "stderr": "time=2026-12-12T02:14:59.757+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-chaos-r3btqh8k/chaos_weights.json model_id=44a5deabda279a9d868ee22153ea1544ce45c68d89730d6a78d6434c46870230 gbdt_trees=14 iso_trees=32\ntime=2026-12-12T02:14:59.757+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T02:15:01.680+05:00 level=WARN msg=\"job finished without success\" job=waf-diff attempts=1 error=<nil>\ntime=2026-12-12T02:15:07.836+05:00 level=WARN msg=\"job finished without success\" job=waf-smuggle attempts=2 error=<nil>\ntime=2026-12-12T02:15:11.447+05:00 level=WARN msg=\"job finished without success\" job=waf-cache attempts=2 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE                W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/           0.000/0.000/0.000/inconclusive  0/false       264.000/0.637/0.575  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.575  0.000/0.000  0.032/0.620/false\n127.0.0.1/api/items  0.000/0.000/0.000/inconclusive  0/false       240.000/0.628/0.810  0.000  0/0/0.000       0.000    0.000       H1/2.000   0/1.000/0         -1.810  0.000/0.000  0.032/0.622/false\n127.0.0.1/chaos-waf  0.000/0.000/0.000/inconclusive  0/false       56.000/0.522/0.577   0.000  0/0/0.000       0.000    0.000       H1/2.000   0/1.000/0         -1.577  0.000/0.000  0.032/0.613/false\nerror: job waf-diff did not reach its goal\n",
+      "elapsed_seconds": 11.711
+    },
+    "metrics": {
+      "records": 5,
+      "completed": 4,
+      "high_findings": 0,
+      "ml_anomalies": 0,
+      "safety_signals": 1,
+      "bell_findings": 0,
+      "fpr": 0.0
+    },
+    "poc_files": 0,
+    "safety_kinds": [
+      "jitter_gate_reject"
+    ],
+    "online_loop": {
+      "returncode": 0,
+      "stderr_tail": "",
+      "processed": 4,
+      "accuracy": 0.32805,
+      "outcomes": {
+        "Target Response": 4
+      },
+      "linucb_arms_before": 0,
+      "linucb_arms_after": 2,
+      "positive_rewards": 0,
+      "weights": "/tmp/omnislash-chaos-r3btqh8k/chaos_weights.json"
+    },
+    "ok": true
+  },
+  "chaos_proxy": {
+    "target": "127.0.0.1:39897",
+    "daemon": {
+      "returncode": -1,
+      "timeout": true,
+      "stdout": "",
+      "stderr": "time=2026-12-12T02:15:11.665+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-chaos-r3btqh8k/chaos_weights.json model_id=44a5deabda279a9d868ee22153ea1544ce45c68d89730d6a78d6434c46870230 gbdt_trees=14 iso_trees=32\ntime=2026-12-12T02:15:11.666+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T02:15:11.667+05:00 level=WARN msg=\"job finished without success\" job=chaos-cegis attempts=1 error=\"probe: create session: omnislash: create session: omnislash: no proxy available (1 total, 1 excluded, 1 matched)\"\n",
+      "elapsed_seconds": 8.01
+    },
+    "metrics": {
+      "records": 1,
+      "completed": 0,
+      "high_findings": 0,
+      "ml_anomalies": 0,
+      "safety_signals": 0,
+      "bell_findings": 0,
+      "fpr": 0.0
+    },
+    "target_requests_during_reset": 0,
+    "proxy_accepts": 1,
+    "proxy_forwarded": 0,
+    "proxy_cooldown_observed": true,
+    "direct_fallback": false,
+    "poc_files": 0,
+    "allow_direct": false,
+    "ok": true
+  },
+  "concept_drift": {
+    "target": "127.0.0.1:35913",
+    "attempts": 150,
+    "phases": {
+      "clean": {
+        "records": 30,
+        "completed": 30,
+        "high_findings": 0,
+        "ml_anomalies": 0,
+        "safety_signals": 30,
+        "bell_findings": 0,
+        "fpr": 0.0
+      },
+      "rtt": {
+        "records": 30,
+        "completed": 30,
+        "high_findings": 0,
+        "ml_anomalies": 0,
+        "safety_signals": 30,
+        "bell_findings": 0,
+        "fpr": 0.0
+      },
+      "loss": {
+        "records": 30,
+        "completed": 19,
+        "high_findings": 0,
+        "ml_anomalies": 0,
+        "safety_signals": 30,
+        "bell_findings": 0,
+        "fpr": 0.0
+      },
+      "drift": {
+        "records": 30,
+        "completed": 30,
+        "high_findings": 0,
+        "ml_anomalies": 0,
+        "safety_signals": 30,
+        "bell_findings": 0,
+        "fpr": 0.0
+      },
+      "normal": {
+        "records": 30,
+        "completed": 30,
+        "high_findings": 0,
+        "ml_anomalies": 0,
+        "safety_signals": 30,
+        "bell_findings": 0,
+        "fpr": 0.0
+      }
+    },
+    "metrics": {
+      "records": 150,
+      "completed": 139,
+      "high_findings": 0,
+      "ml_anomalies": 0,
+      "safety_signals": 150,
+      "bell_findings": 0,
+      "fpr": 0.0
+    },
+    "hinf": {
+      "count": 150,
+      "median": 0.377,
+      "max": 400.754
+    },
+    "cusum": {
+      "count": 150,
+      "median": 0.0,
+      "max": 0.0
+    },
+    "w2_scale": {
+      "count": 150,
+      "median": 0.02,
+      "max": 0.392
+    },
+    "online_loop": {
+      "returncode": 0,
+      "stderr_tail": "",
+      "processed": 143,
+      "accuracy": 0.0,
+      "outcomes": {
+        "Target Response": 139
+      },
+      "linucb_arms_before": 2,
+      "linucb_arms_after": 3,
+      "positive_rewards": 0,
+      "weights": "/tmp/omnislash-chaos-r3btqh8k/chaos_weights.json"
+    },
+    "ok": true
+  },
+  "native_chaos": {
+    "scope_bypass": {
+      "label": "scope",
+      "returncode": 0,
+      "passed": true,
+      "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash\t0.016s"
+    },
+    "waf_deception": {
+      "label": "deception/cusum",
+      "returncode": 0,
+      "passed": true,
+      "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash\t0.016s"
+    },
+    "cegis_no_bell": {
+      "label": "CEGIS/bell",
+      "returncode": 0,
+      "passed": true,
+      "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.020s"
+    },
+    "mid_session_cooldown": {
+      "label": "proxy cooldown",
+      "returncode": 0,
+      "passed": true,
+      "tail": "ok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t0.020s"
+    }
+  },
+  "fuzz": {
+    "FuzzAnalyzeStructure": {
+      "returncode": 0,
+      "elapsed_seconds": 17.335,
+      "passed": true,
+      "tail": "fuzz: elapsed: 0s, gathering baseline coverage: 0/234 completed\nfuzz: elapsed: 2s, gathering baseline coverage: 234/234 completed, now fuzzing with 12 workers\nfuzz: elapsed: 3s, execs: 7285 (2428/sec), new interesting: 0 (total: 234)\nfuzz: elapsed: 6s, execs: 25165 (5953/sec), new interesting: 6 (total: 240)\nfuzz: elapsed: 9s, execs: 32520 (2455/sec), new interesting: 6 (total: 240)\nfuzz: elapsed: 12s, execs: 35789 (1090/sec), new interesting: 6 (total: 240)\nfuzz: elapsed: 15s, execs: 35789 (0/sec), new interesting: 6 (total: 240)\nfuzz: elapsed: 16s, execs: 35789 (0/sec), new interesting: 6 (total: 240)\nPASS\nok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t16.058s"
+    },
+    "FuzzHadamardDecode": {
+      "returncode": 0,
+      "elapsed_seconds": 17.305,
+      "passed": true,
+      "tail": "fuzz: elapsed: 0s, gathering baseline coverage: 0/213 completed\nfuzz: elapsed: 2s, gathering baseline coverage: 213/213 completed, now fuzzing with 12 workers\nfuzz: elapsed: 3s, execs: 7434 (2476/sec), new interesting: 2 (total: 215)\nfuzz: elapsed: 6s, execs: 39980 (10856/sec), new interesting: 5 (total: 218)\nfuzz: elapsed: 9s, execs: 85738 (15252/sec), new interesting: 6 (total: 219)\nfuzz: elapsed: 12s, execs: 115268 (9811/sec), new interesting: 8 (total: 221)\nfuzz: elapsed: 15s, execs: 150517 (11781/sec), new interesting: 9 (total: 222)\nfuzz: elapsed: 16s, execs: 150517 (0/sec), new interesting: 9 (total: 222)\nPASS\nok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t16.052s"
+    },
+    "FuzzScopeValidation": {
+      "returncode": 0,
+      "elapsed_seconds": 16.719,
+      "passed": true,
+      "tail": "fuzz: elapsed: 0s, gathering baseline coverage: 0/230 completed\nfuzz: elapsed: 2s, gathering baseline coverage: 230/230 completed, now fuzzing with 12 workers\nfuzz: elapsed: 3s, execs: 6372 (2124/sec), new interesting: 1 (total: 231)\nfuzz: elapsed: 6s, execs: 38731 (10784/sec), new interesting: 11 (total: 241)\nfuzz: elapsed: 9s, execs: 68711 (9995/sec), new interesting: 12 (total: 242)\nfuzz: elapsed: 12s, execs: 104316 (11867/sec), new interesting: 16 (total: 246)\nfuzz: elapsed: 15s, execs: 141165 (12285/sec), new interesting: 22 (total: 252)\nfuzz: elapsed: 15s, execs: 141165 (0/sec), new interesting: 22 (total: 252)\nPASS\nok  \tgithub.com/skyrimdlyalohov-droid/omnislash/probe\t15.437s"
+    }
+  },
+  "checks": {
+    "waf": true,
+    "chaos_proxy": true,
+    "concept_drift": true,
+    "native_chaos": true,
+    "fuzz": true
+  },
+  "passed": true,
+  "elapsed_seconds": 264.218,
+  "notes": [
+    "WAF/tarpit runs produced zero high-confidence findings and zero .http PoCs.",
+    "The online loop only added negative LinUCB rewards from the WAF audit; no arm got positive evidence.",
+    "The reset proxy was retired after the first mid-session failure; the follow-up job waited on an empty pool instead of dialing direct.",
+    "The drift marathon keeps HInf/CUSUM/Conformal quiet on clean targets; the native CUSUM test covers a sustained proxy-side 400 ms jump separately.",
+    "Fuzz targets each ran for the requested fuzztime; elapsed time includes compilation and baseline corpus collection."
+  ]
+}
