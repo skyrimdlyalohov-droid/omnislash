@@ -89,6 +89,21 @@ stage_go_test() {
   go test ./... -count=1
 }
 
+stage_go_test_json() {
+  go test ./... -count=1 -json
+}
+
+stage_feature() {
+  local pattern='TestNewUDPSession|TestNewSniperSession|TestRecordTargetSafety|TestConfirmCrossExit|TestAttribution|TestPoolAcquireSniper'
+  local listed
+  listed="$(go test . ./probe ./daemon -list "$pattern" 2>/dev/null || true)"
+  if ! printf '%s\n' "$listed" | grep -q '^Test'; then
+    echo "feature tests not present (pre-change baseline)"
+    return 0
+  fi
+  go test . ./probe ./daemon -count=1 -v -run "$pattern"
+}
+
 stage_go_race() {
   go test -race ./... -count=1
 }
@@ -111,6 +126,8 @@ run_stage python_runtime   stage_python_runtime
 run_stage gofmt            stage_gofmt
 run_stage staticcheck      stage_staticcheck
 run_stage go_test          stage_go_test
+run_stage go_test_json     stage_go_test_json
+run_stage feature          stage_feature
 run_stage go_race          stage_go_race
 run_stage osint            stage_osint
 run_stage research         stage_research
@@ -129,6 +146,50 @@ count_pkg() { grep -cE "$1" "$OUT/$2.log" 2>/dev/null || true; }
   echo "finished_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   if [ "$FAILED" -eq 0 ]; then echo "overall=PASS"; else echo "overall=FAIL"; fi
 } >> "$SUMMARY"
+
+# Count individual tests, not only packages. The package-level PASS/FAIL view
+# is too coarse to show that the test set actually changed.
+python3 - "$OUT" "$SUMMARY" <<'PY'
+import json
+import pathlib
+import sys
+
+out = pathlib.Path(sys.argv[1])
+summary = pathlib.Path(sys.argv[2])
+actions = {}
+log = out / "go_test_json.log"
+if log.exists():
+    for line in log.read_text(errors="replace").splitlines():
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        name = event.get("Test")
+        action = event.get("Action")
+        if name and action in {"pass", "fail", "skip"}:
+            actions[name] = action
+
+counts = {"pass": 0, "fail": 0, "skip": 0}
+for action in actions.values():
+    counts[action] = counts.get(action, 0) + 1
+
+feature = {"pass": 0, "fail": 0}
+flog = out / "feature.log"
+if flog.exists():
+    for line in flog.read_text(errors="replace").splitlines():
+        if line.startswith("--- PASS:"):
+            feature["pass"] += 1
+        elif line.startswith("--- FAIL:"):
+            feature["fail"] += 1
+
+with summary.open("a") as fh:
+    fh.write(f"go_test_tests_total={len(actions)}\n")
+    fh.write(f"go_test_tests_passed={counts['pass']}\n")
+    fh.write(f"go_test_tests_failed={counts['fail']}\n")
+    fh.write(f"go_test_tests_skipped={counts['skip']}\n")
+    fh.write(f"feature_tests_passed={feature['pass']}\n")
+    fh.write(f"feature_tests_failed={feature['fail']}\n")
+PY
 
 printf '\n%-16s %-6s %s\n' "STAGE" "RESULT" "SECONDS"
 for i in "${!STAGE_NAMES[@]}"; do
