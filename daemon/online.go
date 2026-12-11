@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/skyrimdlyalohov-droid/omnislash"
 )
@@ -210,6 +211,7 @@ type onlineRuntime struct {
 	prior      *onlinePrior
 	weightsKey string
 	jobsKey    string
+	started    bool
 }
 
 func newOnlineRuntime(d *Daemon, cfg *Config) *onlineRuntime {
@@ -219,15 +221,64 @@ func newOnlineRuntime(d *Daemon, cfg *Config) *onlineRuntime {
 	opts.OffsetPath = cfg.OnlinePaths.OffsetPath
 	opts.StatusPath = cfg.OnlinePaths.StatusPath
 	opts.ControlPath = cfg.OnlinePaths.ControlPath
+	if cfg.OnlinePaths.ScriptPath != "" {
+		opts.ScriptPath = cfg.OnlinePaths.ScriptPath
+	}
 	if cfg.LogFile != "" {
 		opts.AuditPath = cfg.LogFile
 	}
 	return &onlineRuntime{d: d, log: d.log, opts: opts}
 }
 
-// start is a no-op: the runtime Python worker was removed. The daemon still
-// hot-reloads weights/jobs produced by the offline train_corpus pipeline.
-func (r *onlineRuntime) start(_ context.Context) {}
+// start launches the stdlib online_loop worker. The worker runs one bounded
+// pass per interval; every pass hot-reloads the weights it atomically rewrites.
+func (r *onlineRuntime) start(ctx context.Context) {
+	if r == nil || ctx == nil {
+		return
+	}
+	if strings.TrimSpace(r.opts.AuditPath) == "" {
+		return
+	}
+	r.mu.Lock()
+	if r.started {
+		r.mu.Unlock()
+		return
+	}
+	r.started = true
+	r.mu.Unlock()
+	go r.runLoop(ctx)
+}
+
+func (r *onlineRuntime) runLoop(ctx context.Context) {
+	interval := r.opts.Interval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			r.runOnce(ctx)
+		}
+	}
+}
+
+func (r *onlineRuntime) runOnce(ctx context.Context) {
+	runCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	if err := omnislash.RunOnlineLoopOnce(runCtx, r.opts); err != nil {
+		if r.log != nil {
+			r.log.Warn("online loop pass failed", "error", err)
+		}
+		return
+	}
+	if err := r.reload(true); err != nil && r.log != nil {
+		r.log.Warn("online loop weights reload failed", "error", err)
+	}
+}
 
 func (r *onlineRuntime) reload(force bool) error {
 	if r == nil {

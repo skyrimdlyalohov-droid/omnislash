@@ -1,12 +1,16 @@
 package daemon
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/skyrimdlyalohov-droid/omnislash"
 )
 
 func writeOnlineWeights(t *testing.T, path string, positiveCL int) {
@@ -105,5 +109,63 @@ func TestOnlinePriorLoadsMPSPairWeights(t *testing.T) {
 	}
 	if got := prior.mpsPairWeights()["chunk_ext|ows"]; got != 0.75 {
 		t.Fatalf("mps pair weight = %v", got)
+	}
+}
+
+func TestOnlineLoopScriptUpdatesWeightsAndOffset(t *testing.T) {
+	dir := t.TempDir()
+	audit := filepath.Join(dir, "audit.jsonl")
+	weights := filepath.Join(dir, "weights.json")
+	offset := filepath.Join(dir, "offset.json")
+	status := filepath.Join(dir, "status.json")
+	control := filepath.Join(dir, "control.json")
+	if err := os.WriteFile(weights, []byte(`{"global":{},"hosts":{},"tech":{},"examples":0}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	record := `{"success":true,"outcome":"Target Response",` +
+		`"learning":{"host":"a.test","tls":"h2","mutation":"chunk_ext"},` +
+		`"result":{"exchanges":[{"raw":"POST / HTTP/1.1\r\nHost: x\r\nContent-Length: 5\r\n\r\n"}],` +
+		`"responses":[{"status":200}]},` +
+		`"findings":[{"kind":"h2_cl_confirmed","confidence":"high"}]}`
+	if err := os.WriteFile(audit, []byte(record+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	repoRoot, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := omnislash.DefaultOnlineLoopOptions(repoRoot)
+	opts.ScriptPath = filepath.Join(repoRoot, "research", "online_loop.py")
+	opts.AuditPath = audit
+	opts.WeightsPath = weights
+	opts.OffsetPath = offset
+	opts.StatusPath = status
+	opts.ControlPath = control
+	if err := omnislash.RunOnlineLoopOnce(context.Background(), opts); err != nil {
+		t.Fatal(err)
+	}
+	prior, err := loadOnlinePrior(weights)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prior.Global["mutation:chunk_ext"].Attempts != 1 {
+		t.Fatalf("online cell = %+v", prior.Global["mutation:chunk_ext"])
+	}
+	rawOffset, err := os.ReadFile(offset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var offsetState map[string]any
+	if err := json.Unmarshal(rawOffset, &offsetState); err != nil {
+		t.Fatal(err)
+	}
+	if int(offsetState["offset"].(float64)) <= 0 {
+		t.Fatalf("offset = %v", offsetState)
+	}
+	if _, err := omnislash.ApplyOnlineFeedback(context.Background(), opts, omnislash.UIFeedbackRequest{
+		Kind: "confirm", Host: "a.test", Tech: "h2", Finding: "h2_cl_confirmed",
+		Features: map[string]string{"mutation:chunk_ext": "1"},
+	}); err != nil {
+		t.Fatal(err)
 	}
 }

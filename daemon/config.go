@@ -334,6 +334,7 @@ type OnlineLearningPaths struct {
 	OffsetPath  string `json:"offset_path,omitempty"`
 	StatusPath  string `json:"status_path,omitempty"`
 	ControlPath string `json:"control_path,omitempty"`
+	ScriptPath  string `json:"script_path,omitempty"`
 }
 
 // TargetConfig is the dial target and the request authority.

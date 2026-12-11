@@ -1,11 +1,13 @@
 package omnislash
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -77,7 +79,10 @@ type OnlineLoopOptions struct {
 	OffsetPath  string
 	StatusPath  string
 	ControlPath string
-	Interval    time.Duration
+	// ScriptPath is the stdlib-only streaming worker. Empty keeps the
+	// repository default installed by DefaultOnlineLoopOptions.
+	ScriptPath string
+	Interval   time.Duration
 }
 
 // DefaultOnlineLoopOptions returns the repository-relative state paths used by
@@ -90,7 +95,8 @@ func DefaultOnlineLoopOptions(workDir string) OnlineLoopOptions {
 		OffsetPath:  "state/online_offset.json",
 		StatusPath:  "state/online_status.json",
 		ControlPath: "state/online_control.json",
-		Interval:    250 * time.Millisecond,
+		ScriptPath:  "research/online_loop.py",
+		Interval:    2 * time.Second,
 	}
 }
 
@@ -200,11 +206,74 @@ func OnlineSnapshot(opts OnlineLoopOptions) OnlineStatus {
 	return status
 }
 
-// ApplyOnlineFeedback used to shell out to the Python learning CLI. The runtime
-// Python engine was removed, so dashboard feedback must go through the offline
-// train_corpus pipeline instead of mutating weights from the request path.
-func ApplyOnlineFeedback(_ context.Context, _ OnlineLoopOptions, _ UIFeedbackRequest) (UIFeedbackResult, error) {
-	return UIFeedbackResult{}, fmt.Errorf("online feedback runtime was removed; retrain with research/train_corpus.py")
+// RunOnlineLoopOnce invokes one stdlib-only online_loop.py pass. The worker
+// owns the audit offset, weights and status files; this function only supplies
+// paths and a bounded timeout.
+func RunOnlineLoopOnce(ctx context.Context, opts OnlineLoopOptions) error {
+	script := opts.abs(opts.ScriptPath)
+	if script == "" {
+		return fmt.Errorf("online loop script path is empty")
+	}
+	if _, err := os.Stat(script); err != nil {
+		return fmt.Errorf("online loop script: %w", err)
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "python3", script,
+		"--audit", opts.abs(opts.AuditPath),
+		"--weights", opts.abs(opts.WeightsPath),
+		"--offset", opts.abs(opts.OffsetPath),
+		"--status", opts.abs(opts.StatusPath),
+		"--control", opts.abs(opts.ControlPath),
+		"--once",
+	)
+	cmd.Dir = opts.abs(opts.WorkDir)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("online loop: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	return nil
+}
+
+// ApplyOnlineFeedback applies one dashboard label through the same stdlib
+// worker. The script validates and atomically rewrites weights; the returned
+// JSON is the compact dashboard reply.
+func ApplyOnlineFeedback(ctx context.Context, opts OnlineLoopOptions, req UIFeedbackRequest) (UIFeedbackResult, error) {
+	var result UIFeedbackResult
+	script := opts.abs(opts.ScriptPath)
+	if _, err := os.Stat(script); err != nil {
+		return result, fmt.Errorf("online feedback script: %w", err)
+	}
+	payload, err := json.Marshal(req)
+	if err != nil {
+		return result, err
+	}
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "python3", script,
+		"--feedback",
+		"--weights", opts.abs(opts.WeightsPath),
+		"--status", opts.abs(opts.StatusPath),
+		"--control", opts.abs(opts.ControlPath),
+	)
+	cmd.Dir = opts.abs(opts.WorkDir)
+	cmd.Stdin = bytes.NewReader(payload)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		return result, fmt.Errorf("online feedback: %w: %s", err, strings.TrimSpace(string(output)))
+	}
+	if err := json.Unmarshal(output, &result); err != nil {
+		return result, fmt.Errorf("online feedback reply: %w", err)
+	}
+	// Validate the rewritten document before the daemon hot-reloads it.
+	raw, err := os.ReadFile(opts.abs(opts.WeightsPath))
+	if err != nil {
+		return result, fmt.Errorf("online feedback weights: %w", err)
+	}
+	var probe map[string]any
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		return result, fmt.Errorf("online feedback weights json: %w", err)
+	}
+	return result, nil
 }
 
 func intField(obj map[string]any, key string) int {
