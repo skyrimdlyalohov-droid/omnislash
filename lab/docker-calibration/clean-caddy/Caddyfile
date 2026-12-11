@@ -1,0 +1,11 @@
+{
+    auto_https off
+}
+
+:18084 {
+    header {
+        Cache-Control "no-store"
+        X-Calibration "clean-caddy"
+    }
+    respond "ok" 200
+}

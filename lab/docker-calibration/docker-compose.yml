@@ -1,0 +1,126 @@
+# Local-only calibration polygon for OmniSlash math/ML telemetry.
+#
+# Four isolated stands, each bound to 127.0.0.1:
+#   18081  haproxy-gunicorn   HAProxy L4 -> CL/TE lab adapter -> real Gunicorn
+#   18082  nginx-cache-node   Nginx proxy_cache -> Node origin (unkeyed X-Forwarded-Host)
+#   18083  envoy-h2-h1        Envoy TLS HTTP/2 -> Node HTTP/1.1 origin (race/timing)
+#   18084  clean-caddy        Caddy control negative
+#
+# Safety boundaries:
+#   * every published port is bound to 127.0.0.1;
+#   * the `cal` network disables IP masquerade, so containers can talk to each
+#     other and to the host but cannot reach the internet;
+#   * these are deliberately misconfigured lab fixtures, not production configs;
+#   * no production OmniSlash code is modified by this directory.
+#
+# Start:  docker compose -f lab/docker-calibration/docker-compose.yml up -d --build
+# Stop:   docker compose -f lab/docker-calibration/docker-compose.yml down -v
+
+name: omnislash-docker-calibration
+
+services:
+  haproxy:
+    image: haproxy:2.9-alpine
+    container_name: omni-cal-haproxy
+    ports:
+      - "127.0.0.1:18081:18081"
+    volumes:
+      - ./haproxy-gunicorn/haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - gunicorn
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  gunicorn:
+    build:
+      context: ./haproxy-gunicorn
+    container_name: omni-cal-gunicorn
+    expose:
+      - "19090"
+      - "19091"
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: omni-cal-nginx
+    ports:
+      - "127.0.0.1:18082:18082"
+    volumes:
+      - ./nginx-cache-node/nginx.conf:/etc/nginx/nginx.conf:ro
+    tmpfs:
+      - /var/cache/nginx:size=64m
+    depends_on:
+      - node-cache
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  node-cache:
+    build:
+      context: ./nginx-cache-node
+    container_name: omni-cal-node-cache
+    expose:
+      - "19092"
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  envoy:
+    build:
+      context: ./envoy-h2-h1
+    container_name: omni-cal-envoy
+    ports:
+      - "127.0.0.1:18083:18083"
+    depends_on:
+      - h2-backend
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  h2-backend:
+    build:
+      context: ./envoy-h2-h1/backend
+    container_name: omni-cal-h2-backend
+    expose:
+      - "19093"
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  caddy:
+    image: caddy:2.8-alpine
+    container_name: omni-cal-caddy
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:18084:18084"
+    volumes:
+      - ./clean-caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    networks:
+      - cal
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+networks:
+  cal:
+    # Docker does not publish ports on `internal: true` networks. Keep egress
+    # isolated by disabling masquerade instead: containers can talk to each
+    # other and to the host, but outbound internet traffic has no SNAT path.
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

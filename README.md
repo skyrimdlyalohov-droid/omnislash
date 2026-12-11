@@ -280,6 +280,7 @@ python3 scripts/load_soak.py   # p99/RSS/goroutines/fds + proxy/circuit gate
 - [probe/README.md](probe/README.md) — модули проб и их границы.
 - [examples/daemon/README.md](examples/daemon/README.md) — лабораторные конфигурации.
 - [docs/local-loopback-run.md](docs/local-loopback-run.md) — воспроизводимый loopback-прогон.
+- [lab/docker-calibration/README.md](lab/docker-calibration/README.md) — Docker-полигон для калибровки math/ML на реальных серверах.
 - [docs/architecture-interview-guide.md](docs/architecture-interview-guide.md) — разбор архитектуры.
 
 ## Лицензия

@@ -1,0 +1,533 @@
+{
+  "schema": "omnislash.docker-calibration/v1",
+  "generated_at": "2026-12-11T20:36:44Z",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "docker": {
+    "compose_file": "lab/docker-calibration/docker-compose.yml",
+    "services": [
+      "clean-caddy",
+      "envoy-h2-h1",
+      "haproxy-gunicorn",
+      "nginx-cache-node"
+    ],
+    "noise_mode": "cmd/bench-faultproxy 80-120ms jitter; 1% read loss on haproxy/nginx, 0% on clean/envoy",
+    "kept_up": false
+  },
+  "phases": {
+    "baseline": {
+      "meta": {
+        "rounds": 2,
+        "elapsed_seconds": 9.443,
+        "fault_proxies": {},
+        "errors": []
+      },
+      "stands": {
+        "haproxy-gunicorn": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "smuggle_confirmed": 2
+          },
+          "first_detection_ms": 657.476,
+          "median_detection_ms": 657.843,
+          "telemetry_records": 2
+        },
+        "nginx-cache-node": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "cache_poisoned": 2
+          },
+          "first_detection_ms": 603.413,
+          "median_detection_ms": 605.021,
+          "telemetry_records": 2
+        },
+        "envoy-h2-h1": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "race_success": 2
+          },
+          "first_detection_ms": 100.854,
+          "median_detection_ms": 101.01,
+          "telemetry_records": 2
+        }
+      },
+      "clean": {
+        "runs": 6,
+        "false_positives": 0,
+        "fpr": 0.0,
+        "ml_anomalies": 0,
+        "ml_fpr": 0.0,
+        "medium_signals": 0
+      },
+      "h2_downgrade": {
+        "attempts": 2,
+        "outcome_counts": {
+          "Proxy Failed": 2
+        },
+        "runs": 0,
+        "confirmed": 0,
+        "recall": 0.0,
+        "medium_signals": 0,
+        "ml_anomalies": 0,
+        "finding_counts": {},
+        "first_detection_ms": null,
+        "median_detection_ms": null,
+        "telemetry_records": 0
+      },
+      "h2_flow": {
+        "attempts": 2,
+        "outcome_counts": {
+          "Target Response": 2
+        },
+        "runs": 2,
+        "confirmed": 0,
+        "recall": 0.0,
+        "medium_signals": 0,
+        "ml_anomalies": 0,
+        "finding_counts": {},
+        "first_detection_ms": null,
+        "median_detection_ms": null,
+        "telemetry_records": 2
+      }
+    },
+    "heavy-noise": {
+      "meta": {
+        "rounds": 2,
+        "elapsed_seconds": 27.534,
+        "fault_proxies": {
+          "haproxy-gunicorn": 33753,
+          "nginx-cache-node": 33903,
+          "envoy-h2-h1": 48405,
+          "clean-caddy": 51937,
+          "clean-mid": 37839
+        },
+        "errors": []
+      },
+      "stands": {
+        "haproxy-gunicorn": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "smuggle_confirmed": 2
+          },
+          "first_detection_ms": 1022.264,
+          "median_detection_ms": 1043.769,
+          "telemetry_records": 2
+        },
+        "nginx-cache-node": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "cache_poisoned": 2
+          },
+          "first_detection_ms": 1019.681,
+          "median_detection_ms": 1025.031,
+          "telemetry_records": 2
+        },
+        "envoy-h2-h1": {
+          "attempts": 2,
+          "outcome_counts": {
+            "Target Response": 2
+          },
+          "runs": 2,
+          "confirmed": 2,
+          "recall": 1.0,
+          "medium_signals": 0,
+          "ml_anomalies": 0,
+          "finding_counts": {
+            "race_success": 2
+          },
+          "first_detection_ms": 391.954,
+          "median_detection_ms": 403.539,
+          "telemetry_records": 2
+        }
+      },
+      "clean": {
+        "runs": 8,
+        "false_positives": 0,
+        "fpr": 0.0,
+        "ml_anomalies": 0,
+        "ml_fpr": 0.0,
+        "medium_signals": 4
+      },
+      "h2_downgrade": {
+        "attempts": 2,
+        "outcome_counts": {
+          "Proxy Failed": 2
+        },
+        "runs": 0,
+        "confirmed": 0,
+        "recall": 0.0,
+        "medium_signals": 0,
+        "ml_anomalies": 0,
+        "finding_counts": {},
+        "first_detection_ms": null,
+        "median_detection_ms": null,
+        "telemetry_records": 0
+      },
+      "h2_flow": {
+        "attempts": 2,
+        "outcome_counts": {
+          "Target Response": 2
+        },
+        "runs": 2,
+        "confirmed": 0,
+        "recall": 0.0,
+        "medium_signals": 0,
+        "ml_anomalies": 0,
+        "finding_counts": {},
+        "first_detection_ms": null,
+        "median_detection_ms": null,
+        "telemetry_records": 2
+      }
+    }
+  },
+  "summary": {
+    "baseline": {
+      "haproxy-gunicorn": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 657.476
+      },
+      "nginx-cache-node": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 603.413
+      },
+      "envoy-h2-h1": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 100.854
+      },
+      "clean-caddy": {
+        "fpr": 0.0,
+        "runs": 6,
+        "ml_fpr": 0.0
+      }
+    },
+    "heavy-noise": {
+      "haproxy-gunicorn": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 1022.264
+      },
+      "nginx-cache-node": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 1019.681
+      },
+      "envoy-h2-h1": {
+        "recall": 1.0,
+        "runs": 2,
+        "first_detection_ms": 391.954
+      },
+      "clean-caddy": {
+        "fpr": 0.0,
+        "runs": 8,
+        "ml_fpr": 0.0
+      }
+    }
+  },
+  "corpus": {
+    "jsonl_files": [
+      "baseline/round-0.jsonl",
+      "baseline/round-1.jsonl",
+      "heavy-noise/round-0.jsonl",
+      "heavy-noise/round-1.jsonl"
+    ],
+    "records": 34,
+    "telemetry_records": 34
+  },
+  "conformal": {
+    "baseline_manifest": {
+      "source": "docs/benchmarks_latest.json",
+      "summary": {
+        "noise_buckets": {
+          "low_max": 0.5,
+          "mid_max": 2.0
+        },
+        "overall": {
+          "0.01": {
+            "threshold": 0.9113857865187297,
+            "calibration": 346
+          },
+          "0.05": {
+            "threshold": 0.9113857865187297,
+            "calibration": 346
+          }
+        },
+        "strata": {
+          "0.01": {
+            "low": {
+              "threshold": 0.9113857865187297,
+              "calibration": 42
+            },
+            "mid": {
+              "threshold": 0.9113857865187297,
+              "calibration": 70
+            },
+            "high": {
+              "threshold": 0.9113857865187297,
+              "calibration": 234
+            }
+          },
+          "0.05": {
+            "low": {
+              "threshold": 0.9113857865187297,
+              "calibration": 42
+            },
+            "mid": {
+              "threshold": 0.9113857865187297,
+              "calibration": 70
+            },
+            "high": {
+              "threshold": 0.9113857865187297,
+              "calibration": 234
+            }
+          }
+        }
+      }
+    },
+    "retrained_manifest": {
+      "source": "/tmp/omnislash-docker-cal-53i4hcbf/retrained_weights.json",
+      "summary": {
+        "noise_buckets": {
+          "low_max": 0.5,
+          "mid_max": 2.0
+        },
+        "overall": {
+          "0.01": {
+            "threshold": 0.9125842808871473,
+            "calibration": 241
+          },
+          "0.05": {
+            "threshold": 0.9125842808871473,
+            "calibration": 241
+          }
+        },
+        "strata": {
+          "0.01": {
+            "low": {
+              "threshold": 0.9125842808871473,
+              "calibration": 42
+            },
+            "mid": {
+              "threshold": 0.9125842808871473,
+              "calibration": 57
+            },
+            "high": {
+              "threshold": 0.9125842808871473,
+              "calibration": 142
+            }
+          },
+          "0.05": {
+            "low": {
+              "threshold": 0.9125842808871473,
+              "calibration": 42
+            },
+            "mid": {
+              "threshold": 0.9125842808871473,
+              "calibration": 57
+            },
+            "high": {
+              "threshold": 0.9125842808871473,
+              "calibration": 142
+            }
+          }
+        }
+      }
+    },
+    "live_telemetry": {
+      "source": "daemon math_telemetry from this run",
+      "scored_by": "retrained_manifest",
+      "calibration": 14,
+      "strata_counts": {
+        "low": 10,
+        "mid": 1,
+        "high": 3
+      },
+      "summary": {
+        "noise_buckets": {
+          "low_max": 0.5,
+          "mid_max": 2.0
+        },
+        "overall": {
+          "0.01": {
+            "threshold": 0.6294483302836582,
+            "calibration": 14
+          },
+          "0.05": {
+            "threshold": 0.6294483302836582,
+            "calibration": 14
+          }
+        },
+        "strata": {
+          "0.01": {
+            "low": {
+              "threshold": 0.5970168169958721,
+              "calibration": 10
+            },
+            "mid": {
+              "threshold": 0.6057462049364202,
+              "calibration": 1
+            },
+            "high": {
+              "threshold": 0.6294483302836582,
+              "calibration": 3
+            }
+          },
+          "0.05": {
+            "low": {
+              "threshold": 0.5970168169958721,
+              "calibration": 10
+            },
+            "mid": {
+              "threshold": 0.6057462049364202,
+              "calibration": 1
+            },
+            "high": {
+              "threshold": 0.6294483302836582,
+              "calibration": 3
+            }
+          }
+        }
+      }
+    },
+    "deltas_retrained_minus_baseline": {
+      "0.01": {
+        "low": 0.001198494,
+        "mid": 0.001198494,
+        "high": 0.001198494
+      },
+      "0.05": {
+        "low": 0.001198494,
+        "mid": 0.001198494,
+        "high": 0.001198494
+      }
+    }
+  },
+  "training": {
+    "attempts": [
+      {
+        "gate": true,
+        "returncode": 0,
+        "stdout_tail": "[ok] weights: /tmp/omnislash-docker-cal-53i4hcbf/retrained_weights.json\n[ok] report: /tmp/omnislash-docker-cal-53i4hcbf/retrained_report.json\n[ok] meta-ml gate: {\"fpr_cauchy\": 0.0, \"fpr_gbdt\": 0.0, \"fpr_iso\": 0.0, \"iso_smoke\": true, \"passed\": true, \"tpr_gbdt\": 1.0, \"tpr_iso\": 0.0}\n",
+        "stderr_tail": ""
+      }
+    ],
+    "weights_path": "/tmp/omnislash-docker-cal-53i4hcbf/retrained_weights.json",
+    "report_path": "/tmp/omnislash-docker-cal-53i4hcbf/retrained_report.json",
+    "weights_sha256": "a3339c65919a0d07fe381e1e090c034ed40e50aa96300fd0278c578288865a60",
+    "manifest_conformal": {
+      "alphas": {
+        "0.01": {
+          "alpha": 0.01,
+          "calibration": 241,
+          "threshold": 0.9125842808871473
+        },
+        "0.05": {
+          "alpha": 0.05,
+          "calibration": 241,
+          "threshold": 0.9125842808871473
+        }
+      },
+      "noise_buckets": {
+        "low_max": 0.5,
+        "mid_max": 2.0
+      },
+      "score": "max(gbdt,iso)",
+      "strata": {
+        "high": {
+          "0.01": {
+            "alpha": 0.01,
+            "calibration": 142,
+            "threshold": 0.9125842808871473
+          },
+          "0.05": {
+            "alpha": 0.05,
+            "calibration": 142,
+            "threshold": 0.9125842808871473
+          }
+        },
+        "low": {
+          "0.01": {
+            "alpha": 0.01,
+            "calibration": 42,
+            "threshold": 0.9125842808871473
+          },
+          "0.05": {
+            "alpha": 0.05,
+            "calibration": 42,
+            "threshold": 0.9125842808871473
+          }
+        },
+        "mid": {
+          "0.01": {
+            "alpha": 0.01,
+            "calibration": 57,
+            "threshold": 0.9125842808871473
+          },
+          "0.05": {
+            "alpha": 0.05,
+            "calibration": 57,
+            "threshold": 0.9125842808871473
+          }
+        }
+      }
+    },
+    "examples": 875,
+    "holdout": {
+      "accuracy": 0.9241,
+      "examples": 145,
+      "hosts": [
+        "127.0.0.1",
+        "warmup-sim-d"
+      ]
+    }
+  },
+  "notes": [
+    "Recall uses only completed Target Response records and high-confidence structural findings.",
+    "FPR counts high-confidence vulnerability findings on clean-caddy; ML FPR is reported separately.",
+    "The Envoy stand records H2.CL as blocked by design; its recall comes from the real downstream H2 race.",
+    "The HAProxy stand keeps a real HAProxy in the path; the CL.TE parser divergence is produced by the lab relay adapter.",
+    "The temporary trainer never writes state/learned_weights.json."
+  ],
+  "elapsed_seconds": 74.191
+}
