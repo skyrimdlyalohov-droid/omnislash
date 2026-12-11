@@ -493,15 +493,42 @@ func (zeroReader) Read(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// heapAllocBytes forces a collection so the measurement is not dominated by
+// garbage the test itself just produced.
+func heapAllocBytes(t *testing.T) uint64 {
+	t.Helper()
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	return stats.HeapAlloc
+}
+
+// assertHeapGrowth fails when a bounded parser retained more than limit bytes
+// of live heap. It is deliberately an absolute HeapAlloc delta, not a peak or
+// a total allocation counter: a streaming parser must not retain the bomb.
+func assertHeapGrowth(t *testing.T, before uint64, limit uint64) {
+	t.Helper()
+	runtime.GC()
+	var stats runtime.MemStats
+	runtime.ReadMemStats(&stats)
+	if stats.HeapAlloc > before+limit {
+		t.Fatalf("HeapAlloc grew by %d bytes (before=%d after=%d, limit=%d)",
+			stats.HeapAlloc-before, before, stats.HeapAlloc, limit)
+	}
+}
+
 func TestTortureDeepJSONDoesNotStackOverflow(t *testing.T) {
 	deep := []byte(strings.Repeat("[", 20000) + "0" + strings.Repeat("]", 20000))
+	before := heapAllocBytes(t)
 	started := time.Now()
 	profile := omnislash.AnalyzeStructure(deep, "application/json")
 	_ = profile
 	_ = omnislash.MDLShift(deep, deep, "application/json")
 	_ = omnislash.JSDTokens(deep, deep)
 	_ = obfuscation.BuildJSONEGraph(deep, nil)
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
+	elapsed := time.Since(started)
+	assertHeapGrowth(t, before, 20<<20)
+	if elapsed > 3*time.Second {
 		t.Fatalf("deep JSON parser took %s", elapsed)
 	}
 }
@@ -531,11 +558,14 @@ func TestTortureGzipBombIsBounded(t *testing.T) {
 		Body:   gz,
 	}
 	resp.Request, _ = http.NewRequest(http.MethodGet, "http://nightmare.local/api", nil)
+	before := heapAllocBytes(t)
 	started := time.Now()
 	if _, err := filter.InspectHTTPResponse(resp, time.Millisecond); err != nil {
 		t.Fatalf("inspect gzip bomb: %v", err)
 	}
-	if elapsed := time.Since(started); elapsed > 3*time.Second {
+	elapsed := time.Since(started)
+	assertHeapGrowth(t, before, 20<<20)
+	if elapsed > 3*time.Second {
 		t.Fatalf("gzip bomb inspection took %s", elapsed)
 	}
 }

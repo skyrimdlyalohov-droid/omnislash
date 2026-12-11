@@ -15,6 +15,21 @@ import (
 // stubMetaMLWeights forces an anomaly without depending on corpus feature
 // values. The probe/ package pins exact parity against the real forests.
 const stubMetaMLWeights = `{
+  "model_manifest": {
+    "schema": "omnislash.model-manifest/v1",
+    "model_id": "stub",
+    "gbdt_sha256": "",
+    "iso_sha256": "",
+    "gbdt_trees": 1,
+    "iso_trees": 1,
+    "feature_count": 18,
+    "created_at": "deterministic",
+    "conformal": {
+      "score": "max(gbdt,iso)",
+      "alphas": {"0.01": {"alpha": 0.01, "threshold": 0.5, "calibration": 32}},
+      "noise_buckets": {"low_max": 0.5, "mid_max": 2.0}
+    }
+  },
   "gbdt_forest": {
     "base_logit": 10.0,
     "learning_rate": 0.15,
@@ -132,12 +147,14 @@ func TestMetaMLFindingIsAuditedAndExportedAsPoC(t *testing.T) {
 	}
 }
 
-// TestMetaMLLocationShiftIsNotExported keeps the quarantine intact end to end:
-// even a forced-anomalous score must not create a finding or a PoC file.
-func TestMetaMLLocationShiftIsNotExported(t *testing.T) {
+// TestMetaMLFailedConformalPassIsNotExported keeps the fail-closed gate: a
+// forced-anomalous score above an impossible conformal threshold must not
+// create a finding or a PoC file.
+func TestMetaMLFailedConformalPassIsNotExported(t *testing.T) {
 	dir := t.TempDir()
 	weightsPath := filepath.Join(dir, "weights.json")
-	if err := os.WriteFile(weightsPath, []byte(stubMetaMLWeights), 0o600); err != nil {
+	stub := strings.Replace(stubMetaMLWeights, `"threshold": 0.5`, `"threshold": 2.0`, 1)
+	if err := os.WriteFile(weightsPath, []byte(stub), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cfg := testConfig(prefixJob("meta-ml-quiet", "ml.example.test:443"))
@@ -171,14 +188,14 @@ func TestMetaMLLocationShiftIsNotExported(t *testing.T) {
 		t.Fatalf("stub model did not fire: %+v", report)
 	}
 	if report.MLMetaAnomaly {
-		t.Fatalf("location_shift must suppress the meta-ML tag: %+v", report)
+		t.Fatalf("failed conformal pass must suppress the meta-ML tag: %+v", report)
 	}
 	if len(res.Findings) != 0 {
 		t.Fatalf("location shift was promoted: %+v", res.Findings)
 	}
 	d.maybeExportPoC(&cfg.Jobs[0], res)
 	if files, _ := filepath.Glob(filepath.Join(cfg.PoCDir, "*.http")); len(files) != 0 {
-		t.Fatalf("quarantined location shift wrote %v", files)
+		t.Fatalf("failed conformal pass wrote %v", files)
 	}
 }
 

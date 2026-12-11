@@ -1067,6 +1067,16 @@ def scenario_pool(binary: Path, work: Path, rounds: int = 8) -> Dict[str, Any]:
 # Native checks.
 
 
+def go_test_passed(output: str, returncode: int) -> bool:
+    """A skipped or empty `go test` run must not be counted as a PASS."""
+    lowered = output.lower()
+    if returncode != 0 or "FAIL" in output:
+        return False
+    if "--- SKIP" in output or "no tests to run" in lowered or "no fuzz targets" in lowered:
+        return False
+    return True
+
+
 def run_go_tests(tests: List[Tuple[str, str]]) -> Dict[str, Any]:
     results = []
     for package, pattern in tests:
@@ -1077,7 +1087,7 @@ def run_go_tests(tests: List[Tuple[str, str]]) -> Dict[str, Any]:
             "package": package,
             "test": pattern,
             "returncode": result.returncode,
-            "passed": result.returncode == 0 and "FAIL" not in output,
+            "passed": go_test_passed(output, result.returncode),
             "tail": output[-800:],
         })
     return {"passed": all(item["passed"] for item in results), "results": results}

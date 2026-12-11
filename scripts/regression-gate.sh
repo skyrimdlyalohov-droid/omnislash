@@ -133,7 +133,7 @@ stage_research() {
 # Reference snapshot: the committed brain must carry mps_pair_weights and a
 # Mondrian conformal manifest. Update this hash only after rerunning
 # `python3 research/train_corpus.py` and reviewing the generated sections.
-EXPECTED_WEIGHTS_SHA256="bce7d587d99ed9377c0082524ac36b2371647eb07938b63075e7669a29a5a2bc"
+EXPECTED_WEIGHTS_SHA256="3db3d8192a5b5aa3a83622b408c4116297a78f59f3e97be00ef23e725b7a2618"
 
 stage_weights() {
   sha256sum state/learned_weights.json

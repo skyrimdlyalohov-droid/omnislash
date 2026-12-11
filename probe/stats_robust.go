@@ -261,17 +261,25 @@ func quantileCorrelation(x, y []float64, mx, my, sx, sy float64) float64 {
 
 // RobustTimingStats is the auditable summary written into Finding.Detail.
 type RobustTimingStats struct {
-	HL         float64
-	W1         float64
-	W2Sq       float64
-	ShapeRatio float64
-	SkewRatio  float64
-	W2Source   string
-	Rho        float64
-	EValue     float64
-	LogE       float64
-	N          int
-	Stop       bool
+	HL   float64
+	W1   float64
+	W2Sq float64
+	// W2LocationMS and W2ScaleMS are the square roots of the location and
+	// scale terms of the W2 decomposition. They are the discriminator between a
+	// real parser-location shift and symmetric proxy/Pareto stretching: the
+	// latter raises scale/shape while leaving location close to the channel
+	// baseline.
+	W2LocationMS float64
+	W2ScaleMS    float64
+	W2ShapeScore float64
+	ShapeRatio   float64
+	SkewRatio    float64
+	W2Source     string
+	Rho          float64
+	EValue       float64
+	LogE         float64
+	N            int
+	Stop         bool
 	// BaselineMS is the existing HInf-filtered channel RTT baseline supplied
 	// by the caller. RelativeShift is the Hodges-Lehmann location shift as a
 	// fraction of that baseline; it lets a 1.5-2 ms parser delay on a 1-5 ms
@@ -343,6 +351,9 @@ func EvaluateRobustTiming(clean, mutated []float64, alpha, sigmaMS, baselineMS f
 	stats.HL = HodgesLehmannShift(clean, mutated)
 	stats.W1 = w.W1
 	stats.W2Sq = w.W2Sq
+	stats.W2LocationMS = math.Sqrt(math.Max(0, w.LocationSq))
+	stats.W2ScaleMS = math.Sqrt(math.Max(0, w.ScaleSq))
+	stats.W2ShapeScore = w.ShapeRatio
 	stats.ShapeRatio = w.ShapeRatio
 	stats.SkewRatio = w.SkewRatio
 	stats.W2Source = w.Source
@@ -372,6 +383,49 @@ func EvaluateRobustTiming(clean, mutated []float64, alpha, sigmaMS, baselineMS f
 		stats.Stop = true
 	}
 	return stats, stats.Stop
+}
+
+const (
+	// timingLocationFloorMS is the absolute minimum location shift that can be
+	// called a parser/backend delay. Below it, W2 is proxy jitter, not a target
+	// behaviour.
+	timingLocationFloorMS = 12.0
+	// timingLocationScaleFraction keeps a loud symmetric Pareto channel from
+	// manufacturing a location verdict by scale alone.
+	timingLocationScaleFraction = 0.45
+	// timingLocationBaselineFraction is the decisive relative gate. A real
+	// 60 ms blind delay on a 50-70 ms channel clears it; a 20-45 ms Pareto
+	// location artifact on a 90-130 ms channel does not.
+	timingLocationBaselineFraction = 0.45
+)
+
+// timingEvidenceQualified is the single gate for medium timing verdicts:
+// combined_weak_shift, Timing_Desync and parser_tail_asymmetry. It requires a
+// location-dominant W2 component that is material against both the scale
+// component and the HInf channel baseline. A symmetric Pareto stretch with a
+// large W2Scale but a small location component is rejected even when the
+// Mahalanobis/e-value thresholds are crossed.
+//
+// The shape term is not required to be large: in the honest field runs a real
+// 60 ms blind delay produced a low W2ShapeScore (0.00-0.03) and a
+// location_shift/backend-tail attribution, while Pareto noise often produced a
+// high shape score. W2ShapeScore is therefore used only as attribution
+// evidence, never as a positive trigger by itself.
+func timingEvidenceQualified(stats RobustTimingStats) bool {
+	if stats.N < minRobustPairs || stats.W2LocationMS <= 0 {
+		return false
+	}
+	floor := math.Max(timingLocationFloorMS, timingLocationScaleFraction*stats.W2ScaleMS)
+	if stats.BaselineMS > 0 {
+		floor = math.Max(floor, timingLocationBaselineFraction*stats.BaselineMS)
+	}
+	if stats.W2LocationMS <= floor {
+		return false
+	}
+	// Location-dominant W2 is the primary signal. A right-tail skew is allowed
+	// as a secondary attribution when the backend queue (not symmetric proxy
+	// scaling) produced the location shift.
+	return stats.W2Source == "location_shift" || stats.SkewRatio >= 3.0
 }
 
 // MahalanobisDistance computes sqrt((v-mu)^T (Sigma + lambda I)^-1 (v-mu))
@@ -454,7 +508,7 @@ func gaussJordanInverse(a [][]float64) bool {
 
 // Format is a compact, deterministic detail string for raw-exchange review.
 func (s RobustTimingStats) Format() string {
-	return fmt.Sprintf("hl_ms=%.3f w1_ms=%.3f w2sq=%.3f shape=%.3f skew=%.3f source=%s rho=%.3f log_e=%.3f n=%d baseline_ms=%.3f relative=%.3f",
-		s.HL, s.W1, s.W2Sq, s.ShapeRatio, s.SkewRatio, s.W2Source, s.Rho, s.LogE, s.N,
-		s.BaselineMS, s.RelativeShift)
+	return fmt.Sprintf("hl_ms=%.3f w1_ms=%.3f w2sq=%.3f loc_ms=%.3f scale_ms=%.3f shape=%.3f skew=%.3f source=%s rho=%.3f log_e=%.3f n=%d baseline_ms=%.3f relative=%.3f",
+		s.HL, s.W1, s.W2Sq, s.W2LocationMS, s.W2ScaleMS, s.ShapeRatio, s.SkewRatio,
+		s.W2Source, s.Rho, s.LogE, s.N, s.BaselineMS, s.RelativeShift)
 }

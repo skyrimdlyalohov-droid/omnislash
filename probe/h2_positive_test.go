@@ -255,6 +255,18 @@ func (s *h2PositiveServer) writeResponse(fr *http2.Framer, id uint32, status int
 	}
 }
 
+func hasKindFinding(res *Result, kind, confidence string) bool {
+	if res == nil {
+		return false
+	}
+	for _, finding := range res.Findings {
+		if finding.Kind == kind && finding.Confidence == confidence {
+			return true
+		}
+	}
+	return false
+}
+
 func TestH2CLPositiveControl(t *testing.T) {
 	marker := "OMNI-H2-CL-TP"
 	backendAddr := startMarkerBackend(t, marker, func(raw string) bool {
@@ -303,7 +315,7 @@ func startMarkerBackend(t *testing.T, marker string, match func(string) bool) st
 		defer conn.Close()
 		br := bufio.NewReader(conn)
 		for {
-			raw, err := readBodyByMode(br, "cl")
+			raw, err := readCLOnlyRequest(br)
 			if err != nil {
 				return
 			}
@@ -315,6 +327,37 @@ func startMarkerBackend(t *testing.T, marker string, match func(string) bool) st
 		}
 	}()
 	return ln.Addr().String()
+}
+
+// readCLOnlyRequest parses exactly Content-Length bytes and leaves any surplus
+// DATA in the bufio.Reader. The surplus is the smuggled request in an honest
+// H2.CL downgrade; draining it here would make the marker appear on the poison
+// stream and hide whether the victim stream actually received it.
+func readCLOnlyRequest(br *bufio.Reader) ([]byte, error) {
+	var raw strings.Builder
+	contentLength := 0
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil {
+			return nil, err
+		}
+		raw.WriteString(line)
+		lower := strings.ToLower(line)
+		if strings.HasPrefix(lower, "content-length:") {
+			contentLength, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(lower, "content-length:")))
+		}
+		if line == "\r\n" || line == "\n" {
+			break
+		}
+	}
+	if contentLength > 0 {
+		body := make([]byte, contentLength)
+		if _, err := io.ReadFull(br, body); err != nil {
+			return nil, err
+		}
+		raw.Write(body)
+	}
+	return []byte(raw.String()), nil
 }
 
 func TestH2TEPositiveControl(t *testing.T) {
@@ -331,7 +374,11 @@ func TestH2TEPositiveControl(t *testing.T) {
 		Authority:       "127.0.0.1",
 		Scheme:          "https",
 		ExtraHeaders:    []Header{{Key: "transfer-encoding", Value: "chunked"}},
-		Body:            []byte("0\r\n\r\nGET /omni-h2te-marker HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
+		// The honest backend keeps surplus DATA on the shared H1 socket. Make
+		// that surplus itself the marker request so the next victim request
+		// receives the smuggled response (victim-delivered), not the poison
+		// stream.
+		Body:            []byte("GET /omni-h2te-marker HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"),
 		VictimMethod:    "GET",
 		VictimPath:      "/victim",
 		SuccessContains: marker,
@@ -373,8 +420,13 @@ func TestH2CRLFPositiveControl(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !hasHighFinding(res, "h2_cl_confirmed") {
-		t.Fatalf("H2 CRLF positive control did not confirm: %+v", res.Findings)
+	// CRLF injection reflects in the poison stream itself. It is a real
+	// diagnostic, but it is not victim-delivered cross-stream H2.CL evidence.
+	if hasHighFinding(res, "h2_cl_confirmed") {
+		t.Fatalf("same-stream CRLF reflection was promoted to high: %+v", res.Findings)
+	}
+	if !hasKindFinding(res, "h2_cl_same_stream_reflection", ConfidenceMedium) {
+		t.Fatalf("CRLF same-stream reflection missing: %+v", res.Findings)
 	}
 }
 

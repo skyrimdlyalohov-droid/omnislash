@@ -1,0 +1,953 @@
+{
+  "schema": "omnislash.honest-field-bench/v1",
+  "generated_at": "2026-12-11T23:29:40Z",
+  "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "work_dir": "/tmp/omnislash-honest-30woz2bt",
+  "rules": {
+    "only_live_omnislashd": true,
+    "go_test_used": false,
+    "synthetic_audit_rows": false,
+    "python_written_pocs": false,
+    "x_omni_header_shortcuts_on_servers": false,
+    "fpr_counts_medium_and_high": true
+  },
+  "model": {
+    "source": "offline_synthetic_train_corpus",
+    "command": [
+      "/usr/bin/python3",
+      "/home/veter/test-project/research/train_corpus.py",
+      "--runs",
+      "",
+      "--weights",
+      "/tmp/omnislash-honest-30woz2bt/model/weights.json",
+      "--report",
+      "/tmp/omnislash-honest-30woz2bt/model/report.json",
+      "--scenarios",
+      "200",
+      "--no-default-local"
+    ],
+    "returncode": 0,
+    "stdout_tail": "[ok] weights: /tmp/omnislash-honest-30woz2bt/model/weights.json\n[ok] report: /tmp/omnislash-honest-30woz2bt/model/report.json\n[ok] meta-ml gate: {\"fpr_cauchy\": 0.0, \"fpr_gbdt\": 0.0, \"fpr_iso\": 0.0, \"iso_smoke\": true, \"passed\": true, \"tpr_gbdt\": 1.0, \"tpr_iso\": 0.0}\n",
+    "stderr_tail": "",
+    "used_fallback": false,
+    "weights_path": "/tmp/omnislash-honest-30woz2bt/model/weights.json",
+    "examples": 735,
+    "has_gbdt": true,
+    "has_iso": true,
+    "has_conformal": true,
+    "conformal_calibration": 284,
+    "conformal_threshold": 0.5828825408259303
+  },
+  "scenarios": {
+    "A_clean_heavy_noise": {
+      "baseline": {
+        "attempts": 30,
+        "completed": 30,
+        "false_positive_records": 0,
+        "false_positive_records_all_attempts": 0,
+        "false_positive_findings": 0,
+        "medium_false_findings": 0,
+        "high_false_findings": 0,
+        "false_positive_by_kind": {},
+        "all_medium_high_findings": 0,
+        "safety_findings": 0,
+        "fpr_completed": 0.0,
+        "fpr_all_attempts": 0.0,
+        "counters": {
+          "meta_ml_evaluated": 30,
+          "conformal_evaluated": 30,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 30,
+          "hinf_active": 30,
+          "w2_signal": 0,
+          "koopman_signal": 22,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 0
+      },
+      "heavy_pareto": {
+        "attempts": 31,
+        "completed": 30,
+        "false_positive_records": 1,
+        "false_positive_records_all_attempts": 1,
+        "false_positive_findings": 1,
+        "medium_false_findings": 1,
+        "high_false_findings": 0,
+        "false_positive_by_kind": {
+          "Timing_Desync": 1
+        },
+        "all_medium_high_findings": 1,
+        "safety_findings": 0,
+        "fpr_completed": 0.0333,
+        "fpr_all_attempts": 0.0323,
+        "counters": {
+          "meta_ml_evaluated": 31,
+          "conformal_evaluated": 31,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 30,
+          "hinf_active": 31,
+          "w2_signal": 28,
+          "koopman_signal": 29,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 0
+      },
+      "baseline_runs": [
+        {
+          "tag": "A-baseline-000",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 444.221,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=239.907µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:29:57.913+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:29:57.914+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:29:58.362+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.040/0.035/0.002/backend_tail  3/true        288.000/0.463/0.462  0.527  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/15        -1.462  0.000/0.347  0.032/0.567/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-001",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.466,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 448.025,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=129.606µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:29:58.377+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:29:58.377+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:29:58.829+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.075/0.158/0.120/backend_tail  3/true        288.000/0.463/0.462  1.568  0/0/0.000       0.000    0.000       H1/0.750   2/1.000/15        -1.462  0.000/0.367  0.032/0.542/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-002",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.598,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=43.794µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:29:58.842+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:29:58.843+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:29:59.292+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.066/0.015/0.088/location_shift  3/true        288.000/0.463/0.462  1.299  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.462  0.000/0.544  0.032/0.537/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-003",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.468,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 447.824,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=224.625µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:29:59.308+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:29:59.308+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:29:59.761+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.017/0.015/0.264/backend_tail  3/true        288.000/0.463/0.462  0.845  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.459  0.032/0.544/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-004",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.469,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 448.478,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=109.502µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:29:59.777+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:29:59.777+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:00.230+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.168/0.045/0.002/location_shift  3/true        288.000/0.463/0.462  0.988  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.470  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-005",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.463,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=48.212µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:00.246+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:00.246+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:00.695+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.050/0.011/0.231/backend_tail  3/true        288.000/0.463/0.462  1.114  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.411  0.032/0.542/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-006",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.454,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=68.668µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:00.710+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:00.710+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:01.159+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.110/0.057/0.005/location_shift  3/true        288.000/0.463/0.462  0.762  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.515  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-007",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.315,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=106.032µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:01.174+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:01.174+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:01.624+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.123/0.046/0.008/backend_tail  3/true        288.000/0.463/0.462  1.781  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.612  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-008",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 444.526,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=70.03µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:01.639+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:01.639+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:02.088+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.082/0.111/0.037/backend_tail  3/true        288.000/0.463/0.462  1.001  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.345  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-009",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.466,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 447.905,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=64.271µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:02.102+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:02.102+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:02.554+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.104/0.021/0.317/backend_tail  3/true        288.000/0.463/0.462  1.363  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.578  0.032/0.547/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-010",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.997,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=150.699µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:02.568+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:02.568+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:03.018+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.074/0.036/0.000/location_shift  3/true        288.000/0.463/0.462  0.495  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.358  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-011",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.789,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=6.032µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:03.032+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:03.032+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:03.483+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.033/0.010/0.355/backend_tail  3/true        288.000/0.463/0.462  1.994  0/0/0.000       0.000    0.000       H1/0.500   2/1.000/15        -1.462  0.000/0.422  0.032/0.549/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-012",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.89,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=193.821µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:03.497+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:03.497+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:03.948+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.220/0.185/0.006/backend_tail  3/true        288.000/0.463/0.462  2.493  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.462  0.000/0.742  0.032/0.559/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-013",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.05,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=9.143µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:03.963+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:03.963+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:04.412+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.211/0.123/0.001/location_shift  3/true        288.000/0.463/0.462  1.697  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.426  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-014",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 447.329,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=24.615µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:04.426+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:04.426+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:04.877+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.016/0.022/0.000/backend_tail  3/true        288.000/0.463/0.462  0.828  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.365  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-015",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 447.091,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=47.324µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:04.892+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:04.892+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:05.343+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.067/0.001/0.324/backend_tail  3/true        288.000/0.463/0.462  1.517  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.462  0.000/0.501  0.032/0.546/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-016",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.466,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 448.234,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=80.596µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:05.358+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:05.358+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:05.810+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.144/0.030/0.108/backend_tail  3/true        288.000/0.463/0.462  0.953  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.608  0.032/0.537/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-017",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.93,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=9.758µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:05.824+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:05.824+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:06.275+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.137/0.061/0.033/location_shift  3/true        288.000/0.463/0.462  1.472  0/0/0.000       0.000    0.000       H1/0.750   2/1.000/15        -1.462  0.000/0.418  0.032/0.567/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-018",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 444.726,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=58.087µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:06.290+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:06.290+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:06.738+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.012/0.005/0.362/backend_tail  3/true        288.000/0.463/0.462  0.105  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.365  0.032/0.547/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-019",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.894,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=37.851µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:06.754+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:06.754+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:07.204+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source      CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.002/0.072/0.007/proxy_noise  3/true        288.000/0.463/0.462  0.718  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/15        -1.462  0.000/0.404  0.032/0.567/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-020",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.466,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.4,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=30.982µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:07.220+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:07.220+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:07.670+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.035/0.012/0.555/backend_tail  3/true        288.000/0.463/0.462  0.365  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/15        -1.462  0.000/0.402  0.032/0.580/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-021",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 444.899,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=56.834µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:07.686+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:07.686+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:08.134+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.089/0.060/0.177/backend_tail  3/true        288.000/0.463/0.462  0.792  0/0/0.000       0.000    0.000       H1/0.750   2/1.000/15        -1.462  0.000/0.359  0.032/0.543/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-022",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.895,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=212.582µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:08.149+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:08.149+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:08.599+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.077/0.066/0.045/inconclusive  3/true        288.000/0.463/0.462  0.765  0/0/0.000       0.000    564.098     H1/0.500   2/1.000/15        -1.462  0.000/0.473  0.032/0.582/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-023",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.363,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=87.193µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:08.613+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:08.613+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:09.063+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.088/0.094/0.130/backend_tail  3/true        288.000/0.463/0.462  1.204  0/0/0.000       0.000    100.000     H1/2.000   2/1.000/15        -1.462  0.000/0.328  0.032/0.537/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-024",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.466,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.985,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=49.302µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:09.078+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:09.078+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:09.529+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.052/0.048/0.046/inconclusive  3/true        288.000/0.463/0.462  0.604  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.437  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-025",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.464,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.902,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=60.658µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:09.543+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:09.544+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:09.994+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.024/0.012/0.442/backend_tail  3/true        288.000/0.463/0.462  0.832  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.462  0.000/0.350  0.032/0.570/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-026",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.462,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 444.575,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=91.6µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:10.008+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:10.008+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:10.456+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.004/0.104/0.007/backend_tail  3/true        288.000/0.463/0.462  1.546  0/0/0.000       0.000    0.000       H1/0.500   2/1.000/15        -1.462  0.000/0.384  0.032/0.567/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-027",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.462,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.705,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=142.246µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:10.470+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:10.470+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:10.919+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.063/0.026/0.170/location_shift  3/true        288.000/0.463/0.462  0.584  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.408  0.032/0.537/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-028",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.463,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 446.591,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=104.896µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:10.933+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:10.933+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:11.383+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.101/0.035/0.125/location_shift  3/true        288.000/0.463/0.462  1.118  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.462  0.000/0.458  0.032/0.537/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-baseline-029",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.465,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 445.622,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=157.923µs threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:11.397+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:11.398+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:11.848+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.008/0.080/0.006/backend_tail  3/true        288.000/0.463/0.462  0.478  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.462  0.000/0.449  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        }
+      ],
+      "heavy_runs": [
+        {
+          "tag": "A-heavy-000",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.162,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4050.587,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=9.567342ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-19.9/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-3.309 mutated_residual_ms=3.780 z=0.379\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:11.862+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:11.862+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:16.010+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  6.505/7.669/0.356/backend_tail  5/false       472.000/0.431/0.429  12.975  1/0/0.000       5.243    100.000     H1/1.500   2/1.000/15        -1.422  0.400/103.680  0.032/0.535/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-001",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.36,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4249.477,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=11.785975ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:16.024+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:16.024+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:20.370+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  28.031/1.094/0.442/backend_tail  5/true        304.000/0.401/0.399  24.066  1/0/0.000       1.110    100.000     H1/0.500   2/1.000/15        -1.371  1.000/89.418  0.032/0.532/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-002",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.169,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3034.171,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=20.687577ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:20.385+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:20.385+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:23.540+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  6.540/7.854/0.052/backend_tail  3/true        296.000/0.465/0.462  3.389  0/0/0.000       0.000    0.000       H1/0.750   2/1.000/15        -1.456  0.000/94.930  0.032/0.553/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-003",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.862,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3762.073,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=41.732859ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:23.554+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:23.554+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:27.403+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  8.533/16.427/0.149/proxy_noise  4/true        304.000/0.422/0.427  7.713  0/0/0.000       1.859    100.000     H1/1.000   2/1.000/15        -1.419  0.156/105.078  0.032/0.506/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-004",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.862,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3694.939,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=49.888253ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:49588-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:49628-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-19.7/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=0.350 mutated_residual_ms=3.484 z=0.085\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:27.416+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:27.416+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:31.265+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  18.044/29.654/0.023/proxy_noise  3/false       536.000/0.439/0.508  5.014  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.490  0.000/108.392  0.032/0.518/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-005",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.233,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3125.945,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=10.203007ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"differential_ttfb_robust\",\n        \"confidence\": \"low\",\n        \"detail\": \"hl_ms=56.790 w1_ms=48.255 w2sq=2773.454 loc_ms=48.255 scale_ms=17.824 shape=0.046 skew=0.096 source=location_shift rho=0.787 log_e=6.719 n=3 baseline_ms=95.064 relative=0.597\"\n      },\n      {\n        \"kind\": \"Timing_Desync\",\n        \"confidence\": \"medium\",\n        \"detail\": \"hl_ms=56.790 w1_ms=48.255 w2sq=2773.454 loc_ms=48.255 scale_ms=17.824 shape=0.046 skew=0.096 source=location_shift rho=0.787 log_e=6.719 n=3 baseline_ms=95.064 relative=0.597\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:31.280+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:31.280+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:34.500+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source           CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  48.255/17.824/0.046/location_shift  3/true        512.000/0.476/0.521  30.006  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.473  1.000/95.064  0.032/0.511/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-006",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 0.166,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 1.663,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_gate_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:48874-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      }\n    ]\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:34.513+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:34.514+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:34.665+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       200.000/0.379/0.772  0.000  0/0/0.000       0.000    0.000       H1/2.000   0/1.000/0         -1.772  0.000/147.064  0.032/0.603/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-007",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.431,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3314.527,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=7.371605ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:48962-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:49020-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-18.0/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-1.184 mutated_residual_ms=8.195 z=0.373\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:34.681+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:34.681+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:38.097+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  19.236/21.281/0.000/proxy_noise  3/false       536.000/0.439/0.508  34.493  0/0/0.000       0.139    100.000     H1/0.500   2/1.000/15        -1.489  1.000/85.533  0.032/0.511/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-008",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.356,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3189.478,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=64.051798ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:38.111+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:38.111+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:41.455+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source          CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  10.669/8.330/0.006/location_shift  3/true        296.000/0.465/0.462  1.818  0/0/0.000       0.000    100.000     H1/0.750   2/1.000/15        -1.452  0.000/98.438  0.032/0.549/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-009",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.021,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3923.115,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=5.779043ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-14.4/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-7.817 mutated_residual_ms=-13.138 z=-0.161\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:41.468+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:41.468+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:45.476+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  6.265/7.655/0.582/backend_tail  5/false       472.000/0.431/0.429  31.269  1/0/0.000       0.088    100.000     H1/1.500   2/1.000/15        -1.423  1.000/96.408  0.032/0.572/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-010",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.813,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3714.323,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=4.126209ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:57426-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=10.4/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=13.964 mutated_residual_ms=-0.923 z=-1.003\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 11,\n    \"responses\": 11\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:45.490+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:45.490+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:49.289+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source           CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  17.679/11.636/0.071/location_shift  5/false       528.000/0.436/0.469  80.058  0/0/0.000       7.635    100.000     H1/0.250   2/1.000/15        -1.451  1.000/105.194  0.032/0.542/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-011",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.52,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4375.061,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=19.39236ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-22.4/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-12.911 mutated_residual_ms=8.731 z=0.667\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:49.304+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:49.304+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:53.809+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  35.225/8.686/0.271/backend_tail  5/false       488.000/0.433/0.429  16.888  1/0/0.000       0.284    100.000     H1/0.250   2/1.000/15        -1.394  1.000/94.814  0.032/0.525/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-012",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.594,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3468.693,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=32.956983ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:53.824+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:53.824+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:30:57.403+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source          CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  13.131/9.785/0.034/location_shift  4/true        296.000/0.441/0.427  6.040  0/0/0.000       1.589    100.000     H1/1.000   2/1.000/15        -1.414  0.000/93.706  0.032/0.544/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-013",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.248,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4080.466,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=34.980831ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:30:57.417+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:30:57.417+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:01.652+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  18.801/18.540/0.065/inconclusive  5/true        296.000/0.407/0.399  7.320  1/0/0.000       1.227    100.000     H1/0.500   2/1.000/15        -1.380  0.302/90.017  0.032/0.536/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-014",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.365,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3197.612,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=3.673591ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:01.666+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:01.666+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:05.017+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source           CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  29.822/19.041/0.026/location_shift  3/true        304.000/0.469/0.462  77.691  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.432  1.000/89.291  0.032/0.534/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-015",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.08,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3971.916,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=8.236905ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-10.8/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=11.236 mutated_residual_ms=-15.755 z=-2.036\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:05.033+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:05.033+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:09.098+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source           CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  34.085/22.961/0.026/location_shift  5/false       488.000/0.433/0.429  42.196  1/0/0.000       1.391    100.000     H1/0.250   2/1.000/15        -1.395  0.000/98.349  0.032/0.550/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-016",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.267,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4138.353,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=45.980933ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:33990-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-5.7/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-0.898 mutated_residual_ms=18.530 z=0.866\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 11,\n    \"responses\": 11\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:09.112+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:09.113+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:13.366+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  22.614/7.928/0.326/backend_tail  4/false       528.000/0.448/0.469  6.186  1/0/0.000       5.256    100.000     H1/2.000   2/1.000/15        -1.447  0.568/92.149  0.032/0.495/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-017",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.195,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4088.042,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=35.697238ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:13.382+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:13.382+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:17.561+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  14.273/18.359/0.001/backend_tail  5/true        296.000/0.407/0.399  5.791  1/0/0.000       0.043    100.000     H1/0.250   2/1.000/15        -1.385  0.094/92.462  0.032/0.564/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-018",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.77,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3672.809,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=24.132501ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:17.575+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:17.576+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:21.332+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  10.317/5.450/0.258/backend_tail  4/true        296.000/0.441/0.427  5.241  0/0/0.000       126.813  100.000     H1/2.000   2/1.000/15        -1.417  0.000/99.463  0.032/0.545/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-019",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.925,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3808.101,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=29.689814ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:54942-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      },\n      {\n        \"kind\": \"dial_error\",\n        \"confidence\": \"low\",\n        \"detail\": \"probe: dial 127.0.0.1:44715: socks5://127.0.0.1:58165: socks5 CONNECT response: read tcp 127.0.0.1:54944-\\u003e127.0.0.1:58165: read: connection reset by peer\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 10,\n    \"responses\": 10\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:21.347+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:21.347+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:25.257+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  1.870/5.978/0.678/backend_tail  4/true        400.000/0.458/0.485  7.833  0/0/0.000       0.255    100.000     H1/1.000   2/1.000/15        -1.483  0.000/107.141  0.032/0.534/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-020",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.319,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4150.749,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=18.507456ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:25.272+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:25.272+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:29.577+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  5.635/2.257/0.578/backend_tail  5/true        296.000/0.407/0.399  10.326  1/0/0.000       4.641    100.000     H1/0.750   2/1.000/15        -1.393  0.000/104.204  0.032/0.580/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-021",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.193,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4092.291,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=25.499252ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:29.591+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:29.591+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:33.771+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  11.452/14.774/0.071/proxy_noise  5/true        296.000/0.407/0.399  4.402  1/0/0.000       5.913    100.000     H1/1.500   2/1.000/15        -1.387  0.371/96.745  0.032/0.555/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-022",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.467,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4343.498,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=17.376742ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:33.786+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:33.786+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:38.238+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  3.158/3.561/0.243/backend_tail  5/true        304.000/0.401/0.399  12.749  1/0/0.000       0.057    100.000     H1/1.000   2/1.000/15        -1.396  0.000/96.247  0.032/0.538/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-023",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.233,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4073.212,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=10.560044ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-10.8/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-2.808 mutated_residual_ms=1.586 z=0.229\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:38.253+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:38.253+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:42.472+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  6.672/12.195/0.187/backend_tail  5/false       472.000/0.431/0.429  17.886  1/0/0.000       28.980   100.000     H1/0.250   2/1.000/15        -1.422  0.974/94.459  0.032/0.553/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-024",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.169,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4046.928,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=11.22004ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-17.2/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-5.502 mutated_residual_ms=2.727 z=0.595\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:42.489+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:42.489+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:46.642+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source          CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  11.039/5.171/0.010/location_shift  5/false       472.000/0.431/0.429  12.630  1/0/0.000       0.023    100.000     H1/0.000   2/1.000/15        -1.418  0.543/89.872  0.032/0.549/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-025",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.221,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4118.239,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=13.476361ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-15.5/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=-2.021 mutated_residual_ms=-14.493 z=-0.842\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:46.656+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:46.656+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:50.863+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  16.221/9.723/0.335/backend_tail  5/false       488.000/0.433/0.429  25.105  1/0/0.000       1.601    100.000     H1/0.000   2/1.000/15        -1.413  0.000/90.379  0.032/0.535/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-026",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.19,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4025.577,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=6.06948ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=33.6/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=7.100 mutated_residual_ms=5.210 z=-0.109\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:50.880+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:50.880+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:55.053+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  1.314/10.109/0.510/backend_tail  5/false       472.000/0.431/0.429  17.782  1/0/0.000       11.749   100.000     H1/0.750   2/1.000/15        -1.428  1.000/102.687  0.032/0.566/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-027",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.253,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4083.711,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=10.669929ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=3.5/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=4.369 mutated_residual_ms=13.829 z=0.384\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:55.068+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:55.068+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:31:59.307+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  10.581/21.932/0.075/backend_tail  5/false       488.000/0.433/0.429  18.374  1/0/0.000       11.150   100.000     H1/0.500   2/1.000/15        -1.418  1.000/102.220  0.032/0.561/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-028",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.209,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4107.533,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=23.779881ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:31:59.321+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:31:59.321+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:32:03.517+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source        CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  7.961/18.865/0.009/backend_tail  5/true        296.000/0.407/0.399  12.189  1/0/0.000       0.637    100.000     H1/0.250   2/1.000/15        -1.391  0.394/102.156  0.032/0.553/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-029",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 3.131,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 3027.516,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=4.495038ms threshold=200ms\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 8,\n    \"responses\": 8\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:32:03.532+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:32:03.532+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:32:06.649+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source         CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF    GBDT/ISO/ML\n127.0.0.1/  25.048/24.181/0.022/inconclusive  3/true        296.000/0.465/0.462  50.922  0/0/0.000       0.000    100.000     H1/0.500   2/1.000/15        -1.437  1.000/96.174  0.032/0.553/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        },
+        {
+          "tag": "A-heavy-030",
+          "returncode": 1,
+          "timeout": false,
+          "elapsed_seconds": 4.213,
+          "stdout_tail": "[\n  {\n    \"job\": \"clean-dynamic\",\n    \"success\": false,\n    \"duration_ms\": 4101.759,\n    \"attribution\": {\n      \"proxy\": \"socks5://127.0.0.1:58165\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"jitter_iqr\",\n        \"confidence\": \"low\",\n        \"detail\": \"iqr=5.832229ms threshold=200ms\"\n      },\n      {\n        \"kind\": \"koopman_buffer_phase\",\n        \"confidence\": \"low\",\n        \"detail\": \"omega=62.8rad/s sigma=-28.3/s anti_phase=50ms rank=2\"\n      },\n      {\n        \"kind\": \"differential_ttfb\",\n        \"confidence\": \"low\",\n        \"detail\": \"clean_residual_ms=3.783 mutated_residual_ms=0.511 z=-0.376\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 12,\n    \"responses\": 12\n  }\n]\n",
+          "stderr_tail": "time=2026-12-12T04:32:06.663+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:32:06.663+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:32:10.862+05:00 level=WARN msg=\"job finished without success\" job=clean-dynamic attempts=1 error=<nil>\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL   TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF     GBDT/ISO/ML\n127.0.0.1/  3.787/2.512/0.695/backend_tail  5/false       480.000/0.427/0.429  11.258  1/0/0.000       4.393    100.000     H1/0.250   2/1.000/15        -1.425  0.737/103.658  0.032/0.557/false\nerror: job clean-dynamic did not reach its goal\n",
+          "records": 1,
+          "poc_files": 0
+        }
+      ]
+    },
+    "B_clte_unkeyed_cache": {
+      "cl_te": {
+        "attempts": 25,
+        "completed": 25,
+        "successes": 25,
+        "successes_completed": 25,
+        "rate": 1.0,
+        "rate_completed": 1.0,
+        "counters": {
+          "meta_ml_evaluated": 25,
+          "conformal_evaluated": 25,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 0,
+          "hinf_active": 25,
+          "w2_signal": 0,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 25
+      },
+      "gadget": {
+        "discovered_headers": [
+          "X-Cand-17",
+          "X-Cand-00",
+          "X-Cand-16",
+          "X-Cand-01"
+        ],
+        "secret_in_discovered": true,
+        "gadget_factor_size": 4,
+        "blind_candidates": 32,
+        "secret_header": "X-Cand-17",
+        "records": 1,
+        "runs": [
+          {
+            "tag": "B-gadget-000",
+            "returncode": 0,
+            "timeout": false,
+            "elapsed_seconds": 0.369,
+            "stdout_tail": "\n      \"proxy\": \"socks5://127.0.0.1:39173\",\n      \"verified\": false\n    },\n    \"findings\": [\n      {\n        \"kind\": \"unkeyed_header\",\n        \"confidence\": \"high\",\n        \"detail\": \"Hadamard/OMP factor [X-Cand-17], delta=0.5000\"\n      },\n      {\n        \"kind\": \"unkeyed_header\",\n        \"confidence\": \"high\",\n        \"detail\": \"Hadamard/OMP factor [X-Cand-00 X-Cand-17], delta=0.5000\"\n      },\n      {\n        \"kind\": \"unkeyed_header\",\n        \"confidence\": \"high\",\n        \"detail\": \"Hadamard/OMP factor [X-Cand-16 X-Cand-17], delta=0.5000\"\n      },\n      {\n        \"kind\": \"unkeyed_header\",\n        \"confidence\": \"high\",\n        \"detail\": \"Hadamard/OMP factor [X-Cand-01 X-Cand-17], delta=0.5000\"\n      }\n    ],\n    \"statuses\": [\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200,\n      200\n    ],\n    \"writes\": 65,\n    \"responses\": 65\n  }\n]\n",
+            "stderr_tail": "time=2026-12-12T04:32:11.458+05:00 level=INFO msg=\"meta-ML model loaded\" status=loaded path=/tmp/omnislash-honest-30woz2bt/model/weights.json model_id=d7fac7b7a74667b8644c5be6c53699d70f7296f93f7c2aff37cbe7b6dbf6eb3b gbdt_trees=14 iso_trees=32\ntime=2026-12-12T04:32:11.458+05:00 level=INFO msg=\"DNS prefetch finished\" hosts=0 warmed=0 failed=0 skipped=true\ntime=2026-12-12T04:32:11.811+05:00 level=INFO msg=\"job succeeded\" job=gadget-search attempt=1\n=== MATH & ALGORITHMIC TELEMETRY SUMMARY ===\nROUTE       W2 loc/scale/shape/source       CS step/stop  MDL/BDM/JSD          MAHAL  TDA b0/b1/pers  GRANGER  KOOPMAN ms  CECH/CHSH  KRIPKE/LERAY/OCT  DMRG    CUSUM/HINF   GBDT/ISO/ML\n127.0.0.1/  0.000/0.000/0.000/inconclusive  0/false       176.000/0.073/0.208  0.000  0/0/0.000       0.000    0.000       H1/2.000   2/1.000/0         -1.208  0.000/0.589  0.032/0.616/false\n",
+            "records": 1,
+            "poc_files": 0
+          }
+        ],
+        "counters": {
+          "meta_ml_evaluated": 1,
+          "conformal_evaluated": 1,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 0,
+          "hinf_active": 1,
+          "w2_signal": 0,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        }
+      },
+      "cache_poison": {
+        "attempts": 25,
+        "completed": 25,
+        "successes": 25,
+        "successes_completed": 25,
+        "rate": 1.0,
+        "rate_completed": 1.0,
+        "counters": {
+          "meta_ml_evaluated": 25,
+          "conformal_evaluated": 25,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 0,
+          "hinf_active": 25,
+          "w2_signal": 0,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 25
+      }
+    },
+    "C_blind_timing_desync": {
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "successes_completed": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0,
+      "counters": {
+        "meta_ml_evaluated": 25,
+        "conformal_evaluated": 25,
+        "conformal_true_findings": 24,
+        "conformal_false_findings": 0,
+        "cusum_triggered": 25,
+        "hinf_active": 25,
+        "w2_signal": 25,
+        "koopman_signal": 18,
+        "tda_signal": 0,
+        "meta_ml_flag": 24,
+        "meta_ml_findings": 24
+      },
+      "poc_files": 24,
+      "timing_verdict_attempts": 25,
+      "math_any_attempts": 25
+    },
+    "D_h2_downgrade": {
+      "h2_cl_any_marker": {
+        "attempts": 25,
+        "completed": 25,
+        "successes": 25,
+        "successes_completed": 25,
+        "rate": 1.0,
+        "rate_completed": 1.0,
+        "counters": {
+          "meta_ml_evaluated": 25,
+          "conformal_evaluated": 25,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 0,
+          "hinf_active": 25,
+          "w2_signal": 0,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 25
+      },
+      "h2_cl_victim_delivered": {
+        "attempts": 25,
+        "completed": 25,
+        "successes": 25,
+        "successes_completed": 25,
+        "rate": 1.0,
+        "rate_completed": 1.0,
+        "counters": {
+          "meta_ml_evaluated": 25,
+          "conformal_evaluated": 25,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 0,
+          "hinf_active": 25,
+          "w2_signal": 0,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 25
+      },
+      "h2_flow": {
+        "attempts": 30,
+        "completed": 20,
+        "successes": 7,
+        "successes_completed": 7,
+        "rate": 0.2333,
+        "rate_completed": 0.35,
+        "counters": {
+          "meta_ml_evaluated": 20,
+          "conformal_evaluated": 20,
+          "conformal_true_findings": 0,
+          "conformal_false_findings": 0,
+          "cusum_triggered": 20,
+          "hinf_active": 20,
+          "w2_signal": 10,
+          "koopman_signal": 0,
+          "tda_signal": 0,
+          "meta_ml_flag": 0,
+          "meta_ml_findings": 0
+        },
+        "poc_files": 7,
+        "window_stall_findings": 0
+      }
+    }
+  },
+  "recall_matrix": [
+    {
+      "vector": "cl.te",
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0
+    },
+    {
+      "vector": "cache-poison",
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0
+    },
+    {
+      "vector": "blind-timing-desync",
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0
+    },
+    {
+      "vector": "h2.cl (victim-delivered)",
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0
+    },
+    {
+      "vector": "h2.cl (any marker)",
+      "attempts": 25,
+      "completed": 25,
+      "successes": 25,
+      "rate": 1.0,
+      "rate_completed": 1.0
+    },
+    {
+      "vector": "h2-flow",
+      "attempts": 30,
+      "completed": 20,
+      "successes": 7,
+      "rate": 0.2333,
+      "rate_completed": 0.35
+    }
+  ],
+  "bottlenecks": [
+    "clean heavy-noise FPR=1/30 (0.0333); kinds={'Timing_Desync': 1}",
+    "KoopmanPeriodMS fired on 22/30 clean baseline attempts while W2=0; Koopman is not discriminative on this workload",
+    "h2-flow verdict 7/30 (completed 20/30); window_stall findings=0; the result is timing-shift evidence, not a marker-confirmed downgrade",
+    "blind timing verdict 25/25 is driven by W2=25/25; Koopman=18, TDA=0, meta_ml=24",
+    "TDA never produced a usable beta1/persistence signal in either the clean-heavy or blind-timing runs",
+    "GadgetProbe returned 4 candidate headers for one secret (['X-Cand-17', 'X-Cand-00', 'X-Cand-16', 'X-Cand-01']); CachePoison succeeded only because the set contained X-Cand-17"
+  ],
+  "elapsed_seconds": 262.558
+}

@@ -199,6 +199,27 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		return false
 	}
 
+	// checkSameStream records a marker that appears on the poison stream or an
+	// extra stream on the same H2 tunnel. It is deliberately medium, never
+	// h2_cl_confirmed: only a real victim-stage response can promote the
+	// finding to high.
+	checkSameStream := func(resp *h2StreamResponse, err error, attempt int, via string) bool {
+		if err != nil || resp == nil {
+			return false
+		}
+		e.res.Responses = append(e.res.Responses, resp.response(len(e.res.Responses)+1))
+		if marker != "" && containsMarker(resp.body, marker) {
+			e.addFinding(Finding{
+				Kind:       "h2_cl_same_stream_reflection",
+				Confidence: ConfidenceMedium,
+				Detail:     fmt.Sprintf("marker %q appeared via %s on attempt %d; not victim-delivered", marker, via, attempt),
+				Response:   len(e.res.Responses),
+			})
+			return true
+		}
+		return false
+	}
+
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			if e == nil {
@@ -240,21 +261,24 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		if poisonResp != nil {
 			e.res.Responses = append(e.res.Responses, poisonResp.response(len(e.res.Responses)+1))
 			if marker != "" && containsMarker(poisonResp.body, marker) {
+				// The marker on the poison stream proves only that the front-end
+				// reflected our own request. It does not prove that the smuggled
+				// tail reached a different victim stream/socket. Keep it as a
+				// medium diagnostic and continue to the victim stage.
 				e.addFinding(Finding{
-					Kind:       "h2_cl_confirmed",
-					Confidence: ConfidenceHigh,
-					Detail:     fmt.Sprintf("marker %q appeared in the poison stream response on attempt %d", marker, attempt),
+					Kind:       "h2_cl_same_stream_reflection",
+					Confidence: ConfidenceMedium,
+					Detail:     fmt.Sprintf("marker %q appeared in the poison stream response on attempt %d; not victim-delivered", marker, attempt),
 					Response:   len(e.res.Responses),
 				})
-				return e.finish(), nil
 			}
 		}
 		if p.ReadExtraStream {
 			// The front-end created the poison stream with id 1 on this fresh
-			// tunnel. A second response there is the smuggled reply mapped back
-			// to the original client stream.
+			// tunnel. A second response there is a diagnostic reflection, not a
+			// victim-delivered cross-stream proof.
 			extra, extraErr := tunnel.readAny(ctx, idle)
-			if checkVictim(extra, extraErr, attempt, "extra poison stream") {
+			if checkSameStream(extra, extraErr, attempt, "extra poison stream") {
 				_ = poisonConn.Close()
 				e.conn = nil
 				return e.finish(), nil

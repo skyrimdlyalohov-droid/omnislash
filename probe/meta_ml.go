@@ -413,8 +413,12 @@ func (f *isoForest) anomalyScore(x []float64) float64 {
 }
 
 // Run computes gbdt_prob and iso_anomaly_score for the given MathTelemetry.
-// Anomaly tagging: (gbdt_prob >= 0.75 OR iso_anomaly_score >= 0.70) AND
-// w2_source != "location_shift".
+// A calibrated manifest is authoritative: the raw tag (gbdt_prob >= 0.75 OR
+// iso_anomaly_score >= 0.70) becomes a finding only when the Mondrian
+// conformal stratum agrees. Legacy, unconformal models keep the historical
+// location_shift quarantine; a calibrated model deliberately allows a
+// location-dominant blind timing shift, because that is the case the ML layer
+// is meant to corroborate.
 func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 	result := &MetaMLResult{ISOAnomaly: 0.5}
 	if telemetry == nil {
@@ -426,8 +430,7 @@ func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 	if m != nil && m.iso != nil {
 		result.ISOAnomaly = m.iso.anomalyScore(extractFeatures(telemetry))
 	}
-	rawAnomaly := (result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70) &&
-		telemetry.W2Source != "location_shift"
+	rawAnomaly := result.GBDTProb >= 0.75 || result.ISOAnomaly >= 0.70
 	result.IsAnomaly = rawAnomaly
 	if entry, ok := conformalEntry(m, telemetry); ok && entry.Threshold != nil {
 		score := math.Max(result.GBDTProb, result.ISOAnomaly)
@@ -439,6 +442,10 @@ func (m *MetaML) Run(telemetry *omnislash.MathTelemetry) *MetaMLResult {
 		// A calibrated manifest is authoritative: the raw model tag only
 		// becomes a finding when the Mondrian stratum agrees.
 		result.IsAnomaly = rawAnomaly && result.ConformalPass
+	} else if telemetry.W2Source == "location_shift" {
+		// Legacy models without a conformal manifest retain the old
+		// quarantine: an uncalibrated location shift must not be promoted.
+		result.IsAnomaly = false
 	}
 	return result
 }

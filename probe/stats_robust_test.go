@@ -68,6 +68,45 @@ func TestW2DecomposeDistinguishesProxyJitterFromParserTail(t *testing.T) {
 	}
 }
 
+func TestTimingEvidenceGateRejectsSymmetricParetoLocation(t *testing.T) {
+	// Values are taken from the honest heavy-Pareto audit: location 12.3 ms,
+	// scale 3.1 ms, HInf 122 ms. It crossed the old Mahalanobis/e-value gate but
+	// is not a real parser delay.
+	heavy := RobustTimingStats{
+		N: 5, W2LocationMS: 12.3, W2ScaleMS: 3.1, W2ShapeScore: 0.75,
+		W2Source: "backend_tail", SkewRatio: 4.7, BaselineMS: 122.0,
+	}
+	if timingEvidenceQualified(heavy) {
+		t.Fatalf("heavy Pareto location was accepted: %+v", heavy)
+	}
+	// A real 61.5 ms blind delay on a 57 ms channel: location dominates scale
+	// and clears the baseline fraction.
+	blind := RobustTimingStats{
+		N: 5, W2LocationMS: 61.5, W2ScaleMS: 5.8, W2ShapeScore: 0.01,
+		W2Source: "location_shift", SkewRatio: 0.17, BaselineMS: 57.0,
+	}
+	if !timingEvidenceQualified(blind) {
+		t.Fatalf("real blind location was rejected: %+v", blind)
+	}
+	// A right-tail queued backend can have a low shape score but a large skew;
+	// the gate accepts the location plus that attribution.
+	tail := blind
+	tail.W2Source = "backend_tail"
+	tail.SkewRatio = 6.8
+	if !timingEvidenceQualified(tail) {
+		t.Fatalf("right-tail blind location was rejected: %+v", tail)
+	}
+	// Symmetric scale-only stretch must not qualify even with a large location
+	// component relative to the absolute floor.
+	symmetric := RobustTimingStats{
+		N: 5, W2LocationMS: 20, W2ScaleMS: 30, W2ShapeScore: 0.05,
+		W2Source: "proxy_noise", SkewRatio: 1.0, BaselineMS: 100,
+	}
+	if timingEvidenceQualified(symmetric) {
+		t.Fatalf("symmetric scale stretch was accepted: %+v", symmetric)
+	}
+}
+
 func TestEvaluateCombinedShiftCatchesDistributedWeakSignals(t *testing.T) {
 	noise := []float64{1, 0.25, 32, 0.1, 0.1}
 	quiet := [][]float64{{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}}

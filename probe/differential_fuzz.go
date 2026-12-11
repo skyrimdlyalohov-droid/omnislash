@@ -129,6 +129,7 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	var baselineCleanStatus int
 	var baselineCleanBody []byte
 	var baselineCleanContentType string
+	var baselineCleanSet bool
 	pairs := p.pairs()
 	hold := p.hold()
 	// The fitted anti-phase window is applied to later pairs only, so the
@@ -247,7 +248,8 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 				baselineCleanStatus = cleanResp.Status
 				baselineCleanBody = []byte(cleanResp.Body)
 				baselineCleanContentType = responseContentType(cleanResp)
-			} else {
+				baselineCleanSet = true
+			} else if baselineCleanSet {
 				if parserRejected(baselineCleanStatus, cleanResp.Status) {
 					e.addFinding(Finding{Kind: FindingTargetRejected, Confidence: ConfidenceLow,
 						Detail: rejectionDetail("clean", baselineCleanStatus, cleanResp.Status), Response: cleanResp.Seq})
@@ -353,13 +355,15 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	if robustOK {
 		recordRobustTiming(e, stats)
 	}
-	qualified := robustOK || stats.W2Source == "backend_tail"
+	qualified := robustOK && timingEvidenceQualified(stats)
 	metricNoise = []float64{noiseMS, 0.25, 64, 0.1, 0.1}
-	if distance, ok := EvaluateCombinedShift(metricVectors, metricNoise); ok && distance > 3 {
+	if distance, ok := EvaluateCombinedShift(metricVectors, metricNoise); ok && distance > 3 &&
+		timingEvidenceQualified(stats) {
 		qualified = true
 		addFindingOnce(e.res, Finding{Kind: "combined_weak_shift", Confidence: ConfidenceMedium,
-			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5", distance),
-			Score:  CombinedShiftScore(distance)})
+			Detail: fmt.Sprintf("mahalanobis=%.3f dims=5 loc_ms=%.3f scale_ms=%.3f shape=%.3f",
+				distance, stats.W2LocationMS, stats.W2ScaleMS, stats.W2ShapeScore),
+			Score: CombinedShiftScore(distance)})
 		if len(lastMutReq) > 0 {
 			e.res.RawPair = &RawPair{
 				Clean:    string(lastCleanReq),
@@ -395,8 +399,10 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		e.addFinding(Finding{Kind: "differential_ttfb", Confidence: ConfidenceLow, Detail: detail})
 		// A jitter-gated residual gap is a timing-only desync signal. It is
 		// recorded separately so the byte-level parser FSM can still win with a
-		// stronger verdict, but it is never silently discarded.
-		if math.Abs(z) >= SignalZThreshold {
+		// stronger verdict, but it is never silently discarded. The medium
+		// verdict is emitted only when the W2 location gate survives the same
+		// Pareto/symmetric-noise rejection as the robust path.
+		if math.Abs(z) >= SignalZThreshold && timingEvidenceQualified(stats) {
 			e.addFinding(Finding{Kind: string(ParserTimingDesync), Confidence: ConfidenceMedium, Detail: detail})
 			e.res.TimingDivergence = string(ParserTimingDesync)
 		}
@@ -412,6 +418,13 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 // confirmed finding: timing-only evidence still needs byte-level correlation.
 func recordRobustTiming(e *exec, stats RobustTimingStats) {
 	if e == nil || !stats.Stop {
+		return
+	}
+	// A sequential/e-value stop alone is not sufficient: Pareto jitter can
+	// stretch both tails symmetrically and cross the martingale threshold while
+	// leaving W2 location at the channel baseline. Require the location gate
+	// before promoting a medium timing verdict or exporting a PoC.
+	if !timingEvidenceQualified(stats) {
 		return
 	}
 	detail := stats.Format()

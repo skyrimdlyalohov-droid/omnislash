@@ -899,6 +899,18 @@ def drift_scenario(binary: Path, weights: Path, work: Path, attempts: int = 150)
     }
 
 
+def go_test_passed(output: str, returncode: int, *, require_pass: bool = False) -> bool:
+    """A skipped or empty `go test` run is not a PASS for this benchmark."""
+    lowered = output.lower()
+    if returncode != 0 or "FAIL" in output:
+        return False
+    if "--- SKIP" in output or "no tests to run" in lowered or "no fuzz targets" in lowered:
+        return False
+    if require_pass and "PASS" not in output:
+        return False
+    return True
+
+
 def native_scenario(work: Path) -> Dict[str, Any]:
     tests = {
         "scope_bypass": ([GO, "test", ".", "-run",
@@ -921,7 +933,7 @@ def native_scenario(work: Path) -> Dict[str, Any]:
         results[name] = {
             "label": label,
             "returncode": result.returncode,
-            "passed": result.returncode == 0 and "FAIL" not in output,
+            "passed": go_test_passed(output, result.returncode),
             "tail": output[-1000:],
         }
     return results
@@ -943,7 +955,7 @@ def fuzz_scenario(work: Path, fuzztime: str) -> Dict[str, Any]:
         results[name] = {
             "returncode": result.returncode,
             "elapsed_seconds": round(time.time() - started, 3),
-            "passed": result.returncode == 0 and "PASS" in output,
+            "passed": go_test_passed(output, result.returncode, require_pass=True),
             "tail": output[-1500:],
         }
     return results

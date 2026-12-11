@@ -36,6 +36,11 @@ type server struct {
 	readMu      sync.Mutex
 	backendConn net.Conn
 	backendBR   *bufio.Reader
+	// desyncPending is set by a mismatched H2 content-length (the poison
+	// request) and cleared after the next victim request. Resetting the shared
+	// H1 backend then keeps the next daemon attempt independent instead of
+	// letting the previous pair's trailing "ok" response drift into it.
+	desyncPending bool
 }
 
 func main() {
@@ -212,7 +217,20 @@ func (s *server) processStream(fr *http2.Framer, id uint32, headers http.Header,
 	}
 	head.WriteString("\r\n")
 
+	declared := len(body)
+	if cl := headers.Get("content-length"); cl != "" {
+		if n, err := strconv.Atoi(strings.TrimSpace(cl)); err == nil {
+			declared = n
+		}
+	}
+	mismatch := declared != len(body)
+
 	s.writeMu.Lock()
+	pending := s.desyncPending
+	if mismatch {
+		s.desyncPending = true
+	}
+	resetAfter := !mismatch && pending
 	if s.backendConn == nil {
 		conn, err := net.Dial("tcp", s.backendAddr)
 		if err == nil {
@@ -236,6 +254,16 @@ func (s *server) processStream(fr *http2.Framer, id uint32, headers http.Header,
 	s.readMu.Lock()
 	resp, rerr := readHTTPResponseParts(s.backendBR)
 	s.readMu.Unlock()
+	if resetAfter {
+		s.writeMu.Lock()
+		if s.backendConn != nil {
+			_ = s.backendConn.Close()
+		}
+		s.backendConn = nil
+		s.backendBR = nil
+		s.desyncPending = false
+		s.writeMu.Unlock()
+	}
 	if rerr != nil {
 		_ = fr.WriteRSTStream(id, http2.ErrCodeInternal)
 		return
@@ -287,12 +315,11 @@ func readBodyByMode(br *bufio.Reader, mode string) ([]byte, error) {
 			}
 			raw.Write(body)
 		}
-		if n := br.Buffered(); n > 0 {
-			extra := make([]byte, n)
-			if _, err := io.ReadFull(br, extra); err == nil {
-				raw.Write(extra)
-			}
-		}
+		// Do not drain br.Buffered() here. In an honest H2.CL downgrade the
+		// surplus DATA is the smuggled request; it must remain on the shared
+		// backend socket and be parsed only when the victim request arrives.
+		// Returning it as part of the outer response would create a same-stream
+		// marker shortcut instead of a cross-stream desync.
 		return []byte(raw.String()), nil
 	}
 	if chunked {

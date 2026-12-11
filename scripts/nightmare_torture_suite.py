@@ -100,6 +100,16 @@ def wait_port(port: int, timeout: float = 10.0) -> bool:
     return False
 
 
+def go_test_passed(output: str, returncode: int) -> bool:
+    """A skipped or empty `go test` run must not be counted as a PASS."""
+    lowered = output.lower()
+    if returncode != 0 or "FAIL" in output:
+        return False
+    if "--- SKIP" in output or "no tests to run" in lowered or "no fuzz targets" in lowered:
+        return False
+    return True
+
+
 def go_test(package: str, pattern: str) -> Dict[str, Any]:
     started = time.time()
     result = subprocess.run([GO, "test", package, "-run", pattern, "-count=1"],
@@ -110,7 +120,7 @@ def go_test(package: str, pattern: str) -> Dict[str, Any]:
         "test": pattern,
         "returncode": result.returncode,
         "elapsed_seconds": round(time.time() - started, 3),
-        "passed": result.returncode == 0 and "FAIL" not in output,
+        "passed": go_test_passed(output, result.returncode),
         "tail": output[-1200:],
     }
 

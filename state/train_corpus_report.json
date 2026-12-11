@@ -5,36 +5,26 @@
     "nodes": 5,
     "verdict": false
   },
-  "corpus_sha256": "2d2d1fa55099082be1b88eeb0f8d8697e366009f3e227738b49734df265fc04a",
+  "corpus_sha256": "c56416c4c8b47f3c3f975b3b6af42f2361065cef8d202c2ad935e33323e2805a",
   "counts": {
     "audit_examples": 0,
-    "combined_examples": 1142,
+    "combined_examples": 985,
     "local_examples": 0,
     "mps_pair_weights": 1,
-    "mps_updates": 1142,
-    "synthetic_scenarios": 1200
+    "mps_updates": 985,
+    "synthetic_scenarios": 1000
   },
   "local": {
     "examples_by_kind": {},
     "files": [],
-    "missing": [
-      "/home/veter/test-project/PayloadsAllTheThings",
-      "/home/veter/test-project/PortSwigger",
-      "/home/veter/test-project/examples/har",
-      "/home/veter/test-project/har",
-      "/home/veter/test-project/lab/portswigger",
-      "/home/veter/test-project/nuclei-templates",
-      "/home/veter/test-project/payloads",
-      "/home/veter/test-project/portswigger",
-      "/home/veter/test-project/runs/har"
-    ]
+    "missing": []
   },
   "models": {
     "cfr": {
       "coefficients": 9,
       "effect": 1.0,
-      "rows": 1142,
-      "treated": 297
+      "rows": 985,
+      "treated": 248
     },
     "dmrg": {
       "bond_dim": 2,
@@ -55,13 +45,13 @@
         "alphas": {
           "0.01": {
             "alpha": 0.01,
-            "calibration": 386,
-            "threshold": 0.913647984068556
+            "calibration": 284,
+            "threshold": 0.5828825408259303
           },
           "0.05": {
             "alpha": 0.05,
-            "calibration": 386,
-            "threshold": 0.913647984068556
+            "calibration": 284,
+            "threshold": 0.5581737088723624
           }
         },
         "noise_buckets": {
@@ -73,42 +63,42 @@
           "high": {
             "0.01": {
               "alpha": 0.01,
-              "calibration": 268,
-              "threshold": 0.913647984068556
+              "calibration": 226,
+              "threshold": 0.5828825408259303
             },
             "0.05": {
               "alpha": 0.05,
-              "calibration": 268,
-              "threshold": 0.913647984068556
+              "calibration": 226,
+              "threshold": 0.562843496575309
             }
           },
           "low": {
             "0.01": {
               "alpha": 0.01,
-              "calibration": 42,
-              "threshold": 0.913647984068556
+              "calibration": 20,
+              "threshold": 0.539736894741653
             },
             "0.05": {
               "alpha": 0.05,
-              "calibration": 42,
-              "threshold": 0.913647984068556
+              "calibration": 20,
+              "threshold": 0.539736894741653
             }
           },
           "mid": {
             "0.01": {
               "alpha": 0.01,
-              "calibration": 76,
-              "threshold": 0.913647984068556
+              "calibration": 38,
+              "threshold": 0.5626943627853258
             },
             "0.05": {
               "alpha": 0.05,
-              "calibration": 76,
-              "threshold": 0.913647984068556
+              "calibration": 38,
+              "threshold": 0.5626943627853258
             }
           }
         }
       },
-      "conformal_calibration": 386,
+      "conformal_calibration": 284,
       "features": [
         "cusum_score",
         "hinf_baseline_ms",
@@ -130,7 +120,7 @@
         "kripke_countermodels"
       ],
       "gbdt": {
-        "base_logit": -1.030894,
+        "base_logit": -1.082352,
         "learning_rate": 0.15,
         "max_depth": 3,
         "n_estimators": 14,
@@ -245,12 +235,12 @@
   "schema": "omnislash.train-corpus/v1",
   "seed": 7,
   "weights": {
-    "examples": 852,
+    "examples": 735,
     "holdout_hosts": [
       "warmup-sim-d",
       "warmup-sim-h"
     ],
     "path": "learned_weights.json",
-    "sha256": "7543d83f95578fcb2d6cc8e17f5e87acff326bbf1fdb06d9cdbecaf3ea3666b5"
+    "sha256": "fee2e5b57f663426148257edc8a59a6de2e508a41a6a05105636b0c13885b68b"
   }
 }

@@ -41,7 +41,7 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 			return
 		}
 	}
-	findings := significantPoCFindings(res.Findings)
+	findings := significantPoCFindings(res)
 	if len(findings) == 0 {
 		return
 	}
@@ -66,21 +66,91 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 	}
 }
 
+// poCStructuralKinds are confirmed byte/status/topology verdicts. A high
+// verdict from this set is allowed to make a same-result combined_weak_shift
+// exportable; a medium timing-only verdict is never enough by itself.
+var poCStructuralKinds = map[string]bool{
+	"desync_confirmed":         true,
+	"wcd_cache_poisoned":       true,
+	"cache_poisoned":           true,
+	"idor_entropy_shift":       true,
+	"smuggle_confirmed":        true,
+	"h2_cl_confirmed":          true,
+	"h3_cl_desync":             true,
+	"h3_te_desync":             true,
+	"bell_queue_coupling":      true,
+	"bola":                     true,
+	"bfla":                     true,
+	"blind_403":                true,
+	"race_confirmed":           true,
+	"universal_key_confirmed":  true,
+	"upgrade_desync_confirmed": true,
+	"internal_acl_bypass":      true,
+}
+
+func hasStructuralPoCContext(res *probe.Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		if f.Confidence == probe.ConfidenceHigh && poCStructuralKinds[f.Kind] {
+			return true
+		}
+	}
+	return false
+}
+
+func hasConformalPoCContext(res *probe.Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		if f.Kind != "ml_meta_anomaly" {
+			continue
+		}
+		if strings.Contains(strings.ToLower(f.Detail), "conformal=true") {
+			return true
+		}
+	}
+	return false
+}
+
 // significantPoCFindings implements the export gate. Score-derived findings
-// (combined_weak_shift and ml_meta_anomaly) are exported only at score >= 0.5;
-// the other kinds are verdicts that already carry their own confidence.
-func significantPoCFindings(findings []probe.Finding) []poCFinding {
-	out := make([]poCFinding, 0, len(findings))
-	for _, f := range findings {
+// (combined_weak_shift and ml_meta_anomaly) are exported only at score >= 0.5
+// and only with a corroborating context:
+//   - combined_weak_shift needs a high structural/status verdict in the same
+//     result (a medium timing-only verdict is not enough);
+//   - ml_meta_anomaly needs conformal=true from the Mondrian calibration;
+//   - Timing_Desync, parser_tail_asymmetry and other pure medium timing kinds
+//     never export a .http PoC by themselves.
+func significantPoCFindings(res *probe.Result) []poCFinding {
+	if res == nil {
+		return nil
+	}
+	structural := hasStructuralPoCContext(res)
+	conformal := hasConformalPoCContext(res)
+	out := make([]poCFinding, 0, len(res.Findings))
+	for _, f := range res.Findings {
 		score := poCFindingScore(f)
 		switch f.Kind {
 		case "desync_confirmed", "wcd_cache_poisoned", "cache_poisoned", "idor_entropy_shift",
 			"smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync",
-			"bell_queue_coupling", "bola", "bfla", "blind_403":
-		case "combined_weak_shift", "ml_meta_anomaly":
-			if score < 0.5 {
+			"bell_queue_coupling", "bola", "bfla", "blind_403",
+			"race_confirmed", "universal_key_confirmed", "upgrade_desync_confirmed",
+			"internal_acl_bypass":
+			// Confirmed structural/status verdicts always carry their own
+			// confidence; no score gate applies.
+		case "combined_weak_shift":
+			if score < 0.5 || !(structural || conformal) {
 				continue
 			}
+		case "ml_meta_anomaly":
+			if score < 0.5 || !conformal {
+				continue
+			}
+		case "Timing_Desync", "parser_tail_asymmetry":
+			// Pure medium timing evidence is a lead, not a byte-exact PoC.
+			continue
 		default:
 			continue
 		}

@@ -247,26 +247,121 @@ def telemetry_from_example(example: TrainingExample) -> Dict[str, Any]:
     def randint(low: int, high: int) -> int:
         return rng.randint(low, high)
 
-    telemetry: Dict[str, Any] = {
-        "cusum_score": gauss(0.4 + 5.2 * elevated + 0.8 * waf, 0.6 + 1.4 * elevated),
-        "hinf_baseline_ms": gauss(105.0 + 165.0 * elevated + 20.0 * waf, 12.0 + 28.0 * elevated),
-        "anytime_cs_stopped_at_step": randint(3, 8) + randint(6, 12) * int(elevated),
-        "w2_location_ms": gauss(52.0 + 82.0 * elevated, 14.0 + 22.0 * elevated),
-        "w2_scale_ms": uniform(0.6, 1.4) + elevated * uniform(1.2, 2.6),
-        "w2_shape_score": uniform(0.3, 0.9) + elevated * uniform(0.6, 1.3) + queue * 0.4,
-        "mdl_delta_bits": gauss(11.0 + 25.0 * elevated, 4.0 + 8.0 * elevated),
-        "bdm_score": uniform(0.2, 0.7) + elevated * uniform(0.7, 1.4),
-        "jsd_tokens": uniform(0.6, 2.8) + elevated * uniform(5.0, 10.0),
-        "mahalanobis_d": gauss(3.0 + 9.0 * elevated, 1.0 + 3.0 * elevated),
-        "granger_f_stat": gauss(5.0 + 20.0 * elevated, 2.0 + 6.0 * elevated),
-        "koopman_period_ms": gauss(205.0 + 290.0 * elevated, 45.0 + 80.0 * elevated),
-        "tda_beta0": randint(0, 3) + elevated * randint(2, 6),
-        "tda_beta1": randint(0, 3) + elevated * randint(2, 6),
-        "tda_max_persistence": uniform(0.2, 0.9) + elevated * uniform(2.0, 4.8),
-        "acl_oracle_score": uniform(0.3, 0.9) + elevated * uniform(0.7, 1.1),
-        "bell_chsh_s": uniform(-0.2, 0.2) + elevated * uniform(2.4, 3.7),
-        "kripke_countermodels": randint(0, 2) + elevated * randint(5, 16),
-    }
+    synthetic = example.source.startswith("synthetic:")
+    if synthetic and label > 0.0:
+        # Real blind-timing-desync vectors from honest_field_bench:
+        # W2 location 52-92 ms, scale 0.1-18 ms, shape 0.00-0.03, CUSUM 0-1,
+        # HInf 44-70 ms, MDL ~512 bits, JSD ~0.52. The old synthetic positive
+        # used HInf ~270 ms and shape ~1.5, so the GBDT learned a split that
+        # never fires on the real workload.
+        telemetry: Dict[str, Any] = {
+            "cusum_score": uniform(0.0, 1.0),
+            "hinf_baseline_ms": uniform(42.0, 64.0),
+            "anytime_cs_stopped_at_step": randint(0, 4),
+            "w2_location_ms": uniform(52.0, 92.0),
+            "w2_scale_ms": uniform(0.1, 18.0),
+            "w2_shape_score": uniform(0.0, 0.04) + queue * 0.10,
+            "mdl_delta_bits": uniform(500.0, 540.0),
+            "bdm_score": uniform(0.05, 0.25),
+            "jsd_tokens": uniform(0.48, 0.58),
+            "mahalanobis_d": uniform(5.0, 18.0),
+            "granger_f_stat": uniform(0.0, 5.0),
+            "koopman_period_ms": uniform(0.0, 100.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": uniform(0.0, 0.25),
+            "bell_chsh_s": uniform(-0.2, 0.2),
+            "kripke_countermodels": randint(0, 2),
+        }
+    elif synthetic and waf:
+        telemetry = {
+            "cusum_score": uniform(0.2, 1.2),
+            "hinf_baseline_ms": uniform(90.0, 180.0),
+            "anytime_cs_stopped_at_step": randint(0, 5),
+            "w2_location_ms": uniform(0.0, 20.0),
+            "w2_scale_ms": uniform(0.0, 5.0),
+            "w2_shape_score": uniform(0.0, 0.45),
+            "mdl_delta_bits": uniform(560.0, 680.0),
+            "bdm_score": uniform(0.1, 0.5),
+            "jsd_tokens": uniform(0.45, 0.60),
+            "mahalanobis_d": uniform(0.5, 5.0),
+            "granger_f_stat": uniform(0.0, 3.0),
+            "koopman_period_ms": uniform(0.0, 300.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": uniform(0.0, 0.35),
+            "bell_chsh_s": uniform(-0.2, 0.2),
+            "kripke_countermodels": randint(0, 2),
+        }
+    elif synthetic and seed % 3 == 1:
+        # Clean baseline: tiny HInf, tiny W2 location and scale.
+        telemetry = {
+            "cusum_score": uniform(0.0, 0.15),
+            "hinf_baseline_ms": uniform(0.5, 5.0),
+            "anytime_cs_stopped_at_step": randint(0, 3),
+            "w2_location_ms": uniform(0.0, 2.0),
+            "w2_scale_ms": uniform(0.0, 1.0),
+            "w2_shape_score": uniform(0.0, 0.45),
+            "mdl_delta_bits": uniform(500.0, 680.0),
+            "bdm_score": uniform(0.1, 0.8),
+            "jsd_tokens": uniform(0.45, 0.60),
+            "mahalanobis_d": uniform(0.0, 2.0),
+            "granger_f_stat": uniform(0.0, 2.0),
+            "koopman_period_ms": uniform(0.0, 150.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": uniform(0.0, 0.2),
+            "bell_chsh_s": uniform(-0.2, 0.2),
+            "kripke_countermodels": randint(0, 2),
+        }
+    elif synthetic:
+        # Heavy Pareto noise: high HInf, scale/stretching large, location not
+        # above the channel baseline, shape often high. This is the negative
+        # regime the honest benchmark exposed.
+        telemetry = {
+            "cusum_score": uniform(0.0, 1.2),
+            "hinf_baseline_ms": uniform(78.0, 130.0),
+            "anytime_cs_stopped_at_step": randint(0, 5),
+            "w2_location_ms": uniform(0.0, 80.0),
+            "w2_scale_ms": uniform(0.0, 35.0),
+            "w2_shape_score": uniform(0.0, 0.90),
+            "mdl_delta_bits": uniform(200.0, 650.0),
+            "bdm_score": uniform(0.1, 0.8),
+            "jsd_tokens": uniform(0.45, 0.52),
+            "mahalanobis_d": uniform(0.5, 16.0),
+            "granger_f_stat": uniform(0.0, 4.0),
+            "koopman_period_ms": uniform(0.0, 300.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": uniform(0.0, 0.3),
+            "bell_chsh_s": uniform(-0.2, 0.2),
+            "kripke_countermodels": randint(0, 2),
+        }
+    else:
+        telemetry = {
+            "cusum_score": gauss(0.4 + 5.2 * elevated + 0.8 * waf, 0.6 + 1.4 * elevated),
+            "hinf_baseline_ms": gauss(105.0 + 165.0 * elevated + 20.0 * waf, 12.0 + 28.0 * elevated),
+            "anytime_cs_stopped_at_step": randint(3, 8) + randint(6, 12) * int(elevated),
+            "w2_location_ms": gauss(52.0 + 82.0 * elevated, 14.0 + 22.0 * elevated),
+            "w2_scale_ms": uniform(0.6, 1.4) + elevated * uniform(1.2, 2.6),
+            "w2_shape_score": uniform(0.3, 0.9) + elevated * uniform(0.6, 1.3) + queue * 0.4,
+            "mdl_delta_bits": gauss(11.0 + 25.0 * elevated, 4.0 + 8.0 * elevated),
+            "bdm_score": uniform(0.2, 0.7) + elevated * uniform(0.7, 1.4),
+            "jsd_tokens": uniform(0.6, 2.8) + elevated * uniform(5.0, 10.0),
+            "mahalanobis_d": gauss(3.0 + 9.0 * elevated, 1.0 + 3.0 * elevated),
+            "granger_f_stat": gauss(5.0 + 20.0 * elevated, 2.0 + 6.0 * elevated),
+            "koopman_period_ms": gauss(205.0 + 290.0 * elevated, 45.0 + 80.0 * elevated),
+            "tda_beta0": randint(0, 3) + elevated * randint(2, 6),
+            "tda_beta1": randint(0, 3) + elevated * randint(2, 6),
+            "tda_max_persistence": uniform(0.2, 0.9) + elevated * uniform(2.0, 4.8),
+            "acl_oracle_score": uniform(0.3, 0.9) + elevated * uniform(0.7, 1.1),
+            "bell_chsh_s": uniform(-0.2, 0.2) + elevated * uniform(2.4, 3.7),
+            "kripke_countermodels": randint(0, 2) + elevated * randint(5, 16),
+        }
     if status >= 400:
         telemetry["cusum_score"] += 0.6
         telemetry["negative_reason_status"] = status
@@ -283,63 +378,65 @@ def telemetry_vector_from_example(example: TrainingExample) -> List[float]:
 
 
 def build_noise_calibration_vectors(seed: int = 7, per_bucket: int = 24) -> List[List[float]]:
-    """Synthetic clean-target telemetry under heavy jitter/loss.
+    """Synthetic clean-target telemetry under realistic heavy Pareto noise.
 
-    These are calibration-only negatives: high W2/CUSUM with no structural
-    shift, plus a few jitter-induced structural false positives. They raise the
-    Mondrian high/mid thresholds without changing the trained model or the
-    18-feature contract.
+    These are calibration-only *negatives*. They mirror the Go telemetry from
+    ``honest_field_bench``: HInf 78-130 ms, W2 location 0-80 ms, W2 scale
+    0-35 ms, shape 0-0.9, CUSUM 0-1.2, MDL 200-650 bits, JSD ~0.45-0.52.
+    The old generator used HInf 120-260 and W2 location 8-80 with zero MDL/JSD,
+    which trained the GBDT to split at a threshold no real clean run reaches.
     """
     rng = random.Random(seed ^ 0x5EA5)
     vectors: List[List[float]] = []
-    levels = (
-        ("low", 0.2, 0.05),
-        ("mid", 0.9, 0.35),
-        ("high", 5.5, 0.85),
-    )
-    for _, w2_scale, cusum in levels:
-        for _ in range(per_bucket):
-            telemetry = {
-                "cusum_score": max(0.0, cusum + rng.uniform(-0.05, 0.10)),
-                "hinf_baseline_ms": rng.uniform(120.0, 260.0),
-                "anytime_cs_stopped_at_step": rng.randint(2, 8),
-                "w2_location_ms": rng.uniform(8.0, 80.0),
-                "w2_scale_ms": max(0.0, w2_scale + rng.uniform(-0.2, 0.4)),
-                "w2_shape_score": rng.uniform(0.0, 0.15),
-                "mdl_delta_bits": 0.0,
-                "bdm_score": rng.uniform(0.0, 0.15),
-                "jsd_tokens": 0.0,
-                "mahalanobis_d": rng.uniform(0.5, 4.0),
-                "granger_f_stat": rng.uniform(0.0, 2.0),
-                "koopman_period_ms": rng.uniform(50.0, 300.0),
-                "tda_beta0": rng.randint(0, 2),
-                "tda_beta1": rng.randint(0, 2),
-                "tda_max_persistence": rng.uniform(0.0, 0.5),
-                "acl_oracle_score": rng.uniform(0.0, 0.3),
-                "bell_chsh_s": rng.uniform(-0.2, 0.2),
-                "kripke_countermodels": rng.randint(0, 2),
-            }
-            vectors.append(extract_telemetry_features(telemetry))
-    # Jitter can create large MDL/JSD without a confirmed target shift; these
-    # low-noise calibration negatives make the low stratum robust to that.
+
+    def heavy(scale_low: float, scale_high: float) -> Dict[str, Any]:
+        return {
+            "cusum_score": rng.uniform(0.0, 1.2),
+            "hinf_baseline_ms": rng.uniform(78.0, 130.0),
+            "anytime_cs_stopped_at_step": rng.randint(0, 5),
+            "w2_location_ms": rng.uniform(0.0, 80.0),
+            "w2_scale_ms": rng.uniform(scale_low, scale_high),
+            "w2_shape_score": rng.uniform(0.0, 0.90),
+            "mdl_delta_bits": rng.uniform(200.0, 650.0),
+            "bdm_score": rng.uniform(0.1, 0.8),
+            "jsd_tokens": rng.uniform(0.45, 0.52),
+            "mahalanobis_d": rng.uniform(0.5, 16.0),
+            "granger_f_stat": rng.uniform(0.0, 4.0),
+            "koopman_period_ms": rng.uniform(0.0, 300.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": rng.uniform(0.0, 0.3),
+            "bell_chsh_s": rng.uniform(-0.2, 0.2),
+            "kripke_countermodels": rng.randint(0, 2),
+        }
+
+    for _ in range(per_bucket):
+        vectors.append(extract_telemetry_features(heavy(0.0, 2.0)))
+    for _ in range(per_bucket):
+        vectors.append(extract_telemetry_features(heavy(2.0, 10.0)))
+    for _ in range(per_bucket):
+        vectors.append(extract_telemetry_features(heavy(10.0, 35.0)))
+
+    # A clean baseline is a separate negative regime: tiny HInf and tiny W2.
     for _ in range(per_bucket):
         telemetry = {
-            "cusum_score": 0.0,
-            "hinf_baseline_ms": rng.uniform(100.0, 220.0),
-            "anytime_cs_stopped_at_step": rng.randint(2, 6),
-            "w2_location_ms": rng.uniform(0.0, 20.0),
-            "w2_scale_ms": 0.0,
-            "w2_shape_score": 0.0,
-            "mdl_delta_bits": rng.uniform(240.0, 620.0),
-            "bdm_score": rng.uniform(0.2, 0.8),
-            "jsd_tokens": rng.uniform(0.45, 0.85),
-            "mahalanobis_d": rng.uniform(0.0, 8.0),
-            "granger_f_stat": rng.uniform(0.0, 3.0),
-            "koopman_period_ms": rng.uniform(50.0, 300.0),
-            "tda_beta0": rng.randint(0, 2),
-            "tda_beta1": rng.randint(0, 2),
-            "tda_max_persistence": rng.uniform(0.0, 0.8),
-            "acl_oracle_score": rng.uniform(0.0, 0.4),
+            "cusum_score": rng.uniform(0.0, 0.15),
+            "hinf_baseline_ms": rng.uniform(0.5, 5.0),
+            "anytime_cs_stopped_at_step": rng.randint(0, 3),
+            "w2_location_ms": rng.uniform(0.0, 2.0),
+            "w2_scale_ms": rng.uniform(0.0, 1.0),
+            "w2_shape_score": rng.uniform(0.0, 0.45),
+            "mdl_delta_bits": rng.uniform(500.0, 680.0),
+            "bdm_score": rng.uniform(0.1, 0.8),
+            "jsd_tokens": rng.uniform(0.45, 0.60),
+            "mahalanobis_d": rng.uniform(0.0, 2.0),
+            "granger_f_stat": rng.uniform(0.0, 2.0),
+            "koopman_period_ms": rng.uniform(0.0, 150.0),
+            "tda_beta0": 0,
+            "tda_beta1": 0,
+            "tda_max_persistence": 0.0,
+            "acl_oracle_score": rng.uniform(0.0, 0.2),
             "bell_chsh_s": rng.uniform(-0.2, 0.2),
             "kripke_countermodels": rng.randint(0, 2),
         }
@@ -882,8 +979,19 @@ def train_corpus(
             "regression gate failed: %s" % json.dumps(gate_results, sort_keys=True)
         )
 
+    # Split-conformal calibration is a null distribution. Including positive
+    # examples here puts the 99th percentile at a real positive score and makes
+    # every genuine blind-timing vector look "in control" (the 0.911 threshold
+    # observed in the honest bench). Calibrate only on held-out negatives.
+    negative_calibration = [
+        example for example in calibration_examples if float(example.label) <= 0.0
+    ]
+    if not negative_calibration:
+        negative_calibration = [
+            example for example in combined if float(example.label) <= 0.0
+        ][: max(1, len(combined) // 5)]
     calibration_vectors = [
-        telemetry_vector_from_example(example) for example in calibration_examples
+        telemetry_vector_from_example(example) for example in negative_calibration
     ]
     calibration_vectors.extend(build_noise_calibration_vectors(seed))
     calibration_scores = [

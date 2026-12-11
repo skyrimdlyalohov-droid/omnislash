@@ -35,24 +35,26 @@ func metaMLTelemetry(source string, anomalous bool) *omnislash.MathTelemetry {
 		W2Source:               source,
 	}
 	if anomalous {
-		t.CUSUMScore = 3.2
-		t.HInfBaselineMS = 310.0
-		t.AnytimeCSStoppedAtStep = 22
-		t.W2LocationMS = 140.0
-		t.W2ScaleMS = 4.8
-		t.W2ShapeScore = 2.2
-		t.MDLDeltaBits = 45.0
-		t.BDMScore = 2.4
-		t.JSDTokens = 14.0
-		t.MahalanobisD = 18.0
-		t.GrangerFStat = 38.0
-		t.KoopmanPeriodMS = 620.0
-		t.TDABeta0 = 9
-		t.TDABeta1 = 8
-		t.TDAMaxPersistence = 5.8
-		t.ACLOracleScore = 2.0
-		t.BellCHSHS = 4.1
-		t.KripkeCountermodels = 19
+		// Real blind-timing-desync scale from honest_field_bench: HInf ~57 ms,
+		// W2 location ~70 ms, scale ~6 ms, shape ~0.01, CUSUM ~0.2.
+		t.CUSUMScore = 0.2
+		t.HInfBaselineMS = 57.0
+		t.AnytimeCSStoppedAtStep = 1
+		t.W2LocationMS = 70.0
+		t.W2ScaleMS = 6.0
+		t.W2ShapeScore = 0.01
+		t.MDLDeltaBits = 512.0
+		t.BDMScore = 0.15
+		t.JSDTokens = 0.52
+		t.MahalanobisD = 10.0
+		t.GrangerFStat = 1.0
+		t.KoopmanPeriodMS = 20.0
+		t.TDABeta0 = 0
+		t.TDABeta1 = 0
+		t.TDAMaxPersistence = 0.0
+		t.ACLOracleScore = 0.1
+		t.BellCHSHS = 0.0
+		t.KripkeCountermodels = 0
 	}
 	return t
 }
@@ -88,12 +90,11 @@ func TestMetaMLParityWithPython(t *testing.T) {
 		t.Fatalf("ISO trees = %d, want 32", treeCountISO(m.iso))
 	}
 	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", false),
-		0.032911025478, 0.642542184327, false)
-	// The current Mondrian calibration quantile coincides with this discrete
-	// GBDT leaf; the strict conformal comparison deliberately does not promote
-	// an exact tie to an anomaly.
+		0.032325202154, 0.658493011796, false)
+	// The retrained model on real blind-timing scales crosses the calibrated
+	// Mondrian threshold; this is the production meta-ML signal.
 	requireMetaMLScores(t, m, metaMLTelemetry("backend_tail", true),
-		0.913647984069, 0.653982518876, false)
+		0.911812478938, 0.468267943290, true)
 }
 
 func treeCount(f *gbdtForest) int {
@@ -110,15 +111,17 @@ func treeCountISO(f *isoForest) int {
 	return len(f.Trees)
 }
 
-// TestMetaMLLocationShiftSuppressesTag keeps the quarantine from the rule:
-// a mathematically anomalous location shift is not promoted to a finding.
-func TestMetaMLLocationShiftSuppressesTag(t *testing.T) {
+// TestMetaMLLocationShiftWithCalibratedManifestIsPromoted proves the new
+// contract: a calibrated conformal manifest is authoritative and a real
+// location-dominant blind delay is allowed to corroborate the W2 verdict.
+// Legacy unconformal models keep the old quarantine.
+func TestMetaMLLocationShiftWithCalibratedManifestIsPromoted(t *testing.T) {
 	m, err := NewMetaML(metaMLWeightsPath)
 	if err != nil {
 		t.Fatal(err)
 	}
 	requireMetaMLScores(t, m, metaMLTelemetry("location_shift", true),
-		0.913647984069, 0.653982518876, false)
+		0.911812478938, 0.468267943290, true)
 }
 
 // TestMetaMLMissingWeightsIsNeutral proves the daemon can start before the
