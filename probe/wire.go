@@ -84,7 +84,11 @@ var ErrProbeBudget = errors.New("probe: probe budget exhausted")
 
 func newExec(ctx context.Context, name string, target Target, conn net.Conn, timeout time.Duration, maxHeader, maxBody int64) *exec {
 	start := time.Now()
-	hard := start.Add(defaultProbeBudget)
+	budget := defaultProbeBudget
+	if target.Budget > 0 {
+		budget = target.Budget
+	}
+	hard := start.Add(budget)
 	if setter, ok := conn.(interface{ SetExchangeDeadline(time.Time) }); ok {
 		setter.SetExchangeDeadline(hard)
 	}
@@ -135,13 +139,14 @@ func (e *exec) write(payload []byte) error {
 	}
 	at := time.Since(e.start)
 	_ = e.conn.SetWriteDeadline(e.deadline())
+	raw := append([]byte(nil), payload...)
 	t0 := time.Now()
 	n, err := e.conn.Write(payload)
 	took := time.Since(t0)
 	if n > 0 {
 		e.seq++
-		e.res.addWrite(e.seq, payload[:n], at, took)
-		e.sink.record(payload[:n])
+		e.res.addWrite(e.seq, raw[:n], at, took)
+		e.sink.record(raw[:n])
 	}
 	if err != nil {
 		return err

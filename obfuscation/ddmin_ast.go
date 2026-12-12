@@ -2,73 +2,106 @@ package obfuscation
 
 import (
 	"bytes"
-	"strings"
 )
 
 // RequestAST is the structured view of one HTTP request used by syntactic
-// delta debugging. RequestLine is immutable; the remaining atoms are the units
-// a Zeller ddmin pass may discard while the caller's reproduction predicate
-// still holds. Keeping FramingMeta separate from ordinary headers lets the
-// minimizer preserve CL/TE disagreements without guessing their syntax.
+// delta debugging. The request line and body are immutable: the body is kept
+// as one raw byte block after the first header/body separator so chunk
+// terminators, blank lines and the smuggled tail survive byte-for-byte.
 type RequestAST struct {
 	RequestLine []byte
 	Headers     []PayloadAtom
 	FramingMeta []PayloadAtom
-	BodyChunks  []PayloadAtom
-	// order preserves the original head interleaving; trailingCRLF preserves
-	// the terminal CRLF of chunked bodies. Both are metadata, not new atoms.
-	order              []atomRef
-	trailingBlankLines int
+	// BodyChunks is retained for callers that count atoms. New parsers keep it
+	// empty because RawBody is the indivisible wire body.
+	BodyChunks []PayloadAtom
+	// RawBody is every byte after the first \r\n\r\n separator, verbatim.
+	RawBody []byte
+	// order preserves the original head interleaving.
+	order []atomRef
 }
 
-// PayloadAtom is one removable (or immutable) part of a request. Raw is kept
-// verbatim so the minimized result is byte-identical to what Caido Replay sees.
+// PayloadAtom is one removable (or pinned) part of a request. Raw is kept
+// verbatim so the minimized result is byte-identical to the wire request.
 type PayloadAtom struct {
 	Kind string
 	Raw  []byte
+	// Pinned atoms are never removed by ddmin. Host, Content-Length,
+	// Transfer-Encoding and the raw body are pinned because removing them
+	// changes framing instead of minimizing a reproduction.
+	Pinned bool
 }
 
-// ParseRequestAST splits a raw request into line-shaped atoms. It accepts both
-// CRLF and LF input and renders CRLF on output.
+// ParseRequestAST splits a raw request into line-shaped header atoms and one
+// indivisible raw body. It accepts CRLF and LF input and renders CRLF on
+// output; body bytes are never re-split or re-joined.
 func ParseRequestAST(raw []byte) RequestAST {
-	lines := bytes.Split(raw, []byte("\n"))
 	ast := RequestAST{}
-	inBody := false
+	head, body, ok := splitHeadBody(raw)
+	if !ok {
+		head = raw
+		body = nil
+	}
+	separator := []byte("\r\n")
+	if !bytes.Contains(head, separator) && bytes.Contains(head, []byte("\n")) {
+		separator = []byte("\n")
+	}
+	lines := bytes.Split(head, separator)
 	for i, line := range lines {
 		line = bytes.TrimSuffix(line, []byte("\r"))
 		if i == 0 {
-			ast.RequestLine = append([]byte(nil), line...)
+			ast.RequestLine = cloneBytes(line)
 			continue
 		}
-		if !inBody && len(line) == 0 {
-			inBody = true
+		if len(line) == 0 {
 			continue
 		}
-		atom := PayloadAtom{Raw: append([]byte(nil), line...)}
-		if inBody {
-			if len(line) > 0 {
-				atom.Kind = "body"
-				ast.BodyChunks = append(ast.BodyChunks, atom)
-			} else {
-				ast.trailingBlankLines++
-			}
-			continue
-		}
-		lower := strings.ToLower(string(line))
-		if strings.HasPrefix(lower, "content-length:") || strings.HasPrefix(lower, "transfer-encoding:") {
+		key, _, hasColon := headerKeyValue(line)
+		pinned := hasColon && isPinnedHeaderKey(key)
+		atom := PayloadAtom{Kind: "header", Raw: cloneBytes(line), Pinned: pinned}
+		if hasColon && (bytes.EqualFold(bytes.TrimSpace(key), []byte("content-length")) ||
+			bytes.EqualFold(bytes.TrimSpace(key), []byte("transfer-encoding"))) {
 			atom.Kind = "framing"
 			ast.FramingMeta = append(ast.FramingMeta, atom)
 			ast.order = append(ast.order, atomRef{1, len(ast.FramingMeta) - 1})
-		} else {
-			atom.Kind = "header"
-			ast.Headers = append(ast.Headers, atom)
-			ast.order = append(ast.order, atomRef{0, len(ast.Headers) - 1})
+			continue
 		}
+		ast.Headers = append(ast.Headers, atom)
+		ast.order = append(ast.order, atomRef{0, len(ast.Headers) - 1})
 	}
+	ast.RawBody = cloneBytes(body)
 	return ast
 }
 
-// Render rebuilds the exact request bytes from the AST.
+// splitHeadBody returns the bytes before the first header/body separator and
+// every byte after it. The separator itself is not part of either slice.
+func splitHeadBody(raw []byte) (head, body []byte, ok bool) {
+	if at := bytes.Index(raw, []byte("\r\n\r\n")); at >= 0 {
+		return raw[:at], raw[at+4:], true
+	}
+	if at := bytes.Index(raw, []byte("\n\n")); at >= 0 {
+		return raw[:at], raw[at+2:], true
+	}
+	return nil, nil, false
+}
+
+func headerKeyValue(line []byte) (key, value []byte, ok bool) {
+	colon := bytes.IndexByte(line, ':')
+	if colon < 0 {
+		return nil, nil, false
+	}
+	return line[:colon], line[colon+1:], true
+}
+
+func isPinnedHeaderKey(key []byte) bool {
+	trimmed := bytes.TrimSpace(key)
+	return bytes.EqualFold(trimmed, []byte("host")) ||
+		bytes.EqualFold(trimmed, []byte("content-length")) ||
+		bytes.EqualFold(trimmed, []byte("transfer-encoding"))
+}
+
+// Render rebuilds the exact request bytes: header lines in original order,
+// one CRLF separator, then the untouched RawBody.
 func (a RequestAST) Render() []byte {
 	var out bytes.Buffer
 	out.Write(a.RequestLine)
@@ -84,15 +117,7 @@ func (a RequestAST) Render() []byte {
 		}
 	}
 	out.WriteString("\r\n")
-	for i, atom := range a.BodyChunks {
-		if i > 0 {
-			out.WriteString("\r\n")
-		}
-		out.Write(atom.Raw)
-	}
-	for i := 0; i < a.trailingBlankLines; i++ {
-		out.WriteString("\r\n")
-	}
+	out.Write(a.RawBody)
 	return out.Bytes()
 }
 
@@ -127,39 +152,44 @@ type atomRef struct {
 }
 
 func (a RequestAST) atomCount() int {
-	return len(a.Headers) + len(a.FramingMeta) + len(a.BodyChunks)
+	return len(a.Headers) + len(a.FramingMeta)
 }
 
+// refs returns only removable auxiliary header atoms. Host, Content-Length,
+// Transfer-Encoding and the raw body are pinned.
 func (a RequestAST) refs() []atomRef {
-	refs := make([]atomRef, 0, a.atomCount())
-	for i := range a.Headers {
+	refs := make([]atomRef, 0, len(a.Headers))
+	for i, atom := range a.Headers {
+		if atom.Pinned || isPinnedHeaderKey(atom.Raw) {
+			continue
+		}
 		refs = append(refs, atomRef{0, i})
-	}
-	for i := range a.FramingMeta {
-		refs = append(refs, atomRef{1, i})
-	}
-	for i := range a.BodyChunks {
-		refs = append(refs, atomRef{2, i})
 	}
 	return refs
 }
 
 func (a RequestAST) without(drop map[atomRef]bool) RequestAST {
-	out := RequestAST{RequestLine: append([]byte(nil), a.RequestLine...), trailingBlankLines: a.trailingBlankLines}
+	out := RequestAST{
+		RequestLine: cloneBytes(a.RequestLine),
+		RawBody:     cloneBytes(a.RawBody),
+	}
 	remap := make(map[atomRef]atomRef)
 	copySection := func(section int, source []PayloadAtom, target *[]PayloadAtom) {
 		for i, atom := range source {
 			old := atomRef{section, i}
-			if drop[old] {
+			if drop[old] && !atom.Pinned && !isPinnedHeaderKey(atom.Raw) {
 				continue
 			}
 			remap[old] = atomRef{section, len(*target)}
-			*target = append(*target, atom)
+			*target = append(*target, PayloadAtom{
+				Kind:   atom.Kind,
+				Raw:    cloneBytes(atom.Raw),
+				Pinned: atom.Pinned,
+			})
 		}
 	}
 	copySection(0, a.Headers, &out.Headers)
 	copySection(1, a.FramingMeta, &out.FramingMeta)
-	copySection(2, a.BodyChunks, &out.BodyChunks)
 	for _, ref := range a.order {
 		if kept, ok := remap[ref]; ok {
 			out.order = append(out.order, kept)
@@ -168,17 +198,21 @@ func (a RequestAST) without(drop map[atomRef]bool) RequestAST {
 	return out
 }
 
-// MinimizeASTPayload applies ddmin to the removable atoms. The predicate must
-// report whether a candidate still reproduces the anomaly; the request line is
-// never removed. Each successful pass discards a whole subset, giving O(log n)
-// probes instead of the O(n) greedy removals of a naive minimizer.
+// MinimizeASTPayload applies ddmin to removable auxiliary headers. The
+// predicate must report whether a candidate still reproduces the anomaly; the
+// request line, Host, Content-Length, Transfer-Encoding and RawBody are never
+// removed. The last candidate that satisfied the predicate is always returned,
+// so the ddmin invariant is never violated.
 func MinimizeASTPayload(ast RequestAST, preserves func(RequestAST) bool) RequestAST {
 	if preserves == nil {
 		return ast
 	}
 	refs := ast.refs()
-	// Work on a compact candidate list so removed atoms cannot be reconsidered.
+	if len(refs) == 0 {
+		return ast
+	}
 	active := append([]atomRef(nil), refs...)
+	lastAccepted := ast
 outer:
 	for len(active) > 1 {
 		granularity := 2
@@ -190,9 +224,11 @@ outer:
 				for _, ref := range chunk {
 					drop[ref] = true
 				}
-				if !preserves(ast.without(drop)) {
+				candidate := ast.without(drop)
+				if !preserves(candidate) {
 					continue
 				}
+				lastAccepted = candidate
 				keep := make([]atomRef, 0, len(active)-len(chunk))
 				for _, ref := range active {
 					if !drop[ref] {
@@ -211,8 +247,6 @@ outer:
 				continue
 			}
 			if granularity >= len(active) {
-				// No subset at any granularity preserves the predicate: the
-				// current atom set is irreducible.
 				break outer
 			}
 			granularity *= 2
@@ -221,17 +255,10 @@ outer:
 			}
 		}
 	}
-	drop := make(map[atomRef]bool, len(refs)-len(active))
-	kept := make(map[atomRef]bool, len(active))
-	for _, ref := range active {
-		kept[ref] = true
+	if !preserves(lastAccepted) {
+		return ast
 	}
-	for _, ref := range refs {
-		if !kept[ref] {
-			drop[ref] = true
-		}
-	}
-	return ast.without(drop)
+	return lastAccepted
 }
 
 func partition(refs []atomRef, n int) [][]atomRef {
@@ -253,17 +280,23 @@ func partition(refs []atomRef, n int) [][]atomRef {
 	return chunks
 }
 
+func cloneBytes(in []byte) []byte {
+	if len(in) == 0 {
+		return nil
+	}
+	return append([]byte(nil), in...)
+}
+
 // HasFramingConflict reports whether the AST still carries both major framing
-// declarations. It is the default reproduction invariant for differential-fuzz
-// anomalies: dropping either declaration would change the tested ambiguity.
+// declarations. Pinned framing atoms make this invariant stable under ddmin.
 func HasFramingConflict(ast RequestAST) bool {
 	hasCL, hasTE := false, false
 	for _, atom := range ast.FramingMeta {
-		lower := strings.ToLower(string(atom.Raw))
-		if strings.HasPrefix(lower, "content-length:") {
+		lower := bytes.ToLower(atom.Raw)
+		if bytes.HasPrefix(lower, []byte("content-length:")) {
 			hasCL = true
 		}
-		if strings.HasPrefix(lower, "transfer-encoding:") {
+		if bytes.HasPrefix(lower, []byte("transfer-encoding:")) {
 			hasTE = true
 		}
 	}

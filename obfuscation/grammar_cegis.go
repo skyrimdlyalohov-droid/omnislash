@@ -87,6 +87,10 @@ type GrammarCEGISSynthesizer struct {
 	Verdict         GrammarOracle
 	RuleVerdict     GrammarRuleOracle // preferred over Verdict when set
 	Signal          GrammarSignalOracle
+	// SkipMinimize defers ddmin until the caller has re-validated the
+	// unminimized candidate against the live target. It prevents the probe
+	// from spending the final oracle on bytes that were never confirmed.
+	SkipMinimize bool
 }
 
 // GrammarSynthesis is the result of one CEGIS run. Minimized is populated only
@@ -94,6 +98,7 @@ type GrammarCEGISSynthesizer struct {
 type GrammarSynthesis struct {
 	Payload   []byte
 	Rules     []GrammarRule
+	Survivors []GrammarRule
 	Rejected  []GrammarRule
 	Signal    GrammarSignal
 	Positive  bool
@@ -144,7 +149,12 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 		score   float64
 		signal  GrammarSignal
 	}
-	var candidates []candidate
+	// The unmutated carrier is always a candidate. Without it a CEGIS run that
+	// survives only one grammar class (historically "ows") silently replaces the
+	// canonical CL.TE/TE.CL bytes and never tests the plain payload against the
+	// live front-end. The base is first so it wins when no mutation has a
+	// positive W2/TDA/MDL signal.
+	candidates := []candidate{{payload: append([]byte(nil), s.Base...)}}
 	var rejected []GrammarRule
 	var survivors []GrammarRule
 
@@ -216,7 +226,7 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 		candidates = append(candidates, combo)
 	}
 
-	result := GrammarSynthesis{Payload: append([]byte(nil), s.Base...), Rejected: rejected}
+	result := GrammarSynthesis{Payload: append([]byte(nil), s.Base...), Rejected: rejected, Survivors: append([]GrammarRule(nil), survivors...)}
 	if len(candidates) == 0 {
 		return result, nil
 	}
@@ -229,14 +239,19 @@ func (s *GrammarCEGISSynthesizer) Synthesize() (GrammarSynthesis, error) {
 		}
 	}
 	c := candidates[chosen]
-	result.Payload = c.payload
 	result.Rules = c.rules
 	result.Signal = c.signal
 	result.Positive = grammarSignalPositive(c.signal, threshold)
 	if result.Positive {
-		minimal := MinimizeASTPayload(ParseRequestAST(c.payload), grammarPreserves(c.rules))
-		if rendered := minimal.Render(); len(rendered) > 0 {
-			result.Minimized = rendered
+		// Only a confirmed counterexample replaces the canonical carrier. An
+		// unconfirmed grammar class is a lead in the audit, not a reason to
+		// send different bytes than the operator declared.
+		result.Payload = c.payload
+		if !s.SkipMinimize && len(c.rules) > 0 {
+			minimal := MinimizeASTPayload(ParseRequestAST(c.payload), grammarPreserves(c.rules))
+			if rendered := minimal.Render(); len(rendered) > 0 {
+				result.Minimized = rendered
+			}
 		}
 	}
 	return result, nil
@@ -338,12 +353,11 @@ func applyGrammarRule(raw []byte, rule GrammarRule) ([]byte, bool) {
 	if len(lines) < 2 {
 		return raw, false
 	}
-	framing := grammarLine(lines, false)
 	switch rule {
 	case RuleOWS:
-		i := framing
+		i := grammarLine(lines, true)
 		if i < 0 {
-			i = 1
+			return raw, false
 		}
 		key, value, found := grammarKeyValue(lines[i])
 		if !found {
@@ -355,13 +369,15 @@ func applyGrammarRule(raw []byte, rule GrammarRule) ([]byte, bool) {
 	case RuleObsFold:
 		i := -1
 		for n := 1; n < len(lines); n++ {
-			if n != framing {
-				i = n
-				break
+			key, _, found := grammarKeyValue(lines[n])
+			if !found || isPinnedHeaderKey(key) {
+				continue
 			}
+			i = n
+			break
 		}
 		if i < 0 {
-			i = framing
+			return raw, false
 		}
 		key, value, found := grammarKeyValue(lines[i])
 		if !found {
@@ -381,20 +397,31 @@ func applyGrammarRule(raw []byte, rule GrammarRule) ([]byte, bool) {
 		}
 		lines[i] = append(append([]byte(nil), grammarFlipCase(key)...), lines[i][len(key):]...)
 	case RuleHeaderReorder:
-		if len(lines) < 3 {
+		indices := make([]int, 0, 2)
+		for n := 1; n < len(lines); n++ {
+			key, _, found := grammarKeyValue(lines[n])
+			if !found || isPinnedHeaderKey(key) {
+				continue
+			}
+			indices = append(indices, n)
+			if len(indices) == 2 {
+				break
+			}
+		}
+		if len(indices) < 2 {
 			return raw, false
 		}
-		lines[1], lines[2] = lines[2], lines[1]
+		lines[indices[0]], lines[indices[1]] = lines[indices[1]], lines[indices[0]]
 	case RuleUnpairedCR:
-		i := framing
+		i := grammarLine(lines, true)
 		if i < 0 {
-			i = 1
+			return raw, false
 		}
 		lines[i] = append(append([]byte(nil), lines[i]...), '\r')
 	case RuleCtlVTab:
-		i := framing
+		i := grammarLine(lines, true)
 		if i < 0 {
-			i = 1
+			return raw, false
 		}
 		key, value, found := grammarKeyValue(lines[i])
 		if !found {
@@ -500,31 +527,43 @@ func applyChunkExtension(raw, head, tail []byte, lines [][]byte) ([]byte, bool) 
 // marker of the surviving rules, so ddmin cannot compress the anomaly away.
 func grammarPreserves(rules []GrammarRule) func(RequestAST) bool {
 	return func(ast RequestAST) bool {
-		raw := ast.Render()
-		lower := strings.ToLower(string(raw))
-		if !strings.Contains(lower, "content-length") || !strings.Contains(lower, "transfer-encoding") {
+		if len(ast.RawBody) == 0 {
 			return false
 		}
+		if _, ok := canonicalHeaderValue(ast.Headers, "host"); !ok {
+			return false
+		}
+		if _, ok := canonicalHeaderValue(ast.FramingMeta, "content-length"); !ok {
+			return false
+		}
+		if !canonicalTransferEncodingChunked(ast.FramingMeta) {
+			return false
+		}
+		if !bodyCarriesSmuggledTail(ast.RawBody) {
+			return false
+		}
+		raw := ast.Render()
+		lower := bytes.ToLower(raw)
 		for _, rule := range rules {
 			switch rule {
 			case RuleOWS:
-				if strings.Contains(string(raw), "\t:") || strings.Contains(string(raw), ":\t") {
+				if bytes.Contains(raw, []byte("\t:")) || bytes.Contains(raw, []byte(":\t")) {
 					return true
 				}
 			case RuleObsFold:
-				if strings.Contains(string(raw), "\r\n ") {
+				if bytes.Contains(raw, []byte("\r\n ")) {
 					return true
 				}
 			case RuleChunkExt:
-				if strings.Contains(lower, ";x=1") {
+				if bytes.Contains(lower, []byte(";x=1")) {
 					return true
 				}
 			case RuleTEMixedCase:
-				if strings.Contains(string(raw), "tRaNsFeR") {
+				if bytes.Contains(raw, []byte("tRaNsFeR")) {
 					return true
 				}
 			case RuleUnpairedCR:
-				if strings.Contains(string(raw), "\r\r\n") {
+				if bytes.Contains(raw, []byte("\r\r\n")) {
 					return true
 				}
 			case RuleCtlVTab:
@@ -537,4 +576,54 @@ func grammarPreserves(rules []GrammarRule) func(RequestAST) bool {
 		}
 		return false
 	}
+}
+
+// canonicalHeaderValue finds a header line whose name has no whitespace before
+// the colon and whose value is non-empty. It rejects Host folds such as
+// "Host:\r\n 127.0.0.1" and framing lookalikes such as "Transfer-Encoding :".
+func canonicalHeaderValue(atoms []PayloadAtom, name string) (string, bool) {
+	for _, atom := range atoms {
+		key, value, ok := headerKeyValue(atom.Raw)
+		if !ok || bytes.ContainsAny(key, " \t") {
+			continue
+		}
+		if !bytes.EqualFold(key, []byte(name)) {
+			continue
+		}
+		trimmed := bytes.TrimSpace(value)
+		if len(trimmed) == 0 {
+			continue
+		}
+		return string(trimmed), true
+	}
+	return "", false
+}
+
+func canonicalTransferEncodingChunked(atoms []PayloadAtom) bool {
+	for _, atom := range atoms {
+		key, value, ok := headerKeyValue(atom.Raw)
+		if !ok || bytes.ContainsAny(key, " \t") {
+			continue
+		}
+		if !bytes.EqualFold(key, []byte("transfer-encoding")) {
+			continue
+		}
+		if bytes.Contains(bytes.ToLower(value), []byte("chunked")) {
+			return true
+		}
+	}
+	return false
+}
+
+// bodyCarriesSmuggledTail keeps the wire body that makes the carrier a
+// smuggling primitive: the CL.TE/TE.TE terminal chunk + G prefix, or a full
+// smuggled HTTP/1.1 request for TE.CL.
+func bodyCarriesSmuggledTail(body []byte) bool {
+	if bytes.Contains(body, []byte("\r\n\r\nG")) {
+		return true
+	}
+	if bytes.Contains(body, []byte("HTTP/1.1")) && bytes.Contains(body, []byte("\r\n")) {
+		return true
+	}
+	return false
 }

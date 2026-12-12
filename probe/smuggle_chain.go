@@ -91,6 +91,12 @@ type SmuggleChainProbe struct {
 	GrammarVerdict obfuscation.GrammarOracle
 	MPSPairWeights map[string]float64
 	GrammarSignal  obfuscation.GrammarSignalOracle
+	// CEGISMaxCandidates bounds the grammar verification budget. Zero keeps the
+	// synthesizer's conservative default; the lab profile raises it so every
+	// single and composed class is measured.
+	CEGISMaxCandidates int
+	// CEGISOrder is the highest composition order (2 or 3). Zero keeps 3.
+	CEGISOrder int
 	// OnlineCEGIS builds the verdict from the probe's pinned ConnSource when no
 	// explicit GrammarVerdict is supplied. Every candidate is sent over a fresh
 	// connection from the same session, so proxy attribution is preserved and
@@ -143,14 +149,23 @@ func (p *SmuggleChainProbe) grammarOracles(ctx context.Context, source ConnSourc
 	verdict, signal := p.GrammarVerdict, p.GrammarSignal
 	var ruleVerdict obfuscation.GrammarRuleOracle
 	if p.OnlineCEGIS && verdict == nil && source != nil {
-		ruleVerdict = (&OnlineGrammarOracle{
+		oracle := &OnlineGrammarOracle{
 			Source:    source,
 			Target:    target,
 			Timeout:   p.Timeout,
 			MaxHeader: p.MaxHeader,
 			MaxBody:   p.MaxBody,
 			Canary:    canary,
-		}).RuleOracle(ctx)
+		}
+		ruleVerdict = oracle.RuleOracle(ctx)
+		if signal == nil {
+			// The same oracle that measured the candidate also owns the
+			// victim-side W2/TDA/MDL divergence. The synthesizer asks by exact
+			// candidate bytes, so no last-observation race is possible.
+			signal = func(_ []byte, candidate []byte) obfuscation.GrammarSignal {
+				return oracle.SignalFor(candidate)
+			}
+		}
 	}
 	return verdict, signal, ruleVerdict
 }
@@ -192,6 +207,7 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	if err != nil {
 		return nil, err
 	}
+	victim = bytes.Clone(victim)
 
 	// Phase 1: calibrate the upstream page with the injected latency oracle.
 	// Wasserstein2Decompose supplies ShapeSq, the memory-buffering/streaming
@@ -218,27 +234,40 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	// Phase 3: counterexample-guided byte chimeras. A minimized poc replaces
 	// the carrier only after a positive confirmation signal.
 	var grammarDetail string
+	var grammarMutation string
 	verdict, signal, ruleVerdict := p.grammarOracles(ctx, source, target, canary)
 	if verdict != nil || ruleVerdict != nil || len(p.MPSPairWeights) > 0 {
 		synthesis, err := (&obfuscation.GrammarCEGISSynthesizer{
-			Base:        payload,
-			PairWeights: p.MPSPairWeights,
-			Verdict:     verdict,
-			RuleVerdict: ruleVerdict,
-			Signal:      signal,
+			Base:          payload,
+			PairWeights:   p.MPSPairWeights,
+			Verdict:       verdict,
+			RuleVerdict:   ruleVerdict,
+			Signal:        signal,
+			MaxCandidates: p.CEGISMaxCandidates,
+			Order:         p.CEGISOrder,
+			// Do not minimize before the final oracle has confirmed the
+			// unminimized candidate. The postmortem showed that minimization
+			// could destroy the smuggled tail before it was ever replayed.
+			SkipMinimize: true,
 		}).Synthesize()
 		if err != nil {
 			return nil, fmt.Errorf("probe: grammar synthesis: %w", err)
 		}
-		candidate := synthesis.Payload
-		if len(synthesis.Minimized) > 0 {
-			candidate = synthesis.Minimized
+		// The original candidate is the only one that has a CEGIS signal.
+		// Minimization is deferred until shiftOracle confirms it, so the final
+		// chain never spends its attempts on never-replayed minimized bytes.
+		if len(synthesis.Payload) > 0 {
+			payload = bytes.Clone(synthesis.Payload)
 		}
-		if len(candidate) > 0 {
-			payload = candidate
+		if synthesis.Positive && len(synthesis.Rules) > 0 {
+			names := make([]string, 0, len(synthesis.Rules))
+			for _, rule := range synthesis.Rules {
+				names = append(names, string(rule))
+			}
+			grammarMutation = strings.Join(names, "+")
 		}
-		grammarDetail = fmt.Sprintf("rules=%v rejected=%v signal=%+v minimized=%t",
-			synthesis.Rules, synthesis.Rejected, synthesis.Signal, len(synthesis.Minimized) > 0)
+		grammarDetail = fmt.Sprintf("rules=%v survivors=%v rejected=%v signal=%+v minimized=false(deferred)",
+			synthesis.Rules, synthesis.Survivors, synthesis.Rejected, synthesis.Signal)
 	}
 
 	var splitDetail string
@@ -258,6 +287,12 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		return nil, fmt.Errorf("probe: dial for payload: %w", err)
 	}
 	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+	if grammarMutation != "" {
+		// Feed the chosen grammar class to the same learning row that the
+		// audit writes. Only a confirmed (positive) synthesis is recorded; an
+		// unconfirmed class must not earn a prior.
+		e.res.Mutation = grammarMutation
+	}
 	// conn is reassigned between the payload and victim stages; a failed dial
 	// leaves it nil. Guard the deferred close so the real dial error is returned
 	// instead of a nil-pointer panic being recorded as precision loss.
@@ -555,7 +590,13 @@ func (p *SmuggleChainProbe) confirmChain(e *exec, payload []byte, target Target,
 		Response:   responseSeq,
 	})
 	minimal := obfuscation.MinimizeASTPayload(obfuscation.ParseRequestAST(payload),
-		func(candidate obfuscation.RequestAST) bool { return obfuscation.HasFramingConflict(candidate) })
+		func(candidate obfuscation.RequestAST) bool {
+			if !obfuscation.HasFramingConflict(candidate) {
+				return false
+			}
+			return bytes.Contains(candidate.RawBody, []byte("\r\n\r\nG")) ||
+				bytes.Contains(candidate.RawBody, []byte("HTTP/1.1"))
+		})
 	addFindingOnce(e.res, Finding{Kind: "ast_minimized_poc", Confidence: ConfidenceLow,
 		Detail: fmt.Sprintf("framing-conflict PoC after ddmin: %q", minimal.Render())})
 	if p.ACLProbe != nil {
@@ -1428,13 +1469,14 @@ type splitWriteRecorder struct {
 }
 
 func (c *splitWriteRecorder) Write(p []byte) (int, error) {
+	raw := append([]byte(nil), p...)
 	t0 := time.Now()
 	n, err := c.Conn.Write(p)
 	took := time.Since(t0)
 	if n > 0 {
 		c.e.seq++
-		c.e.res.addWrite(c.e.seq, p[:n], c.at, took)
-		c.e.sink.record(p[:n])
+		c.e.res.addWrite(c.e.seq, raw[:n], c.at, took)
+		c.e.sink.record(raw[:n])
 	}
 	return n, err
 }
