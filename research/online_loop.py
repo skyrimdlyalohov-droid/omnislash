@@ -25,6 +25,8 @@ if REPO_ROOT not in sys.path:
 
 try:
     from research.offline_primitives import (
+        MPSInteractionModel,
+        OUTCOME_TARGET_REJECTED,
         RenyiBudget,
         atomic_write_json,
         extract_cl,
@@ -35,6 +37,8 @@ try:
     )
 except ImportError:  # pragma: no cover - direct script execution
     from offline_primitives import (  # type: ignore
+        MPSInteractionModel,
+        OUTCOME_TARGET_REJECTED,
         RenyiBudget,
         atomic_write_json,
         extract_cl,
@@ -48,6 +52,12 @@ SCHEMA = "omnislash.online-loop/v1"
 HISTORY_LIMIT = 50
 CONTEXT_DIM = 4
 ARM_LIMIT = 256
+# A branch is pruned only after the same target has answered 400/501 three
+# times with no parser divergence. The threshold mirrors the differential
+# probe's minRobustPairs and keeps a single noisy rejection from deleting a
+# class that another request recovers.
+PRUNE_MIN_REJECTIONS = 3
+PRUNE_REJECT_STATUSES = {400, 501}
 
 
 def _load_json(path: str, default: Any) -> Any:
@@ -191,6 +201,84 @@ def _record_features(record: Dict[str, Any]) -> Tuple[str, str, Dict[str, str], 
     return host, tech, features, label
 
 
+def _record_target(record: Dict[str, Any]) -> str:
+    return str(record.get("target") or "").strip()
+
+
+def _is_stable_rejection(record: Dict[str, Any]) -> bool:
+    """True for a 400/501 front-end rejection that did not change parser state.
+
+    A confirmed structural finding is never treated as a branch to prune; only
+    a plain target rejection with no parser divergence qualifies.
+    """
+    if outcome_label(record) != OUTCOME_TARGET_REJECTED:
+        return False
+    if str(record.get("parser_divergence") or "").strip():
+        return False
+    statuses = []
+    for value in record.get("statuses") or []:
+        try:
+            statuses.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    if statuses and not any(status in PRUNE_REJECT_STATUSES for status in statuses):
+        return False
+    for finding in record.get("findings") or []:
+        confidence = str((finding or {}).get("confidence") or "").lower()
+        if confidence in {"high", "medium"}:
+            return False
+    return True
+
+
+def _prune_rejection(weights: Dict[str, Any], record: Dict[str, Any]) -> None:
+    _, _, features, _ = _record_features(record)
+    keys = [key for key in features if key.startswith(("mutation:", "variant:"))]
+    if not keys:
+        return
+    target = _record_target(record) or "*"
+    negative = weights.setdefault("negative", {})
+    counts = negative.setdefault("reject_counts", {}).setdefault(target, {})
+    pruned = negative.setdefault("pruned", {}).setdefault(target, [])
+    for key in keys:
+        counts[key] = int(counts.get(key) or 0) + 1
+        if counts[key] >= PRUNE_MIN_REJECTIONS and key not in pruned:
+            pruned.append(key)
+    pruned.sort()
+
+
+def _record_reward(record: Dict[str, Any], label: float) -> float:
+    if label <= 0.5:
+        return 0.5
+    for finding in record.get("findings") or []:
+        if str((finding or {}).get("confidence") or "").lower() == "high":
+            return 1.0
+    return 0.75
+
+
+def _update_mps(weights: Dict[str, Any], records: Iterable[Dict[str, Any]]) -> None:
+    """Online MPS update, only when the offline trainer exported its cores.
+
+    Without cores the pair weights are the trainer's prior and must not be
+    replaced by a randomly initialised model.
+    """
+    state = weights.get("mps")
+    if not isinstance(state, dict) or not state.get("cores"):
+        return
+    model = MPSInteractionModel.from_dict(state)
+    updated = 0
+    for record in records:
+        if not trainable_outcome(outcome_label(record)):
+            continue
+        _, _, features, label = _record_features(record)
+        if not features:
+            continue
+        model.update(features, label, reward=_record_reward(record, label))
+        updated += 1
+    if updated:
+        weights["mps"] = model.to_dict()
+        weights["mps_pair_weights"] = model.pair_weights()
+
+
 def _read_new_records(path: str, offset: int) -> Tuple[List[Dict[str, Any]], int]:
     if not path or not os.path.exists(path):
         return [], offset
@@ -254,8 +342,16 @@ def run_once(audit: str, weights_path: str, offset_path: str, status_path: str,
     processed = 0
     accuracy = float((weights.get("online_accuracy") or 0.5))
     outcomes: Dict[str, int] = {}
+    trainable: List[Dict[str, Any]] = []
     for record in records:
         outcome = outcome_label(record)
+        if _is_stable_rejection(record):
+            # A repeated 400/501 with no parser change is a dead branch for
+            # this exact target. Record the count and let the Go ranker drop
+            # the class from the next attempt's candidate list. The normal
+            # negative Beta update below still runs: pruning is about budget,
+            # not about hiding the rejection from the posterior.
+            _prune_rejection(weights, record)
         if not trainable_outcome(outcome):
             continue
         host, tech, features, label = _record_features(record)
@@ -278,6 +374,8 @@ def run_once(audit: str, weights_path: str, offset_path: str, status_path: str,
         accuracy = 0.9 * accuracy + 0.1 * label
         outcomes[outcome] = outcomes.get(outcome, 0) + 1
         processed += 1
+        trainable.append(record)
+    _update_mps(weights, trainable)
     weights["online_accuracy"] = round(accuracy, 6)
     weights["online_processed"] = int(weights.get("online_processed") or 0) + processed
     weights["examples"] = int(weights.get("examples") or 0) + processed

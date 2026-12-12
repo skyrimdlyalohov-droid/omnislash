@@ -61,6 +61,10 @@ type Target struct {
 	// mutations on paths explicitly listed in safe_post_paths. Empty keeps the
 	// historical terminal chunk ("0\r\n\r\n") for backward compatibility.
 	SafePOSTBody string
+	// Budget is the absolute wall-clock ceiling for one probe execution. Zero
+	// keeps the 30s transport default. Deep lab campaigns pass minutes here so
+	// the per-request timeout cannot truncate a 2500-iteration run.
+	Budget time.Duration
 }
 
 // HostHeader returns the value for the Host header.

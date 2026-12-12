@@ -521,8 +521,28 @@ func (d *Daemon) RunOnce(ctx context.Context) []Outcome {
 			continue
 		}
 		out = append(out, d.execute(ctx, &j))
+		// The streaming loop is normally driven by Run's ticker. One-shot
+		// campaigns have no long-lived process, so consume the audit batch
+		// after every job: the next job sees the freshly written Beta/MPS
+		// priors, and the adaptive loop still learns within the campaign.
+		d.runOnlineBatch(ctx)
 	}
 	return out
+}
+
+// runOnlineBatch performs one bounded online_loop.py pass and hot-reloads the
+// weights. It is a no-op when online learning is disabled. One-shot campaigns
+// must name an explicit weights/offset pair: without it the runtime would fall
+// back to the production state/learned_weights.json and a CI run would rewrite
+// the gate-checked weights file.
+func (d *Daemon) runOnlineBatch(ctx context.Context) {
+	if d == nil || d.online == nil || ctx == nil || ctx.Err() != nil {
+		return
+	}
+	if d.cfg.OnlinePaths.WeightsPath == "" || d.cfg.OnlinePaths.OffsetPath == "" {
+		return
+	}
+	d.online.runOnce(ctx)
 }
 
 // RunJob executes one named job once. It is used by the command line -job flag.
@@ -532,7 +552,9 @@ func (d *Daemon) RunJob(ctx context.Context, name string) (Outcome, error) {
 		if j.Name != name {
 			continue
 		}
-		return d.execute(ctx, j), nil
+		out := d.execute(ctx, j)
+		d.runOnlineBatch(ctx)
+		return out, nil
 	}
 	return Outcome{}, fmt.Errorf("daemon: unknown job %q", name)
 }
@@ -553,6 +575,7 @@ func (d *Daemon) RunJobPrefix(ctx context.Context, prefix string) ([]Outcome, er
 			continue
 		}
 		out = append(out, d.execute(ctx, j))
+		d.runOnlineBatch(ctx)
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("daemon: no jobs match prefix %q", prefix)
@@ -1172,7 +1195,7 @@ func (d *Daemon) applyLearningWithRoll(j *JobConfig, roll explorationRoll) JobCo
 					candidates = append(candidates, string(probe.VariantH2Downgrade))
 				}
 			case "smuggle-chain":
-				candidates = []string{string(probe.VariantCLTE), string(probe.VariantTECL)}
+				candidates = []string{string(probe.VariantCLTE), string(probe.VariantTECL), string(probe.VariantTETE)}
 			}
 			if len(candidates) > 0 {
 				c.Variant = d.exploreStrings(candidates)[0]
@@ -1202,7 +1225,7 @@ func (d *Daemon) applyLearningWithRoll(j *JobConfig, roll explorationRoll) JobCo
 		}
 		c.Mutations = d.learning.RankMutations(base, candidates)
 		if d.online != nil {
-			c.Mutations = d.online.rank("mutation", c.Mutations, host, tech)
+			c.Mutations = d.online.rank("mutation", c.Mutations, host, tech, c.Target.Addr)
 		}
 	}
 
@@ -1215,14 +1238,14 @@ func (d *Daemon) applyLearningWithRoll(j *JobConfig, roll explorationRoll) JobCo
 				candidates = append(candidates, string(probe.VariantH2Downgrade))
 			}
 		case "smuggle-chain":
-			candidates = []string{string(probe.VariantCLTE), string(probe.VariantTECL)}
+			candidates = []string{string(probe.VariantCLTE), string(probe.VariantTECL), string(probe.VariantTETE)}
 		}
 		if len(candidates) > 0 {
 			ranked := d.learning.Rank(base, candidates)
 			if d.online != nil {
 				// Preserve the daemon's own experience order and let online
 				// priors refine it, not replace it.
-				ranked = d.online.rank("variant", ranked, host, tech)
+				ranked = d.online.rank("variant", ranked, host, tech, c.Target.Addr)
 			}
 			c.Variant = ranked[0]
 		}
@@ -1690,20 +1713,25 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 	switch j.Probe {
 	case "smuggle-chain":
 		return &probe.SmuggleChainProbe{
-			Variant:         probe.SmuggleVariant(j.Variant),
-			CarrierMethod:   j.Method,
-			VictimMethod:    j.VictimMethod,
-			VictimPath:      j.VictimPath,
-			SmuggledMethod:  j.SmuggledMethod,
-			SmuggledPath:    j.SmuggledPath,
-			SmuggledHost:    j.SmuggledHost,
-			SmuggledBody:    j.SmuggledBody,
-			SuccessContains: j.SuccessContains,
-			OnlineCEGIS:     j.CEGIS,
-			MPSPairWeights:  clonePairWeights(j.MPSPairWeights),
-			Attempts:        j.attempts(),
-			Timeout:         timeout,
-			Idle:            idle,
+			Variant:            probe.SmuggleVariant(j.Variant),
+			CarrierMethod:      j.Method,
+			VictimMethod:       j.VictimMethod,
+			VictimPath:         j.VictimPath,
+			SmuggledMethod:     j.SmuggledMethod,
+			SmuggledPath:       j.SmuggledPath,
+			SmuggledHost:       j.SmuggledHost,
+			SmuggledBody:       j.SmuggledBody,
+			SuccessContains:    j.SuccessContains,
+			OnlineCEGIS:        j.CEGIS,
+			CEGISMaxCandidates: j.CEGISMaxCandidates,
+			CEGISOrder:         j.CEGISOrder,
+			MPSPairWeights:     clonePairWeights(j.MPSPairWeights),
+			Attempts:           j.probeIterations(),
+			SplitWrites:        j.SplitWrites,
+			DesyncPivot:        j.DesyncPivot,
+			BufferPhaseOmega:   j.BufferPhaseOmega,
+			Timeout:            timeout,
+			Idle:               idle,
 		}, nil
 	case "smuggle":
 		variant := probe.SmuggleVariant(j.Variant)
@@ -1782,6 +1810,9 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 	case "differential-fuzz":
 		pairs := j.Pairs
 		if pairs <= 0 {
+			pairs = j.Iterations
+		}
+		if pairs <= 0 {
 			pairs = 5
 		}
 		jitter := j.JitterMaxIQR.Std()
@@ -1812,11 +1843,15 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 		if len(headers) == 0 {
 			headers = append([]string(nil), probe.DefaultGadgetHeaders...)
 		}
+		maxRequests := j.GadgetMaxRequests
+		if maxRequests <= 0 {
+			maxRequests = j.Iterations
+		}
 		return &probe.GadgetProbe{
 			Mode:                probe.GadgetMode(j.GadgetMode),
 			Headers:             headers,
 			BatchSize:           j.GadgetBatchSize,
-			MaxRequests:         j.GadgetMaxRequests,
+			MaxRequests:         maxRequests,
 			MaxAttempts:         j.GadgetMaxAttempts,
 			StructuralThreshold: j.GadgetThreshold,
 			Timeout:             timeout,

@@ -9,12 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net"
 	"sort"
 	"strings"
 	"time"
 
 	rawhttp "github.com/projectdiscovery/rawhttp/client"
+	"github.com/skyrimdlyalohov-droid/omnislash"
 	"github.com/skyrimdlyalohov-droid/omnislash/obfuscation"
 )
 
@@ -33,8 +35,8 @@ const (
 	defaultOracleVictimBudget      = 400 * time.Millisecond
 	defaultOracleMaxVictimResp     = 4
 	defaultOracleMaxVictimBytes    = 64 << 10
-	defaultOracleMaxRequests       = 48
-	defaultOracleMaxDuration       = 30 * time.Second
+	defaultOracleMaxRequests       = 4096
+	defaultOracleMaxDuration       = 10 * time.Minute
 	defaultOracleMaxTransportFails = 3
 	defaultOracleMaxRuleFails      = 2
 )
@@ -56,9 +58,15 @@ type OnlineGrammarOracle struct {
 
 	baseline        *oracleObservation
 	baselineReq     []byte
+	baselineVictim  *oracleObservation
 	canary          string
 	canaryReflected bool
 	cleanControls   map[string]*oracleObservation
+	// signals stores the victim-side W2/TDA/MDL divergence for each candidate
+	// payload. GrammarCEGISSynthesizer asks for the signal by candidate bytes,
+	// so a stateful "last observation" would attribute a later candidate to an
+	// earlier one.
+	signals map[string]obfuscation.GrammarSignal
 
 	started     time.Time
 	requests    int
@@ -72,6 +80,8 @@ type oracleObservation struct {
 	bodyHash   string
 	bodyLen    int
 	canarySeen bool
+	body       []byte
+	latency    time.Duration
 }
 
 // Oracle returns the legacy status-only view. RuleOracle is preferred by
@@ -150,6 +160,14 @@ func (o *OnlineGrammarOracle) measureBaseline(ctx context.Context) error {
 	} else {
 		o.canaryReflected = true
 	}
+	// A clean victim response is the reference for the W2/TDA/MDL signal. It is
+	// sent once, before any candidate, so a candidate can only be positive when
+	// it actually changes how the next request is answered.
+	if vreq, verr := o.victimRequest(false); verr == nil {
+		if vobs, verr := o.exchange(ctx, vreq); verr == nil {
+			o.baselineVictim = vobs
+		}
+	}
 	return nil
 }
 
@@ -206,6 +224,7 @@ func (o *OnlineGrammarOracle) measureCandidate(ctx context.Context, candidate []
 	// pinned connection.
 	if err := o.write(ctx, conn, victimReq); err == nil {
 		if victim, verr := o.readVictim(conn, br); verr == nil {
+			o.recordSignal(candidate, victim)
 			return candidateObs, victim, nil
 		}
 	}
@@ -223,6 +242,7 @@ func (o *OnlineGrammarOracle) measureCandidate(ctx context.Context, candidate []
 	if err != nil {
 		return nil, nil, err
 	}
+	o.recordSignal(candidate, victim)
 	return candidateObs, victim, nil
 }
 
@@ -373,6 +393,7 @@ func (o *OnlineGrammarOracle) write(ctx context.Context, conn net.Conn, payload 
 func (o *OnlineGrammarOracle) readOne(conn net.Conn, br *bufio.Reader, budget time.Duration) (*oracleObservation, error) {
 	deadline := time.Now().Add(budget)
 	_ = conn.SetReadDeadline(deadline)
+	start := time.Now()
 	resp, err := readResponse(br, 0, o.maxHeader(), o.maxBody())
 	if resp == nil {
 		if err == nil {
@@ -383,7 +404,9 @@ func (o *OnlineGrammarOracle) readOne(conn net.Conn, br *bufio.Reader, budget ti
 	if err != nil && !isTimeout(err) {
 		return nil, err
 	}
-	return o.observation(resp), nil
+	obs := o.observation(resp)
+	obs.latency = time.Since(start)
+	return obs, nil
 }
 
 func (o *OnlineGrammarOracle) readVictim(conn net.Conn, br *bufio.Reader) ([]*oracleObservation, error) {
@@ -396,9 +419,12 @@ func (o *OnlineGrammarOracle) readVictim(conn net.Conn, br *bufio.Reader) ([]*or
 		if configured := o.maxBody(); configured > 0 && configured < bodyLimit {
 			bodyLimit = configured
 		}
+		start := time.Now()
 		resp, err := readResponse(br, 0, o.maxHeader(), bodyLimit)
 		if resp != nil {
-			out = append(out, o.observation(resp))
+			obs := o.observation(resp)
+			obs.latency = time.Since(start)
+			out = append(out, obs)
 			bytesRead += len(resp.Raw)
 			if err != nil {
 				break
@@ -423,11 +449,18 @@ func (o *OnlineGrammarOracle) observation(resp *Response) *oracleObservation {
 	body := []byte(resp.Body)
 	sum := sha256.Sum256(body)
 	canary := o.canary != "" && (strings.Contains(resp.Body, o.canary) || headersContain(resp.Headers, o.canary))
+	// The body copy is capped: the signal only needs enough bytes for the MDL
+	// comparator, not the whole response.
+	limit := len(body)
+	if limit > 64<<10 {
+		limit = 64 << 10
+	}
 	return &oracleObservation{
 		status:     resp.Status,
 		bodyHash:   hex.EncodeToString(sum[:]),
 		bodyLen:    len(body),
 		canarySeen: canary,
+		body:       append([]byte(nil), body[:limit]...),
 	}
 }
 
@@ -474,6 +507,57 @@ func (o *OnlineGrammarOracle) maxTransportFails() int     { return defaultOracle
 func (o *OnlineGrammarOracle) maxRuleFails() int          { return defaultOracleMaxRuleFails }
 func (o *OnlineGrammarOracle) maxVictimResponses() int    { return defaultOracleMaxVictimResp }
 func (o *OnlineGrammarOracle) maxVictimBytes() int        { return defaultOracleMaxVictimBytes }
+
+// recordSignal stores the victim-side W2/TDA/MDL divergence for one candidate.
+// The victim request is identical for every candidate, so a changed victim is
+// parser state, not the echo of a mutated request. A sub-5ms latency delta is
+// not promoted to W2/TDA; local Docker jitter is larger than that.
+func (o *OnlineGrammarOracle) recordSignal(candidate []byte, victim []*oracleObservation) {
+	if o == nil || o.baselineVictim == nil || len(victim) == 0 || victim[0] == nil {
+		return
+	}
+	v := victim[0]
+	signal := obfuscation.GrammarSignal{}
+	if len(victim) > 1 {
+		// The oracle already treats an extra victim response as backend
+		// evidence. Promote that same evidence to the CEGIS signal so a
+		// confirmed extra response reaches ddmin instead of being reported as
+		// an unconfirmed grammar.
+		signal.MDL = 1.0
+	}
+	if len(o.baselineVictim.body) > 0 && len(v.body) > 0 {
+		if mdl := omnislash.NewMDLComparator(o.baselineVictim.body).Shift(v.body); mdl > signal.MDL {
+			signal.MDL = mdl
+		}
+	}
+	if o.baselineVictim.latency > 0 && v.latency > 0 {
+		baseMS := float64(o.baselineVictim.latency.Microseconds()) / 1000
+		candMS := float64(v.latency.Microseconds()) / 1000
+		if math.Abs(candMS-baseMS) >= 5 {
+			signal.W2Sq = Wasserstein2Decompose([]float64{baseMS}, []float64{candMS}).W2Sq
+			signal.TDA = ComputeTDA([]float64{baseMS, candMS}, 5).MaxPersistence
+		}
+	}
+	if o.signals == nil {
+		o.signals = make(map[string]obfuscation.GrammarSignal)
+	}
+	o.signals[oracleCandidateKey(candidate)] = signal
+}
+
+// SignalFor returns the stored signal for the exact candidate bytes. The
+// synthesizer scores candidates after the oracle measured them, so the lookup
+// is by payload and never by "most recent observation".
+func (o *OnlineGrammarOracle) SignalFor(candidate []byte) obfuscation.GrammarSignal {
+	if o == nil || o.signals == nil {
+		return obfuscation.GrammarSignal{}
+	}
+	return o.signals[oracleCandidateKey(candidate)]
+}
+
+func oracleCandidateKey(payload []byte) string {
+	sum := sha256.Sum256(payload)
+	return hex.EncodeToString(sum[:])
+}
 
 func isRejectStatus(status int) bool { return status == 400 || status == 501 }
 

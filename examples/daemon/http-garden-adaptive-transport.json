@@ -1,0 +1,79 @@
+{
+  "default_scheme": "http",
+  "trust_tier": "trusted",
+  "allow_direct": true,
+  "strategy": "round_robin",
+  "dial_timeout": "2s",
+  "handshake_timeout": "2s",
+  "proxy_connect_timeout": "1s",
+  "utls_handshake_timeout": "2s",
+  "ttfb_timeout": "5s",
+  "http": {
+    "timeout": "5s",
+    "max_retries": 0,
+    "tls_skip_verify": true
+  },
+  "probe": {
+    "read_timeout": "5s",
+    "max_response_bytes": 2097152,
+    "mutation_enabled": true,
+    "mutation_mode": "",
+    "mutation_modes": [
+      "header_folding",
+      "chunk_extensions",
+      "case_mixing",
+      "boundary_shift",
+      "ows_before_colon",
+      "ows_in_value",
+      "conflicting_framing",
+      "chunk_boundary",
+      "te_tab",
+      "te_xchunked",
+      "cl_leading_zero"
+    ]
+  },
+  "scope": {
+    "enabled": true,
+    "allow_hosts": [
+      "127.0.0.1"
+    ],
+    "allow_cidrs": [],
+    "allow_ports": [
+      18101,
+      18102,
+      18103,
+      18104,
+      18105,
+      18106,
+      18107,
+      18108,
+      18109,
+      18110,
+      18111,
+      18112,
+      18113,
+      18114,
+      18115,
+      18116
+    ],
+    "allow_private": true,
+    "deny_cidrs": [],
+    "resolve_locally": true,
+    "dns_cache_ttl": "5m",
+    "dns_timeout": "3s"
+  },
+  "rate_limit": {
+    "global_rps": 5000,
+    "global_burst": 1,
+    "per_host_min_interval": "1ms"
+  },
+  "safety": {
+    "enabled": false
+  },
+  "audit": {
+    "enabled": true,
+    "path": "/tmp/http-garden-adaptive/audit.jsonl"
+  },
+  "online_learning": false,
+  "log_level": "warn"
+}

@@ -297,7 +297,17 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 			}
 			// Simple differential signal: status change or large TTFB residual gap.
 			if cleanResp != nil && cleanResp.Status != mutResp.Status {
-				e.addFinding(Finding{Kind: "differential_status", Confidence: ConfidenceMedium, Detail: fmt.Sprintf("mutation=%s clean=%d mutated=%d", mutationName, cleanResp.Status, mutResp.Status), Response: mutResp.Seq})
+				detail := fmt.Sprintf("mutation=%s clean=%d mutated=%d", mutationName, cleanResp.Status, mutResp.Status)
+				duplicate := false
+				for _, existing := range e.res.Findings {
+					if existing.Kind == "differential_status" && strings.HasPrefix(existing.Detail, "mutation="+mutationName+" ") {
+						duplicate = true
+						break
+					}
+				}
+				if !duplicate {
+					e.addFinding(Finding{Kind: "differential_status", Confidence: ConfidenceMedium, Detail: detail, Response: mutResp.Seq})
+				}
 			}
 			if cleanResp != nil {
 				bdmDelta := omnislash.BDMScore([]byte(mutResp.Body)) - omnislash.BDMScore([]byte(cleanResp.Body))

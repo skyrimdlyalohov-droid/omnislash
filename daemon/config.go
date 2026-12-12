@@ -414,9 +414,28 @@ type JobConfig struct {
 	// same pinned session; 400/501 grammars are excluded. Opt-in because it
 	// adds one request per candidate.
 	CEGIS bool `json:"cegis,omitempty"`
+	// Iterations is the probe-internal iteration budget. For smuggle-chain it
+	// is the number of poison/victim chain attempts; differential-fuzz and
+	// gadget use it only when pairs/gadget_max_requests are not set. Attempts
+	// stays the outer scheduled retry count, so a deep probe run is not
+	// multiplied by the scheduler.
+	Iterations int `json:"iterations,omitempty"`
+	// CEGISMaxCandidates bounds the grammar verification budget. Zero keeps the
+	// synthesizer's conservative default.
+	CEGISMaxCandidates int `json:"cegis_max_candidates,omitempty"`
+	// CEGISOrder is the highest composition order (2 or 3). Zero keeps 3.
+	CEGISOrder int `json:"cegis_order,omitempty"`
 	// MPSPairWeights couples grammar classes for the CEGIS composition score.
 	// The offline trainer writes them; an operator job may override them.
 	MPSPairWeights map[string]float64 `json:"mps_pair_weights,omitempty"`
+
+	// SplitWrites emits the carrier payload as two pivot-aligned records and
+	// fits the Koopman DMD phase from the observed latency samples. DesyncPivot
+	// overrides the detected CL/TE boundary; BufferPhaseOmega seeds the reset
+	// frequency before the DMD fit is available.
+	SplitWrites      bool    `json:"split_writes,omitempty"`
+	DesyncPivot      int     `json:"desync_pivot,omitempty"`
+	BufferPhaseOmega float64 `json:"buffer_phase_omega,omitempty"`
 
 	// Differential-fuzz fields.
 	Mutations        []string           `json:"mutations"`
@@ -478,6 +497,10 @@ type JobConfig struct {
 
 	// Attempts is the number of probe runs inside one scheduled execution.
 	Attempts int `json:"attempts"`
+	// ProbeBudget is the absolute wall-clock budget for one probe execution.
+	// Zero keeps the 30s transport default. Deep lab campaigns with thousands
+	// of iterations set minutes so the safety clock does not cut the run.
+	ProbeBudget omnislash.Duration `json:"probe_budget,omitempty"`
 	// UntilSuccess stops retrying this job once it succeeds, and with
 	// exit_on_success stops the daemon.
 	UntilSuccess bool `json:"until_success"`
@@ -632,6 +655,27 @@ func (c *Config) Validate() error {
 		if j.Attempts < 0 {
 			return fmt.Errorf("daemon: job %q: attempts must not be negative", j.Name)
 		}
+		if j.Iterations < 0 {
+			return fmt.Errorf("daemon: job %q: iterations must not be negative", j.Name)
+		}
+		if j.ProbeBudget.Std() < 0 {
+			return fmt.Errorf("daemon: job %q: probe_budget must not be negative", j.Name)
+		}
+		if j.CEGISMaxCandidates < 0 {
+			return fmt.Errorf("daemon: job %q: cegis_max_candidates must not be negative", j.Name)
+		}
+		if j.CEGISOrder != 0 && j.CEGISOrder != 2 && j.CEGISOrder != 3 {
+			return fmt.Errorf("daemon: job %q: cegis_order must be 2 or 3", j.Name)
+		}
+		if (j.SplitWrites || j.DesyncPivot != 0 || j.BufferPhaseOmega != 0) && j.Probe != "smuggle-chain" {
+			return fmt.Errorf("daemon: job %q: split_writes/desync_pivot/buffer_phase_omega require smuggle-chain", j.Name)
+		}
+		if j.DesyncPivot < 0 {
+			return fmt.Errorf("daemon: job %q: desync_pivot must not be negative", j.Name)
+		}
+		if j.BufferPhaseOmega < 0 {
+			return fmt.Errorf("daemon: job %q: buffer_phase_omega must not be negative", j.Name)
+		}
 		if j.Probe == "h2race" && j.tlsMode() != "h2" {
 			return fmt.Errorf("daemon: job %q: h2race requires tls=h2", j.Name)
 		}
@@ -759,6 +803,15 @@ func (j *JobConfig) attempts() int {
 	return 1
 }
 
+// probeIterations is the probe-internal budget. It is separate from attempts()
+// so a 2500-iteration chain run is not multiplied by 2500 scheduler retries.
+func (j *JobConfig) probeIterations() int {
+	if j.Iterations > 0 {
+		return j.Iterations
+	}
+	return j.attempts()
+}
+
 func (j *JobConfig) retryDelay() time.Duration {
 	if d := j.RetryDelay.Std(); d > 0 {
 		return d
@@ -786,5 +839,6 @@ func (j *JobConfig) target() (target Target, err error) {
 		Host:    j.Target.Host,
 		Path:    path,
 		Headers: append([]probe.Header(nil), j.Target.Headers...),
+		Budget:  j.ProbeBudget.Std(),
 	}, nil
 }

@@ -157,7 +157,7 @@ func (p *ExperienceProvider) RankTLS(profile TargetProfile, candidates []string)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return scores[out[i]] > scores[out[j]] })
 	if p.Online != nil {
-		out = p.Online.rank("tls", out, key.Host, key.TechStack)
+		out = p.Online.rank("tls", out, key.Host, key.TechStack, profile.Addr)
 	}
 	return out
 }
@@ -171,7 +171,7 @@ func (p *ExperienceProvider) RankMutations(profile TargetProfile, candidates []s
 	key := p.key(profile)
 	out = p.Store.RankMutations(key, out)
 	if p.Online != nil {
-		out = p.Online.rank("mutation", out, key.Host, key.TechStack)
+		out = p.Online.rank("mutation", out, key.Host, key.TechStack, profile.Addr)
 	}
 	return out
 }
@@ -862,7 +862,8 @@ func mutationModeOf(name string) probe.MutationMode {
 	// Rare framing modes are opt-in through config only; MutationAuto still
 	// never rotates into them.
 	case probe.MutationOWSBeforeColon, probe.MutationOWSInValue,
-		probe.MutationConflictingFraming, probe.MutationChunkBoundaryExt:
+		probe.MutationConflictingFraming, probe.MutationChunkBoundaryExt,
+		probe.MutationTETab, probe.MutationTEXChunked, probe.MutationCLLeadingZero:
 		return probe.MutationMode(name)
 	default:
 		return probe.MutationAuto

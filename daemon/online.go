@@ -36,6 +36,11 @@ type onlinePrior struct {
 	Beta           map[string]onlineCell
 	MPSPairWeights map[string]float64
 	NegativeCL     map[int]bool
+	// Pruned maps a target address to feature keys that the streaming loop has
+	// seen rejected with 400/501 at least three times without a parser change.
+	// The scheduler removes those branches from the next attempt's candidate
+	// list, so the budget goes to the surviving grammar/framing classes.
+	Pruned map[string]map[string]bool
 }
 
 type onlineWeightsFile struct {
@@ -47,7 +52,8 @@ type onlineWeightsFile struct {
 	Beta             map[string]onlineCell            `json:"beta"`
 	MPSPairWeights   map[string]float64               `json:"mps_pair_weights"`
 	Negative         struct {
-		CL []int `json:"cl"`
+		CL     []int               `json:"cl"`
+		Pruned map[string][]string `json:"pruned"`
 	} `json:"negative"`
 }
 
@@ -69,6 +75,7 @@ func loadOnlinePrior(path string) (*onlinePrior, error) {
 		Beta:           raw.Beta,
 		MPSPairWeights: raw.MPSPairWeights,
 		NegativeCL:     make(map[int]bool),
+		Pruned:         make(map[string]map[string]bool),
 	}
 	if p.ExactWeight <= 0 || p.ExactWeight > 1 {
 		p.ExactWeight = 0.8
@@ -78,6 +85,20 @@ func loadOnlinePrior(path string) (*onlinePrior, error) {
 	}
 	for _, cl := range raw.Negative.CL {
 		p.NegativeCL[cl] = true
+	}
+	for target, features := range raw.Negative.Pruned {
+		if len(features) == 0 {
+			continue
+		}
+		set := make(map[string]bool, len(features))
+		for _, feature := range features {
+			if feature != "" {
+				set[feature] = true
+			}
+		}
+		if len(set) > 0 {
+			p.Pruned[target] = set
+		}
 	}
 	return p, nil
 }
@@ -341,7 +362,10 @@ func stateKey(path string) (string, error) {
 
 // rank orders candidates by the freshly loaded weights. A feature with no
 // learned cell keeps the caller's order so an untried option is never starved.
-func (r *onlineRuntime) rank(prefix string, candidates []string, host, tech string) []string {
+// Features pruned for this exact target are removed from the candidate list;
+// if every candidate is pruned the original set is returned unchanged so a
+// stale negative file cannot silently disable a probe family.
+func (r *onlineRuntime) rank(prefix string, candidates []string, host, tech, addr string) []string {
 	if r == nil || len(candidates) < 2 {
 		return append([]string(nil), candidates...)
 	}
@@ -351,9 +375,20 @@ func (r *onlineRuntime) rank(prefix string, candidates []string, host, tech stri
 	if prior == nil {
 		return append([]string(nil), candidates...)
 	}
-	scores := make(map[string]float64, len(candidates))
-	evidence := false
+	pruned := prior.Pruned[strings.ToLower(strings.TrimSpace(addr))]
+	filtered := make([]string, 0, len(candidates))
 	for _, candidate := range candidates {
+		if pruned[prefix+":"+candidate] {
+			continue
+		}
+		filtered = append(filtered, candidate)
+	}
+	if len(filtered) == 0 {
+		return append([]string(nil), candidates...)
+	}
+	scores := make(map[string]float64, len(filtered))
+	evidence := false
+	for _, candidate := range filtered {
 		feature := prefix + ":" + candidate
 		score, ok := prior.score(feature, host, tech)
 		scores[candidate] = score
@@ -362,9 +397,9 @@ func (r *onlineRuntime) rank(prefix string, candidates []string, host, tech stri
 		}
 	}
 	if !evidence {
-		return append([]string(nil), candidates...)
+		return filtered
 	}
-	out := append([]string(nil), candidates...)
+	out := append([]string(nil), filtered...)
 	sort.SliceStable(out, func(i, j int) bool { return scores[out[i]] > scores[out[j]] })
 	return out
 }
