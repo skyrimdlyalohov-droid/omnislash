@@ -190,15 +190,16 @@ func (p *IDOREntropyProbe) ExecuteMulti(ctx context.Context, target Target, sour
 		threshold = 0.15
 	}
 
-	conn, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	defer run.Close()
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
-	_ = conn.Close()
+	e := run.Exec()
+	run.Close()
 
 	baselineReq := p.render(target, method, path, objectID, nil)
-	baseline, err := p.exchange(ctx, target, source, e, baselineReq)
+	baseline, err := p.exchange(run, e, baselineReq)
 	if err != nil && baseline == nil {
 		return e.finish(), err
 	}
@@ -212,7 +213,7 @@ func (p *IDOREntropyProbe) ExecuteMulti(ctx context.Context, target Target, sour
 		}
 		mutatedPath := strings.Replace(path, objectID, id, 1)
 		mutated := p.render(target, method, mutatedPath, id, nil)
-		resp, exchangeErr := p.exchange(ctx, target, source, e, mutated)
+		resp, exchangeErr := p.exchange(run, e, mutated)
 		if resp == nil {
 			if exchangeErr != nil {
 				e.addFinding(Finding{Kind: "idor_request_error", Confidence: ConfidenceLow, Detail: exchangeErr.Error()})
@@ -245,7 +246,7 @@ func (p *IDOREntropyProbe) ExecuteMulti(ctx context.Context, target Target, sour
 			privileged := injectMassFields([]byte(body), fields)
 			if !bytes.Equal(privileged, []byte(body)) {
 				privilegedReq := p.renderWithBody(target, method, path, privileged)
-				resp, exchangeErr := p.exchange(ctx, target, source, e, privilegedReq)
+				resp, exchangeErr := p.exchange(run, e, privilegedReq)
 				if resp != nil {
 					e.res.Math.Statuses = append(e.res.Math.Statuses, resp.Status)
 					_, _, mdl, jsd, _ := idEntropyDiff(baseline, resp)
@@ -264,13 +265,11 @@ func (p *IDOREntropyProbe) ExecuteMulti(ctx context.Context, target Target, sour
 	return e.finish(), nil
 }
 
-func (p *IDOREntropyProbe) exchange(ctx context.Context, target Target, source ConnSource, e *exec, payload []byte) (*Response, error) {
-	conn, err := source.Dial(ctx)
-	if err != nil {
+func (p *IDOREntropyProbe) exchange(run *ExchangeRun, e *exec, payload []byte) (*Response, error) {
+	if err := run.Reconnect(); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	e.attach(conn)
+	defer run.Close()
 	if err := e.write(payload); err != nil {
 		return nil, err
 	}
