@@ -61,7 +61,7 @@ type Verdict struct {
 	ResponseSeq   int        `json:"response_seq,omitempty"`
 	// PoCAllowed means the exact bytes are worth exporting even when the
 	// campaign objective is not met. ObjectiveMet is the only success gate.
-	PoCAllowed   bool `json:"poc_allowed,omitempty"`
+	PoCAllowed   bool `json:"poc_allowed"`
 	ReplayPassed bool `json:"replay_passed"`
 	ObjectiveMet bool `json:"objective_met"`
 }
