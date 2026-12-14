@@ -243,25 +243,18 @@ func (p *SmugglingProbe) ExecuteMulti(ctx context.Context, target Target, source
 		canaryPath = p.FollowUpPath
 	}
 
-	var conn net.Conn
+	ex := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	defer ex.Close()
+
 	var e *exec
 	var base *Response
 	var err error
-	// conn is reassigned for every stage and source.Dial can return a nil conn
-	// with an error. Closing the nil value in a deferred cleanup would panic
-	// and hide the real dial failure as a precision-loss engine fault.
-	defer func() {
-		if conn != nil {
-			_ = conn.Close()
-		}
-	}()
 
 	if variant != VariantH2Downgrade {
-		conn, err = source.Dial(ctx)
-		if err != nil {
+		if err := ex.Open(); err != nil {
 			return nil, fmt.Errorf("probe: dial for baseline: %w", err)
 		}
-		e = newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+		e = ex.Exec()
 		baseline, err := render(requestSpec{
 			Method: "GET",
 			Path:   orPath(p.BaselinePath),
@@ -283,21 +276,17 @@ func (p *SmugglingProbe) ExecuteMulti(ctx context.Context, target Target, source
 		}
 		// The payload and the victim must not share the baseline socket: a
 		// server that answered with Connection: close has discarded it.
-		_ = conn.Close()
-		conn = nil
-	}
-
-	conn, err = source.Dial(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("probe: dial for payload: %w", err)
-	}
-	if e == nil {
-		e = newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+		if err := ex.Reconnect(); err != nil {
+			return nil, fmt.Errorf("probe: dial for payload: %w", err)
+		}
 	} else {
-		e.attach(conn)
+		if err := ex.Open(); err != nil {
+			return nil, fmt.Errorf("probe: dial for payload: %w", err)
+		}
+		e = ex.Exec()
 	}
 	if variant == VariantH2Downgrade {
-		if err := checkH2Downgrade(conn); err != nil {
+		if err := checkH2Downgrade(ex.conn); err != nil {
 			return e.finish(), err
 		}
 	}
@@ -322,12 +311,9 @@ func (p *SmugglingProbe) ExecuteMulti(ctx context.Context, target Target, source
 		return e.finish(), nil
 	}
 
-	_ = conn.Close()
-	conn, err = source.Dial(ctx)
-	if err != nil {
+	if err := ex.Reconnect(); err != nil {
 		return e.finish(), fmt.Errorf("probe: dial for victim: %w", err)
 	}
-	e.attach(conn)
 
 	victim, err := render(requestSpec{
 		Method: "GET",
