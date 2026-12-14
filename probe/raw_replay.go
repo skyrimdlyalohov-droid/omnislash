@@ -48,7 +48,13 @@ func (p *RawReplayProbe) Execute(ctx context.Context, target Target, conn net.Co
 }
 
 func (p *RawReplayProbe) payload() ([]byte, error) {
-	if s := strings.TrimSpace(p.RawPayloadB64); s != "" {
+	return decodeRawPayload(p.RawPayloadB64, p.RawPayloadHex)
+}
+
+// decodeRawPayload is the single decoder for the raw payload contract shared
+// by raw-replay and the smuggle-chain carrier override.
+func decodeRawPayload(rawB64, rawHex string) ([]byte, error) {
+	if s := strings.TrimSpace(rawB64); s != "" {
 		b, err := base64.StdEncoding.DecodeString(s)
 		if err != nil {
 			b, err = base64.RawStdEncoding.DecodeString(s)
@@ -58,7 +64,7 @@ func (p *RawReplayProbe) payload() ([]byte, error) {
 		}
 		return b, nil
 	}
-	if s := strings.TrimSpace(p.RawPayloadHex); s != "" {
+	if s := strings.TrimSpace(rawHex); s != "" {
 		b, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
 		if err != nil {
 			return nil, fmt.Errorf("probe: invalid raw_payload_hex: %w", err)

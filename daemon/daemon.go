@@ -1706,6 +1706,8 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 		return &probe.SmuggleChainProbe{
 			Variant:            probe.SmuggleVariant(j.Variant),
 			CarrierMethod:      j.Method,
+			RawCarrierB64:      j.RawPayloadB64,
+			RawCarrierHex:      j.RawPayloadHex,
 			VictimMethod:       j.VictimMethod,
 			VictimPath:         j.VictimPath,
 			SmuggledMethod:     j.SmuggledMethod,

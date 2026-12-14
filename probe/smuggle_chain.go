@@ -37,6 +37,13 @@ type SmuggleChainProbe struct {
 	// keeps the historical POST; full-auto sets GET for a read-only carrier.
 	CarrierMethod string
 
+	// RawCarrierB64 and RawCarrierHex optionally supply the exact carrier
+	// request bytes. When present they replace the variant builder; victim
+	// rendering, the baseline shift oracle, confirmation and replay stay the
+	// same. This reuses the raw payload contract from RawReplayProbe.
+	RawCarrierB64 string
+	RawCarrierHex string
+
 	// VictimMethod defaults to POST: with the CL.TE prefix the back-end sees
 	// "G"+method, so POST becomes the GPOST marker.
 	VictimMethod string
@@ -195,7 +202,9 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	}
 	var payload []byte
 	var err error
-	if variant == VariantTECL {
+	if strings.TrimSpace(p.RawCarrierB64) != "" || strings.TrimSpace(p.RawCarrierHex) != "" {
+		payload, err = decodeRawPayload(p.RawCarrierB64, p.RawCarrierHex)
+	} else if variant == VariantTECL {
 		payload, err = p.buildTECL(target, canary)
 	} else {
 		payload, err = (&SmugglingProbe{

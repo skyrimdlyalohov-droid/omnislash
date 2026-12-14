@@ -461,7 +461,8 @@ type JobConfig struct {
 	GadgetThreshold   float64  `json:"gadget_structural_threshold,omitempty"`
 	AutoCaidoPush     *bool    `json:"auto_caido_push,omitempty"`
 
-	// Raw replay / universal key fields.
+	// Raw replay / universal key fields. For smuggle-chain the same fields
+	// supply the exact carrier request bytes instead of the built-in variant.
 	RawPayloadB64 string `json:"raw_payload_b64"`
 	RawPayloadHex string `json:"raw_payload_hex"`
 
