@@ -54,40 +54,31 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 		MaxHeader:       p.MaxHeader,
 		MaxBody:         p.MaxBody,
 	}
+	ex := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
 	var baseline *Response
 	if p.ExpectVictimShift && len(p.Victim) > 0 {
 		// One clean victim on a fresh connection is the replay baseline. A
 		// failed baseline is a transport result, not a confirmation.
 		var err error
-		baseline, err = helper.readVictim(ctx, source, target, bytes.Clone(p.Victim))
+		baseline, err = ex.OneShot(helper.Name()+"-baseline", bytes.Clone(p.Victim))
 		if err != nil {
 			return nil, fmt.Errorf("probe: replay baseline: %w", err)
 		}
 	}
-	conn, err := source.Dial(ctx)
-	if err != nil {
+	if err := ex.Open(); err != nil {
 		return nil, fmt.Errorf("probe: replay dial: %w", err)
 	}
-	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
-	defer func() {
-		if conn != nil {
-			_ = conn.Close()
-		}
-	}()
+	defer ex.Close()
+	e := ex.Exec()
 	shiftHits := 0
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return e.finish(), err
 		}
 		if attempt > 1 {
-			if conn != nil {
-				_ = conn.Close()
-			}
-			conn, err = source.Dial(ctx)
-			if err != nil {
+			if err := ex.Reconnect(); err != nil {
 				return e.finish(), fmt.Errorf("probe: replay dial (attempt %d): %w", attempt, err)
 			}
-			e.attach(conn)
 		}
 		if err := e.write(p.Carrier); err != nil {
 			return e.finish(), fmt.Errorf("probe: replay carrier write: %w", err)
@@ -116,14 +107,9 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 		}
 		if p.ExpectVictimShift && len(p.Victim) > 0 {
 			if !p.SameConn {
-				if conn != nil {
-					_ = conn.Close()
-				}
-				conn, err = source.Dial(ctx)
-				if err != nil {
+				if err := ex.Reconnect(); err != nil {
 					return e.finish(), fmt.Errorf("probe: replay victim dial: %w", err)
 				}
-				e.attach(conn)
 			}
 			if err := e.write(p.Victim); err != nil {
 				return e.finish(), fmt.Errorf("probe: replay victim write: %w", err)

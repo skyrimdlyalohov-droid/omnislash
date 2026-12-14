@@ -299,25 +299,18 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		splitDetail = fmt.Sprintf("pivot=%d omega=%.1frad/s", pivot, p.BufferPhaseOmega)
 	}
 
-	conn, err := source.Dial(ctx)
-	if err != nil {
+	ex := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if err := ex.Open(); err != nil {
 		return nil, fmt.Errorf("probe: dial for payload: %w", err)
 	}
-	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+	defer ex.Close()
+	e := ex.Exec()
 	if grammarMutation != "" {
 		// Feed the chosen grammar class to the same learning row that the
 		// audit writes. Only a confirmed (positive) synthesis is recorded; an
 		// unconfirmed class must not earn a prior.
 		e.res.Mutation = grammarMutation
 	}
-	// conn is reassigned between the payload and victim stages; a failed dial
-	// leaves it nil. Guard the deferred close so the real dial error is returned
-	// instead of a nil-pointer panic being recorded as precision loss.
-	defer func() {
-		if conn != nil {
-			_ = conn.Close()
-		}
-	}()
 	if calibrationDetail != "" {
 		addFindingOnce(e.res, Finding{Kind: "buffer_cap_calibrated", Confidence: ConfidenceLow, Detail: calibrationDetail})
 	}
@@ -334,7 +327,7 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	var baselineVictim *Response
 	shiftHits := 0
 	if p.SuccessContains == "" && !p.SplitWrites {
-		baselineVictim, _ = p.readVictim(ctx, source, target, victim)
+		baselineVictim, _ = ex.OneShot(p.Name()+"-baseline", victim)
 	}
 	// Payload-response latencies are the delay-embedding samples used to lock
 	// the second chunk to the anti-phase of the backend buffer reset.
@@ -349,12 +342,9 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			// must plant its prefix on a fresh client connection; writing the
 			// payload into the victim stream would test nothing and would
 			// corrupt any buffered response.
-			_ = conn.Close()
-			conn, err = source.Dial(ctx)
-			if err != nil {
+			if err := ex.Reconnect(); err != nil {
 				return e.finish(), fmt.Errorf("probe: dial for payload (attempt %d): %w", attempt, err)
 			}
-			e.attach(conn)
 		}
 		var writeErr error
 		if p.SplitWrites {
@@ -401,12 +391,9 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		// The desync is carried by the front-end's back-end connection, so the
 		// victim goes to a new client connection. Close the first socket first:
 		// keeping it open would only tie up a slot the front-end already closed.
-		_ = conn.Close()
-		conn, err = source.Dial(ctx)
-		if err != nil {
+		if err := ex.Reconnect(); err != nil {
 			return e.finish(), fmt.Errorf("probe: dial for victim (attempt %d): %w", attempt, err)
 		}
-		e.attach(conn)
 
 		if len(phaseSamples) >= 4 {
 			if fit, ok := FitBufferPhase(phaseSamples, idle); ok {
@@ -537,8 +524,6 @@ func (p *SmuggleChainProbe) renderVictim(target Target) ([]byte, error) {
 	})
 }
 
-// readVictim sends the control victim on a fresh connection. It reuses the
-// same rendered bytes and target headers as the poisoned victim.
 // firstExtraResponse returns the first complete non-informational response
 // left on the poison socket. A 1xx is interim, not evidence of a second request.
 func firstExtraResponse(responses []*Response) *Response {
@@ -548,26 +533,6 @@ func firstExtraResponse(responses []*Response) *Response {
 		}
 	}
 	return nil
-}
-
-func (p *SmuggleChainProbe) readVictim(ctx context.Context, source ConnSource, target Target, victim []byte) (*Response, error) {
-	if source == nil {
-		return nil, errors.New("probe: nil source")
-	}
-	conn, err := source.Dial(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	e := newExec(ctx, p.Name()+"-baseline", target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
-	if err := e.write(victim); err != nil {
-		return nil, err
-	}
-	resp, err := e.read()
-	if resp != nil {
-		resp.Seq = 1
-	}
-	return resp, err
 }
 
 // shiftOracle is the marker-free confirmation oracle. It reuses the existing

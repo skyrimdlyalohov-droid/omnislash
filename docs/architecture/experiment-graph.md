@@ -79,8 +79,9 @@ A high-confidence `parser_differential` is `poc_allowed=true`,
 
 These are still present and must be removed one edge at a time:
 
-1. `SmuggleChainProbe.ExecuteMulti` still dials poison/victim; move to
-   `Runner.Exchange`.
+1. Other probes and `OnlineGrammarOracle` still call `ConnSource.Dial` directly
+   (for example `probe/smuggling.go`, `probe/h2cl.go`, `probe/desync_pause.go`,
+   `probe/gadget_search.go`); move them to `Runner.Exchange`.
 2. `obfuscation.Rule*`, `probe.Mutator.Mutations` and `maybeCEGISMutate` are
    still three grammar catalogs.
 3. `smuggling.go:classify`, `runner.go` FSM and `daemon.go` still classify
