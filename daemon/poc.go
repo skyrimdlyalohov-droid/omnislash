@@ -31,6 +31,10 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 	if d.cfg.pocDir() == "" {
 		return
 	}
+	probe.AttachVerdict(res)
+	if res.Verdict == nil || !res.Verdict.PoCAllowed {
+		return
+	}
 	// Fail-closed scope check: block PoC export for targets outside the configured scope.
 	if j.Target.Host != "" && d.ui.Scope != nil && d.ui.Scope.Enabled() {
 		// Check target host against configured allow_hosts (fail-closed).
@@ -43,9 +47,23 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 	}
 	findings := significantPoCFindings(res)
 	if len(findings) == 0 {
-		return
+		confidence := res.Verdict.Confidence
+		if confidence == "" {
+			confidence = probe.ConfidenceHigh
+		}
+		findings = []poCFinding{{
+			finding: probe.Finding{
+				Kind:       res.Verdict.Kind,
+				Confidence: confidence,
+				Detail:     "verdict: " + res.Verdict.Kind,
+			},
+			score: 1,
+		}}
 	}
-	raw := probe.PoCRequest(res)
+	raw := res.Verdict.Carrier
+	if len(raw) == 0 {
+		raw = probe.PoCRequest(res)
+	}
 	if len(raw) == 0 {
 		if d.log != nil {
 			d.log.Warn("PoC export skipped: no exact request bytes", "job", j.Name)
@@ -70,22 +88,23 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 // verdict from this set is allowed to make a same-result combined_weak_shift
 // exportable; a medium timing-only verdict is never enough by itself.
 var poCStructuralKinds = map[string]bool{
-	"desync_confirmed":         true,
-	"wcd_cache_poisoned":       true,
-	"cache_poisoned":           true,
-	"idor_entropy_shift":       true,
-	"smuggle_confirmed":        true,
-	"h2_cl_confirmed":          true,
-	"h3_cl_desync":             true,
-	"h3_te_desync":             true,
-	"bell_queue_coupling":      true,
-	"bola":                     true,
-	"bfla":                     true,
-	"blind_403":                true,
-	"race_confirmed":           true,
-	"universal_key_confirmed":  true,
-	"upgrade_desync_confirmed": true,
-	"internal_acl_bypass":      true,
+	"desync_confirmed":           true,
+	"wcd_cache_poisoned":         true,
+	"cache_poisoned":             true,
+	"idor_entropy_shift":         true,
+	"smuggle_confirmed":          true,
+	"smuggled_response_observed": true,
+	"h2_cl_confirmed":            true,
+	"h3_cl_desync":               true,
+	"h3_te_desync":               true,
+	"bell_queue_coupling":        true,
+	"bola":                       true,
+	"bfla":                       true,
+	"blind_403":                  true,
+	"race_confirmed":             true,
+	"universal_key_confirmed":    true,
+	"upgrade_desync_confirmed":   true,
+	"internal_acl_bypass":        true,
 }
 
 func hasStructuralPoCContext(res *probe.Result) bool {
@@ -134,7 +153,7 @@ func significantPoCFindings(res *probe.Result) []poCFinding {
 		score := poCFindingScore(f)
 		switch f.Kind {
 		case "desync_confirmed", "wcd_cache_poisoned", "cache_poisoned", "idor_entropy_shift",
-			"smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync",
+			"smuggle_confirmed", "smuggled_response_observed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync",
 			"bell_queue_coupling", "bola", "bfla", "blind_403",
 			"race_confirmed", "universal_key_confirmed", "upgrade_desync_confirmed",
 			"internal_acl_bypass":
@@ -224,6 +243,8 @@ func poCShiftExplanation(kind string) string {
 	switch kind {
 	case "desync_confirmed":
 		return "frontend/backend framing disagreement: clean and mutated requests desynchronize the parser"
+	case "smuggled_response_observed":
+		return "backend processed an embedded request on the poison connection; this is self-smuggling/parser-differential evidence, not a cross-user victim shift"
 	case "wcd_cache_poisoned":
 		return "cache isolator retained the mutated response on a later clean request"
 	case "idor_entropy_shift":

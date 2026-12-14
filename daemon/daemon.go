@@ -909,6 +909,8 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
 		d.rememberUnkeyedHeaders(host, res)
 		res = d.confirmCrossExit(ctx, &attemptJob, target, res, err)
+		res = probe.RefreshVerdict(res)
+		d.replayVerdict(ctx, &attemptJob, res)
 		success := jobSucceeded(&attemptJob, res, err)
 		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
 		if auditErr := d.auditFailure(); auditErr != nil {
@@ -1297,34 +1299,13 @@ func jobSucceeded(j *JobConfig, res *probe.Result, err error) bool {
 	if err != nil || res == nil {
 		return false
 	}
-	if j.SuccessFinding != "" {
-		found := false
-		for _, f := range res.Findings {
-			if f.Kind == j.SuccessFinding {
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
+	probe.AttachVerdict(res)
+	if res.Verdict == nil {
+		return false
 	}
-	marker := strings.ToLower(strings.TrimSpace(j.SuccessContains))
-	if marker == "" {
-		return true
-	}
-	for _, r := range res.Responses {
-		if strings.Contains(strings.ToLower(r.Body), marker) ||
-			strings.Contains(strings.ToLower(r.Reason), marker) {
-			return true
-		}
-		for _, h := range r.Headers {
-			if strings.Contains(strings.ToLower(h.Value), marker) {
-				return true
-			}
-		}
-	}
-	return false
+	// Success is the campaign objective plus a byte-exact replay. Evidence-only
+	// findings (parser_differential, engine_fault, target_rejected) never pass.
+	return res.Verdict.ObjectiveMet && res.Verdict.ReplayPassed
 }
 
 // CaidoPushEvent is one successfully exported Replay tab. The daemon keeps a
@@ -1502,6 +1483,10 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		// lost between the PoC gate and the JSONL line.
 		rec.BizLogic = d.observeBizLogic(j, res)
 		rec.Findings = res.Findings
+		// Project legacy findings into the single Verdict contract after the
+		// math/bizlogic layers appended their findings, so the audit and the
+		// success gate see the same complete result.
+		probe.RefreshVerdict(res)
 		// The audit line is the only copy that leaves the process. Redact
 		// capsule credentials here; the in-memory Result keeps the real bytes
 		// for solvers, PoC files and the explicit local Caido push.
@@ -1536,6 +1521,7 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		}
 	}
 	fedBack := false
+	objective := res != nil && res.Verdict != nil && res.Verdict.ObjectiveMet && res.Verdict.ReplayPassed
 	if !proxyFailure && d.orchestrator != nil {
 		state, ok := parserStateOf(rec.ParserDivergence)
 		if !ok && rec.Outcome == string(OutcomeEngineFault) {
@@ -1546,6 +1532,11 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			// SyncOK carries the scalar status/NCD/Z evidence into RewardFor,
 			// so a 400 reject or a quiet redirect cannot be dropped silently.
 			state, ok = probe.ParserSyncOK, true
+		}
+		// Positive FSM rewards are reserved for a replayed objective. A parser
+		// differential or a timing lead stays evidence, not a confirmed anomaly.
+		if !objective && (state == probe.ParserFEClosedBEWaiting || state == probe.ParserTimingDesync) {
+			state = probe.ParserSyncOK
 		}
 		action := d.orchestrator.LastAction()
 		if ok && action.TLSFingerprint != "" && action.Mutation != "" {

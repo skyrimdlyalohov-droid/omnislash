@@ -127,6 +127,10 @@ type Result struct {
 	// request for a multivariate shift. It is only populated when the detector
 	// actually fires, so a quiet target does not grow the audit line.
 	RawPair *RawPair `json:"raw_pair,omitempty"`
+	// Verdict is the single machine-readable result of the experiment. It is
+	// populated by the adapter/controller; probes and daemon must treat only
+	// Confirmed=true as success.
+	Verdict *Verdict `json:"verdict,omitempty"`
 }
 
 // RawPair is the evidence a human needs to confirm a multivariate parser or

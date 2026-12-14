@@ -180,7 +180,7 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 			r.Dialer.RecordFailure(used, runErr)
 		}
 		if runErr == nil {
-			return out, nil
+			return AttachVerdict(out), nil
 		}
 		if attempt == retries || ctx.Err() != nil {
 			break
@@ -193,9 +193,9 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 		}
 	}
 	if errors.Is(runErr, util.ErrPrecisionLost) {
-		return out, fmt.Errorf("probe %s: %w", p.Name(), runErr)
+		return AttachVerdict(out), fmt.Errorf("probe %s: %w", p.Name(), runErr)
 	}
-	return out, runErr
+	return AttachVerdict(out), runErr
 }
 
 func isRetryableProxyFailure(res *Result, err error) bool {

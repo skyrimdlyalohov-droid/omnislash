@@ -191,13 +191,19 @@ def _record_features(record: Dict[str, Any]) -> Tuple[str, str, Dict[str, str], 
     outcome = outcome_label(record)
     if outcome:
         features[feature_key("outcome", outcome)] = "1"
-    label = 1.0 if record.get("success") is True and outcome == "Target Response" else 0.0
-    if any(str((f or {}).get("kind") or "") in {
-        "smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "cache_poisoned",
-        "bell_queue_coupling", "bola", "bfla", "blind_403",
-    } and str((f or {}).get("confidence") or "") == "high"
-           for f in (record.get("findings") or result.get("findings") or [])):
-        label = 1.0
+    verdict = result.get("verdict") if isinstance(result, dict) else None
+    if isinstance(verdict, dict):
+        # The daemon's objective gate is authoritative: a parser differential or
+        # a raw finding is not a confirmed success unless it was replayed.
+        label = 1.0 if verdict.get("objective_met") is True and verdict.get("replay_passed") is True else 0.0
+    else:
+        label = 1.0 if record.get("success") is True and outcome == "Target Response" else 0.0
+        if any(str((f or {}).get("kind") or "") in {
+            "smuggle_confirmed", "h2_cl_confirmed", "h3_cl_desync", "cache_poisoned",
+            "bell_queue_coupling", "bola", "bfla", "blind_403",
+        } and str((f or {}).get("confidence") or "") == "high"
+               for f in (record.get("findings") or result.get("findings") or [])):
+            label = 1.0
     return host, tech, features, label
 
 

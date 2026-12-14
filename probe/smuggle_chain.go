@@ -198,7 +198,15 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	if variant == VariantTECL {
 		payload, err = p.buildTECL(target, canary)
 	} else {
-		payload, err = (&SmugglingProbe{Variant: variant, Method: p.carrierMethod(), Canary: canary}).build(variant, target, "/")
+		payload, err = (&SmugglingProbe{
+			Variant:        variant,
+			Method:         p.carrierMethod(),
+			Canary:         canary,
+			SmuggledMethod: p.SmuggledMethod,
+			SmuggledPath:   p.SmuggledPath,
+			SmuggledHost:   p.SmuggledHost,
+			SmuggledBody:   p.SmuggledBody,
+		}).build(variant, target, "/")
 	}
 	if err != nil {
 		return nil, err
@@ -368,6 +376,18 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 				phaseSamples = append(phaseSamples, float64(latency.Microseconds())/1000.0)
 			}
 		}
+		// A front-end that forwards CL+TE can leave the backend's response to
+		// the embedded request on the same socket. Read every response before
+		// closing; the old single e.read() discarded this evidence.
+		poisonExtras := e.readUntilIdle(idle)
+		if extra := firstExtraResponse(poisonExtras); extra != nil {
+			addFindingOnce(e.res, Finding{
+				Kind:       "smuggled_response_observed",
+				Confidence: ConfidenceHigh,
+				Detail:     fmt.Sprintf("backend processed an embedded request on the poison connection (status=%d); victim is a separate client connection, so this is self-smuggling/parser-differential evidence, not a cross-user victim shift", extra.Status),
+				Response:   extra.Seq,
+			})
+		}
 
 		// The desync is carried by the front-end's back-end connection, so the
 		// victim goes to a new client connection. Close the first socket first:
@@ -403,8 +423,11 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 
 		if p.SuccessContains != "" {
 			// TE.CL often returns the smuggled response to the poison request
-			// itself; CL.TE delivers it to the victim socket. Check both.
-			for _, r := range append([]*Response{probeResp}, after...) {
+			// itself; CL.TE delivers it to the victim socket. Check the first
+			// poison response, every extra poison response and the victim.
+			poisonResponses := append([]*Response{probeResp}, poisonExtras...)
+			poisonResponses = append(poisonResponses, after...)
+			for _, r := range poisonResponses {
 				if r != nil && p.markerIn(r) {
 					p.confirmChain(e, payload, target, idle, variant,
 						fmt.Sprintf("response %d contained %q after a %s chain", r.Seq, p.SuccessContains, variant),
@@ -517,6 +540,17 @@ func (p *SmuggleChainProbe) renderVictim(target Target) ([]byte, error) {
 
 // readVictim sends the control victim on a fresh connection. It reuses the
 // same rendered bytes and target headers as the poisoned victim.
+// firstExtraResponse returns the first complete non-informational response
+// left on the poison socket. A 1xx is interim, not evidence of a second request.
+func firstExtraResponse(responses []*Response) *Response {
+	for _, r := range responses {
+		if r != nil && r.Status >= 200 {
+			return r
+		}
+	}
+	return nil
+}
+
 func (p *SmuggleChainProbe) readVictim(ctx context.Context, source ConnSource, target Target, victim []byte) (*Response, error) {
 	if source == nil {
 		return nil, errors.New("probe: nil source")
