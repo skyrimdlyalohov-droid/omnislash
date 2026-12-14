@@ -529,22 +529,12 @@ func (p *SmuggleChainProbe) buildTECL(target Target, canary string) ([]byte, err
 }
 
 func (p *SmuggleChainProbe) renderVictim(target Target) ([]byte, error) {
-	method := p.VictimMethod
-	if method == "" {
-		method = "POST"
-	}
-	path := p.VictimPath
-	if path == "" {
-		path = target.RequestPath()
-	}
-	headers := []rawhttp.Header{
-		{Key: "Host", Value: target.HostHeader()},
-		{Key: "User-Agent", Value: "omnislash-probe/1"},
-		{Key: "Content-Length", Value: "0"},
-		{Key: "Connection", Value: "keep-alive"},
-	}
-	headers = append(headers, p.stubbornVictimHeaders()...)
-	return render(requestSpec{Method: method, Path: path, Headers: headers})
+	return renderVictimRequest(target, victimSpec{
+		Method:            p.VictimMethod,
+		Path:              p.VictimPath,
+		ContentLengthZero: true,
+		ExtraHeaders:      p.stubbornVictimHeaders(),
+	})
 }
 
 // readVictim sends the control victim on a fresh connection. It reuses the

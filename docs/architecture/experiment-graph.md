@@ -79,14 +79,13 @@ A high-confidence `parser_differential` is `poc_allowed=true`,
 
 These are still present and must be removed one edge at a time:
 
-1. `cegis_online.victimRequest` duplicates `smuggle_chain.renderVictim`.
-2. `SmuggleChainProbe.ExecuteMulti` still dials poison/victim; move to
+1. `SmuggleChainProbe.ExecuteMulti` still dials poison/victim; move to
    `Runner.Exchange`.
-3. `obfuscation.Rule*`, `probe.Mutator.Mutations` and `maybeCEGISMutate` are
+2. `obfuscation.Rule*`, `probe.Mutator.Mutations` and `maybeCEGISMutate` are
    still three grammar catalogs.
-4. `smuggling.go:classify`, `runner.go` FSM and `daemon.go` still classify
+3. `smuggling.go:classify`, `runner.go` FSM and `daemon.go` still classify
    edge/engine faults independently.
-5. `full_auto`/`matrix_scheduler` remain parallel orchestrators; they must call
+4. `full_auto`/`matrix_scheduler` remain parallel orchestrators; they must call
    `daemon.execute` as the single plan executor.
 
 ## Step 8 feedback rule

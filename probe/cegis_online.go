@@ -185,16 +185,16 @@ func (o *OnlineGrammarOracle) controlRequest(withCanary bool) ([]byte, error) {
 }
 
 func (o *OnlineGrammarOracle) victimRequest(withCanary bool) ([]byte, error) {
-	headers := []rawhttp.Header{
-		{Key: "Host", Value: o.Target.HostHeader()},
-		{Key: "User-Agent", Value: "omnislash-probe/1"},
-		{Key: "Accept", Value: "*/*"},
-		{Key: "Connection", Value: "keep-alive"},
-	}
+	var extra []rawhttp.Header
 	if withCanary && o.canary != "" {
-		headers = append(headers, rawhttp.Header{Key: "X-Omni-Cegis", Value: o.canary})
+		extra = append(extra, rawhttp.Header{Key: "X-Omni-Cegis", Value: o.canary})
 	}
-	return render(requestSpec{Method: "GET", Path: o.Target.RequestPath(), Headers: headers})
+	return renderVictimRequest(o.Target, victimSpec{
+		Method:       "GET",
+		Path:         o.Target.RequestPath(),
+		Accept:       "*/*",
+		ExtraHeaders: extra,
+	})
 }
 
 func (o *OnlineGrammarOracle) measureCandidate(ctx context.Context, candidate []byte, withVictimCanary bool) (*oracleObservation, []*oracleObservation, error) {
