@@ -346,6 +346,10 @@ type TargetConfig struct {
 	// bizlogic loader fills them from the authorized capsule; they are never
 	// written to the audit log.
 	Headers []probe.Header `json:"headers,omitempty"`
+	// SafePOSTBody carries the pre-approved read-only body for POST framing
+	// mutations on paths listed in safe_post_paths. It is never inferred from
+	// untrusted input.
+	SafePOSTBody string `json:"safe_post_body,omitempty"`
 }
 
 // JobConfig declares one automated probe.
@@ -511,6 +515,11 @@ type JobConfig struct {
 	Idle        omnislash.Duration `json:"idle"`
 	RetryDelay  omnislash.Duration `json:"retry_delay"`
 	VictimDelay omnislash.Duration `json:"victim_delay"`
+
+	// skipLearning marks a job whose variant/mutation was already chosen by
+	// an orchestrator (full-auto). execute still owns buildProbe, transport,
+	// verdict and recording, but must not run a second ranking/action pass.
+	skipLearning bool
 }
 
 // LoadConfig reads path and resolves relative file paths against its directory.
@@ -836,10 +845,11 @@ func (j *JobConfig) target() (target Target, err error) {
 		path = j.Target.Path
 	}
 	return Target{
-		Addr:    j.Target.Addr,
-		Host:    j.Target.Host,
-		Path:    path,
-		Headers: append([]probe.Header(nil), j.Target.Headers...),
-		Budget:  j.ProbeBudget.Std(),
+		Addr:         j.Target.Addr,
+		Host:         j.Target.Host,
+		Path:         path,
+		Headers:      append([]probe.Header(nil), j.Target.Headers...),
+		SafePOSTBody: j.Target.SafePOSTBody,
+		Budget:       j.ProbeBudget.Std(),
 	}, nil
 }

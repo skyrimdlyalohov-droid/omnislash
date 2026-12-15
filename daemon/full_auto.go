@@ -602,8 +602,8 @@ func (run *fullAutoRun) recon(ctx context.Context) error {
 		for sample := 0; sample < run.cfg.BaselineSamples; sample++ {
 			t := run.target
 			t.Path = path
-			p := &fullAutoReconProbe{Path: path, Timeout: run.cfg.Timeout.Std()}
-			res, err := run.runOnceReliable(ctx, t, p)
+			job := run.reconJob(t, path)
+			res, err := run.runOnceReliable(ctx, job, "fullauto/recon")
 			run.collectEvidence("recon/"+path, res)
 			run.writeEvent(run.eventFor(StateRecon, "recon", AttackAction{}, res, err))
 			if err != nil {
@@ -652,7 +652,7 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 	if err != nil {
 		return run.result(StateBlocked, "orchestrator refused differential-fuzz: "+err.Error()), err
 	}
-	fuzz := run.fuzzProbe(action)
+	fuzz := run.job("differential-fuzz", action)
 	res, err := run.probe(ctx, "differential-fuzz", fuzz, action)
 	if err != nil {
 		return run.result(run.stateForError(err), err.Error()), err
@@ -692,13 +692,7 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 		if err != nil {
 			return run.result(StateBlocked, "orchestrator refused smuggle: "+err.Error()), err
 		}
-		smuggle := &probe.SmugglingProbe{
-			Variant:      probe.SmuggleVariant(variant),
-			Method:       "GET",
-			Timeout:      run.cfg.Timeout.Std(),
-			Idle:         run.cfg.Idle.Std(),
-			BaselinePath: run.target.Path,
-		}
+		smuggle := run.job("smuggle", action)
 		res, err = run.probe(ctx, "smuggle", smuggle, action)
 		if err != nil {
 			return run.result(run.stateForError(err), err.Error()), err
@@ -722,19 +716,9 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 // gadgetStage runs one binary-search gadget job through the same pinned
 // session and audit path as every other safe-pipeline probe.
 func (run *fullAutoRun) gadgetStage(ctx context.Context, mode probe.GadgetMode, action AttackAction) (*probe.Result, error) {
-	headers := append([]string(nil), run.cfg.GadgetHeaders...)
-	if len(headers) == 0 {
-		headers = append([]string(nil), probe.DefaultGadgetHeaders...)
-	}
-	p := &probe.GadgetProbe{
-		Mode:        mode,
-		Headers:     headers,
-		BatchSize:   run.cfg.GadgetBatchSize,
-		MaxRequests: run.cfg.GadgetMaxRequests,
-		Timeout:     run.cfg.Timeout.Std(),
-		Idle:        run.cfg.Idle.Std(),
-	}
-	return run.probe(ctx, "gadget", p, action)
+	job := run.job("gadget", action)
+	job.GadgetMode = string(mode)
+	return run.probe(ctx, "gadget", job, action)
 }
 
 // confirmedGadgetFinding prefers a verified cache entry over a plain
@@ -754,14 +738,8 @@ func confirmedGadgetFinding(res *probe.Result) (probe.Finding, bool) {
 	return probe.Finding{}, false
 }
 
-func (run *fullAutoRun) probe(ctx context.Context, name string, p probe.Probe, action AttackAction) (*probe.Result, error) {
-	run.attempts++
-	res, err := run.runOnceReliable(ctx, run.target, p)
-	job := run.job(name, action)
-	success := err == nil && res != nil && len(res.Responses) > 0
-	run.d.recordAttempt(job, action.Attempt, res, err, success, explorationRoll{})
-	run.d.maybeExportPoC(job, res)
-	run.d.maybeAutoPushCaido(ctx, job, res)
+func (run *fullAutoRun) probe(ctx context.Context, name string, job *JobConfig, action AttackAction) (*probe.Result, error) {
+	res, err := run.runOnceReliable(ctx, job, name)
 	run.collectEvidence(name, res)
 	run.writeEvent(run.eventFor(StateAttack, name, action, res, err))
 	if err != nil {
@@ -820,9 +798,9 @@ func (run *fullAutoRun) finishFinding(ctx context.Context, finding probe.Finding
 	return out, nil
 }
 
-// fuzzProbe is the single construction point for the full-auto differential
-// probe. Full-auto runs this probe directly rather than through the daemon job
-// builder, so every tuned knob must be copied here as well.
+// fuzzProbe keeps the tuned full-auto differential probe fields in one place
+// for callers and tests. Production execution goes through daemon.execute,
+// which builds the same probe from the full-auto JobConfig.
 func (run *fullAutoRun) fuzzProbe(action AttackAction) *probe.DifferentialFuzzProbe {
 	return &probe.DifferentialFuzzProbe{
 		Mutations:    []string{action.Mutation},
@@ -833,11 +811,12 @@ func (run *fullAutoRun) fuzzProbe(action AttackAction) *probe.DifferentialFuzzPr
 	}
 }
 
-func (run *fullAutoRun) runOnce(ctx context.Context, target Target, p probe.Probe) (*probe.Result, error) {
+func (run *fullAutoRun) runOnce(ctx context.Context, job *JobConfig) (*probe.Result, error) {
 	if err := run.rt.limiter.wait(ctx); err != nil {
 		return nil, err
 	}
-	return run.d.exec.Run(ctx, target, p, run.cfg.TLS)
+	out := run.d.execute(ctx, job)
+	return out.Result, out.Err
 }
 
 // fullAutoTransportError separates upstream/path failures from target
@@ -877,7 +856,7 @@ func fullAutoTransportError(err error) bool {
 // runOnceReliable retries transport failures through the shared proxy pool.
 // Every retry still goes through runOnce, so scope, pacing, TLS pinning and
 // the audit path are unchanged; only a different pooled node may be selected.
-func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p probe.Probe) (*probe.Result, error) {
+func (run *fullAutoRun) runOnceReliable(ctx context.Context, job *JobConfig, label string) (*probe.Result, error) {
 	retries := run.cfg.TransportRetries
 	if retries < 0 {
 		retries = 0
@@ -895,12 +874,12 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p pr
 			}
 		}
 		run.attempts++
-		res, err := run.runOnce(ctx, target, p)
+		res, err := run.runOnce(ctx, job)
 		if err == nil && res != nil && len(res.Responses) > 0 {
 			return res, nil
 		}
 		if err == nil {
-			err = fmt.Errorf("full-auto: %s returned no response", p.Name())
+			err = fmt.Errorf("full-auto: %s returned no response", label)
 		}
 		lastErr = err
 		if !fullAutoTransportError(err) {
@@ -916,26 +895,38 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, target Target, p pr
 		}
 		if run.d.log != nil && attempt < retries {
 			run.d.log.Warn("full-auto transport failure, retrying on pooled proxy",
-				"probe", p.Name(), "attempt", attempt+1, "error", err)
+				"probe", label, "attempt", attempt+1, "error", err)
 		}
 	}
 	return nil, fmt.Errorf("%w: %s failed after %d attempts: %v",
-		ErrFullAutoTransport, p.Name(), retries+1, lastErr)
+		ErrFullAutoTransport, label, retries+1, lastErr)
 }
 
+// job describes one full-auto probe for daemon.execute. The action was already
+// chosen by the full-auto orchestrator, so skipLearning prevents execute from
+// taking a second ranking/action decision.
 func (run *fullAutoRun) job(name string, action AttackAction) *JobConfig {
 	j := &JobConfig{
-		Name:         "full-auto/" + name,
-		Target:       TargetConfig{Addr: run.target.Addr, Host: run.target.Host, Path: run.target.Path, Headers: append([]probe.Header(nil), run.target.Headers...)},
+		Name: "full-auto/" + name,
+		Target: TargetConfig{
+			Addr:         run.target.Addr,
+			Host:         run.target.Host,
+			Path:         run.target.Path,
+			Headers:      append([]probe.Header(nil), run.target.Headers...),
+			SafePOSTBody: run.target.SafePOSTBody,
+		},
+		Path:         run.target.Path,
 		Probe:        name,
 		TLS:          run.cfg.TLS,
 		Variant:      action.Variant,
 		Method:       "GET",
+		Attempts:     1,
 		Timeout:      run.cfg.Timeout,
 		Idle:         run.cfg.Idle,
 		TechStack:    append([]string(nil), run.cfg.TechStack...),
 		Pairs:        run.cfg.Pairs,
 		JitterMaxIQR: run.cfg.JitterMaxIQR,
+		skipLearning: true,
 	}
 	if name == "differential-fuzz" {
 		j.Mutations = []string{action.Mutation}
@@ -949,6 +940,31 @@ func (run *fullAutoRun) job(name string, action AttackAction) *JobConfig {
 	autoPush := run.cfg.AutoCaidoPush
 	j.AutoCaidoPush = &autoPush
 	return j
+}
+
+// reconJob describes one GET-only recon sample for daemon.execute.
+func (run *fullAutoRun) reconJob(target Target, path string) *JobConfig {
+	if path == "" {
+		path = "/"
+	}
+	return &JobConfig{
+		Name: "full-auto/recon",
+		Target: TargetConfig{
+			Addr:         target.Addr,
+			Host:         target.Host,
+			Path:         path,
+			Headers:      append([]probe.Header(nil), target.Headers...),
+			SafePOSTBody: target.SafePOSTBody,
+		},
+		Path:         path,
+		Probe:        "fullauto/recon",
+		TLS:          run.cfg.TLS,
+		Method:       "GET",
+		Attempts:     1,
+		Timeout:      run.cfg.Timeout,
+		Idle:         run.cfg.Idle,
+		skipLearning: true,
+	}
 }
 
 func (run *fullAutoRun) checkStatus(status int) error {
@@ -1079,8 +1095,8 @@ func (run *fullAutoRun) deceptionRequest(ctx context.Context, rawURL string) (*h
 	if t.Path == "" {
 		t.Path = "/"
 	}
-	p := &fullAutoReconProbe{Path: t.Path, Timeout: run.cfg.Timeout.Std()}
-	res, err := run.runOnceReliable(ctx, t, p)
+	job := run.reconJob(t, t.Path)
+	res, err := run.runOnceReliable(ctx, job, "fullauto/recon")
 	run.writeEvent(run.eventFor(StateRecon, "deception-baseline", AttackAction{}, res, err))
 	if err != nil {
 		return nil, 0, err

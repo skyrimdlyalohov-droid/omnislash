@@ -894,7 +894,10 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		}
 		// One epsilon decision for the whole attempt: all ranking stages either
 		// explore or exploit. It is taken before any probe bytes are written.
-		roll := d.exploration()
+		var roll explorationRoll
+		if !j.skipLearning {
+			roll = d.exploration()
+		}
 		// Learning changes the *attempt*, not the declared job: the original
 		// config stays as the operator wrote it, while each attempt uses the
 		// currently best-ranked variant or mutation.
@@ -1154,6 +1157,9 @@ func (d *Daemon) applyLearning(j *JobConfig) JobConfig {
 // reproduce the exact declared experiment from the JSON file.
 func (d *Daemon) applyLearningWithRoll(j *JobConfig, roll explorationRoll) JobConfig {
 	c := *j
+	if c.skipLearning {
+		return c
+	}
 	if d == nil || d.learning == nil || !d.cfg.IsLearningEnabled() {
 		return c
 	}
@@ -1703,6 +1709,18 @@ func buildProbe(j *JobConfig) (probe.Probe, error) {
 	timeout := j.Timeout.Std()
 	idle := j.Idle.Std()
 	switch j.Probe {
+	case "fullauto/recon":
+		path := j.Path
+		if path == "" {
+			path = j.Target.Path
+		}
+		if path == "" {
+			path = "/"
+		}
+		return &fullAutoReconProbe{
+			Path:    path,
+			Timeout: timeout,
+		}, nil
 	case "smuggle-chain":
 		return &probe.SmuggleChainProbe{
 			Variant:            probe.SmuggleVariant(j.Variant),
