@@ -81,23 +81,25 @@ func jitterSettings() ([]http2.Setting, []http2.Setting) {
 	return first, second
 }
 
-func (p *H2FlowDesyncProbe) dial(ctx context.Context, source ConnSource) (net.Conn, error) {
+func (p *H2FlowDesyncProbe) dialMode() DialMode {
 	if p.AllowPlain {
-		return source.Dial(ctx)
+		return DialPlain
 	}
-	return dialH2(ctx, source)
+	return DialH2Rotate
 }
 
 func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, source ConnSource) (*Result, error) {
 	if target.Addr == "" || source == nil {
 		return nil, fmt.Errorf("probe: h2-flow-desync needs target and conn source")
 	}
-	conn0, err := p.dial(ctx, source)
-	if err != nil {
+	dialMode := p.dialMode()
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+	if err := run.OpenMode(dialMode); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-	_ = conn0.Close()
+	e := run.Exec()
+	run.Close()
+	defer run.Close()
 
 	authority := p.Authority
 	if authority == "" {
@@ -120,23 +122,23 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	// Baseline control TTFB samples.
 	controlTTFB := make([]float64, 0, 4)
 	for i := 0; i < 3; i++ {
-		conn, err := p.dial(ctx, source)
-		if err != nil {
+		derr := run.Do(dialMode, func(conn net.Conn) error {
+			ex := newExec(ctx, p.Name()+"/control", target, conn, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+			tun, err := newH2Tunnel(ex, authority, orInt64(p.MaxBody, defaultMaxBody))
+			if err != nil {
+				return nil
+			}
+			start := time.Now()
+			resp, _ := tun.do(ctx, "GET", path, idle)
+			if resp != nil {
+				controlTTFB = append(controlTTFB, float64(time.Since(start).Microseconds())/1000.0)
+				e.res.Responses = append(e.res.Responses, resp.response(len(e.res.Responses)+1))
+			}
+			return nil
+		})
+		if derr != nil {
 			break
 		}
-		ex := newExec(ctx, p.Name()+"/control", target, conn, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-		tun, err := newH2Tunnel(ex, authority, orInt64(p.MaxBody, defaultMaxBody))
-		if err != nil {
-			_ = conn.Close()
-			continue
-		}
-		start := time.Now()
-		resp, _ := tun.do(ctx, "GET", path, idle)
-		if resp != nil {
-			controlTTFB = append(controlTTFB, float64(time.Since(start).Microseconds())/1000.0)
-			e.res.Responses = append(e.res.Responses, resp.response(len(e.res.Responses)+1))
-		}
-		_ = conn.Close()
 	}
 	med := 50.0
 	if len(controlTTFB) > 0 {
@@ -153,20 +155,17 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	mutTTFB := make([]float64, 0, p.attempts())
 	confirmed := false
 	for attempt := 1; attempt <= p.attempts(); attempt++ {
-		conn, err := p.dial(ctx, source)
-		if err != nil {
+		if err := run.ReconnectMode(dialMode); err != nil {
 			e.addFinding(Finding{Kind: "dial_error", Confidence: ConfidenceLow, Detail: err.Error()})
 			continue
 		}
-		e.attach(conn)
 		tun, err := newH2Tunnel(e, authority, orInt64(p.MaxBody, defaultMaxBody))
 		if err != nil {
-			_ = conn.Close()
-			e.conn = nil
+			run.Close()
 			return e.finish(), err
 		}
 		start := time.Now()
-		resp, stallErr := p.runFlowCase(ctx, conn, e, tun, mode, authority, path, hold, idle)
+		resp, stallErr := p.runFlowCase(ctx, run.Conn(), e, tun, mode, authority, path, hold, idle)
 		ttfb := float64(time.Since(start).Microseconds()) / 1000.0
 		if resp != nil {
 			e.res.Responses = append(e.res.Responses, resp.response(len(e.res.Responses)+1))
@@ -180,8 +179,7 @@ func (p *H2FlowDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			mutTTFB = append(mutTTFB, ttfb)
 			e.addFinding(Finding{Kind: "h2_window_stall", Confidence: ConfidenceMedium, Detail: fmt.Sprintf("mode=%s stall/err=%v ttfb_ms=%.2f", mode, stallErr, ttfb)})
 		}
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 
 		if len(mutTTFB) > 0 {
 			delta := mutTTFB[len(mutTTFB)-1] - med
