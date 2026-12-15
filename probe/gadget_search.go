@@ -185,11 +185,12 @@ func (p *GadgetProbe) ExecuteMulti(ctx context.Context, target Target, source Co
 	if p.batchMode() {
 		return p.search(ctx, target, source, true)
 	}
-	conn, err := source.Dial(ctx)
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	conn, err := run.OpenConn(DialPlain)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
+	defer run.Close()
 	return p.executeSingle(ctx, target, conn)
 }
 
@@ -200,14 +201,16 @@ func (p *GadgetProbe) hadamardSearch(ctx context.Context, target Target, source 
 	if err != nil {
 		return nil, false, err
 	}
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if !ownsConns {
+		run.Borrow()
+	}
+	if err := run.Open(); err != nil {
 		return nil, false, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.Timeout, p.MaxHeader, p.MaxBody)
-	if ownsConns {
-		_ = conn0.Close()
-	}
+	e := run.Exec()
+	run.Close()
+	defer run.Close()
 	mux := NewHadamardCacheMux(candidates)
 	mux.Measurements = p.requestBudget()
 	mux.Threshold = p.structuralThreshold()
@@ -221,7 +224,7 @@ func (p *GadgetProbe) hadamardSearch(ctx context.Context, target Target, source 
 		for _, name := range headers {
 			requestHeaders = append(requestHeaders, rawhttp.Header{Key: name, Value: mux.Isolator})
 		}
-		resp, err := p.exchange(ctx, target, source, e, ownsConns, probePath, requestHeaders)
+		resp, err := p.exchange(ctx, target, run, e, ownsConns, probePath, requestHeaders)
 		if err != nil && resp == nil {
 			return nil, err
 		}
@@ -293,14 +296,16 @@ func (p *GadgetProbe) searchBinary(ctx context.Context, target Target, source Co
 	if err != nil {
 		return nil, err
 	}
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if !ownsConns {
+		run.Borrow()
+	}
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.Timeout, p.MaxHeader, p.MaxBody)
-	if ownsConns {
-		_ = conn0.Close() // attribution only; the real exchanges get fresh conns
-	}
+	e := run.Exec()
+	run.Close() // attribution only; the real exchanges get fresh conns
+	defer run.Close()
 
 	// In standalone mode the injected request and the control GET share one
 	// cache key: a unique cache-busted path. A clean GET to the original path
@@ -311,7 +316,7 @@ func (p *GadgetProbe) searchBinary(ctx context.Context, target Target, source Co
 	}
 
 	used := 0
-	baseline, err := p.exchange(ctx, target, source, e, ownsConns, probePath, p.baseHeaders(target, !ownsConns))
+	baseline, err := p.exchange(ctx, target, run, e, ownsConns, probePath, p.baseHeaders(target, !ownsConns))
 	used++
 	if err != nil && baseline == nil {
 		return e.finish(), err
@@ -339,7 +344,7 @@ func (p *GadgetProbe) searchBinary(ctx context.Context, target Target, source Co
 			continue
 		}
 
-		resp, changed, detail, canaries, sendErr := p.testGroup(ctx, target, source, e, ownsConns, probePath, baseline, group)
+		resp, changed, detail, canaries, sendErr := p.testGroup(ctx, target, run, e, ownsConns, probePath, baseline, group)
 		used++
 		if sendErr != nil {
 			e.addFinding(Finding{Kind: "gadget_request_error", Confidence: ConfidenceLow, Detail: sendErr.Error()})
@@ -385,7 +390,7 @@ func (p *GadgetProbe) searchBinary(ctx context.Context, target Target, source Co
 					Response:   resp.Seq,
 				})
 				found = true
-				if p.verifyCache(ctx, target, source, e, ownsConns, probePath, baseline, resp, canaries) {
+				if p.verifyCache(ctx, target, run, e, ownsConns, probePath, baseline, resp, canaries) {
 					used++
 				}
 				break
@@ -443,7 +448,7 @@ func (p *GadgetProbe) requestHeaders(target Target, names []string, reuse bool) 
 	return headers, canaries, nil
 }
 
-func (p *GadgetProbe) testGroup(ctx context.Context, target Target, source ConnSource, e *exec, ownsConns bool, path string, baseline *Response, names []string) (*Response, bool, string, []string, error) {
+func (p *GadgetProbe) testGroup(ctx context.Context, target Target, run *ExchangeRun, e *exec, ownsConns bool, path string, baseline *Response, names []string) (*Response, bool, string, []string, error) {
 	var lastErr error
 	for attempt := 0; attempt < p.attempts(); attempt++ {
 		if err := ctx.Err(); err != nil {
@@ -453,7 +458,7 @@ func (p *GadgetProbe) testGroup(ctx context.Context, target Target, source ConnS
 		if err != nil {
 			return nil, false, "", nil, err
 		}
-		resp, err := p.exchange(ctx, target, source, e, ownsConns, path, headers)
+		resp, err := p.exchange(ctx, target, run, e, ownsConns, path, headers)
 		if err != nil && resp == nil {
 			lastErr = err
 			continue
@@ -467,15 +472,13 @@ func (p *GadgetProbe) testGroup(ctx context.Context, target Target, source ConnS
 	return nil, false, "", nil, lastErr
 }
 
-func (p *GadgetProbe) exchange(ctx context.Context, target Target, source ConnSource, e *exec, ownsConns bool, path string, headers []rawhttp.Header) (*Response, error) {
-	conn, err := source.Dial(ctx)
-	if err != nil {
+func (p *GadgetProbe) exchange(ctx context.Context, target Target, run *ExchangeRun, e *exec, ownsConns bool, path string, headers []rawhttp.Header) (*Response, error) {
+	if err := run.Reconnect(); err != nil {
 		return nil, err
 	}
 	if ownsConns {
-		defer conn.Close()
+		defer run.Close()
 	}
-	e.attach(conn)
 	payload, err := render(requestSpec{Method: "GET", Path: path, Headers: headers})
 	if err != nil {
 		return nil, fmt.Errorf("probe: render gadget batch: %w", err)
@@ -619,13 +622,13 @@ func sameLocation(a, b *Response) bool {
 // key. It never adds mutated headers and always dials a fresh connection when
 // the caller owns conns, so a persisted poisoned entry is observed by a new
 // socket rather than by the request that created it.
-func (p *GadgetProbe) verifyCache(ctx context.Context, target Target, source ConnSource, e *exec, ownsConns bool, path string, baseline, reflected *Response, canaries []string) bool {
+func (p *GadgetProbe) verifyCache(ctx context.Context, target Target, run *ExchangeRun, e *exec, ownsConns bool, path string, baseline, reflected *Response, canaries []string) bool {
 	if used := len(e.res.Exchanges); used >= p.requestBudget() {
 		e.addFinding(Finding{Kind: "cache_check_skipped", Confidence: ConfidenceLow,
 			Detail: fmt.Sprintf("request budget %d exhausted before the clean control GET", p.requestBudget())})
 		return false
 	}
-	control, err := p.exchange(ctx, target, source, e, ownsConns, path, p.baseHeaders(target, false))
+	control, err := p.exchange(ctx, target, run, e, ownsConns, path, p.baseHeaders(target, false))
 	if err != nil && control == nil {
 		e.addFinding(Finding{Kind: "cache_check_error", Confidence: ConfidenceLow, Detail: err.Error()})
 		return true
