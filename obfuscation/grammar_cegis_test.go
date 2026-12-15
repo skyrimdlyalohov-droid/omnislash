@@ -13,7 +13,7 @@ const grammarBaseRequest = "POST /smuggle HTTP/1.1\r\n" +
 	"Content-Length: 5\r\n" +
 	"Transfer-Encoding: chunked\r\n" +
 	"\r\n" +
-	"5\r\nG\r\n\r\n0\r\n\r\n"
+	"5\r\nG\r\n\r\nG\r\n0\r\n\r\n"
 
 func TestGrammarRulesProduceByteExactMutations(t *testing.T) {
 	base := []byte(grammarBaseRequest)
@@ -21,13 +21,13 @@ func TestGrammarRulesProduceByteExactMutations(t *testing.T) {
 		rule GrammarRule
 		want string
 	}{
-		{RuleOWS, "Content-Length\t:\t5"},
-		{RuleObsFold, "Host:\r\n lab.test"},
+		{RuleOWS, "Transfer-Encoding\t:\tchunked"},
+		{RuleObsFold, "X-A:\r\n a"},
 		{RuleChunkExt, "5;x=1\r\n"},
 		{RuleTEMixedCase, "tRaNsFeR-eNcOdInG: chunked"},
-		{RuleHeaderReorder, "X-A: a\r\nHost: lab.test"},
-		{RuleUnpairedCR, "Content-Length: 5\r\r\n"},
-		{RuleCtlVTab, "Content-Length:\x0b5"},
+		{RuleHeaderReorder, "X-B: b\r\nX-A: a"},
+		{RuleUnpairedCR, "Transfer-Encoding: chunked\r\r\n"},
+		{RuleCtlVTab, "Transfer-Encoding:\x0bchunked"},
 	}
 	for _, tc := range cases {
 		got, ok := applyGrammarRule(base, tc.rule)
@@ -87,11 +87,11 @@ func TestGrammarCEGISRejects400And501Classes(t *testing.T) {
 func TestGrammarCEGISComposesByMPSWeightAndMinimizesOnSignal(t *testing.T) {
 	base := []byte(grammarBaseRequest)
 	weights := map[string]float64{
-		"ctl_vtab|ows":  5.0,
-		"chunk_ext|ows": 0.1,
+		"ctl_vtab|chunk_ext": 5.0,
+		"chunk_ext|ows":      0.1,
 	}
 	signal := func(_, candidate []byte) GrammarSignal {
-		if bytes.Contains(candidate, []byte("\t:")) && bytes.IndexByte(candidate, 0x0b) >= 0 {
+		if bytes.Contains(candidate, []byte(";x=1")) && bytes.IndexByte(candidate, 0x0b) >= 0 {
 			return GrammarSignal{W2Sq: 0.8, TDA: 0.1}
 		}
 		return GrammarSignal{}
@@ -107,8 +107,8 @@ func TestGrammarCEGISComposesByMPSWeightAndMinimizesOnSignal(t *testing.T) {
 	if !result.Positive || result.Signal.W2Sq != 0.8 {
 		t.Fatalf("signal = %+v positive=%v, want W2Sq 0.8", result.Signal, result.Positive)
 	}
-	if len(result.Rules) != 2 || result.Rules[0] != RuleOWS || result.Rules[1] != RuleCtlVTab {
-		t.Fatalf("composed rules = %v, want [ows ctl_vtab]", result.Rules)
+	if len(result.Rules) != 2 || result.Rules[0] != RuleChunkExt || result.Rules[1] != RuleCtlVTab {
+		t.Fatalf("composed rules = %v, want [chunk_ext ctl_vtab]", result.Rules)
 	}
 	if len(result.Minimized) == 0 {
 		t.Fatal("positive signal did not trigger ddmin")
@@ -120,8 +120,8 @@ func TestGrammarCEGISComposesByMPSWeightAndMinimizesOnSignal(t *testing.T) {
 	if !bytes.Contains(lower, []byte("content-length")) || !bytes.Contains(lower, []byte("transfer-encoding")) {
 		t.Fatalf("ddmin dropped the framing conflict: %q", result.Minimized)
 	}
-	if bytes.IndexByte(result.Minimized, 0x0b) < 0 {
-		t.Fatalf("ddmin dropped the composite marker: %q", result.Minimized)
+	if bytes.IndexByte(result.Minimized, 0x0b) < 0 || !bytes.Contains(result.Minimized, []byte(";x=1")) {
+		t.Fatalf("ddmin dropped a composite marker: %q", result.Minimized)
 	}
 }
 

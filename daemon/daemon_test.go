@@ -17,7 +17,7 @@ import (
 type fakeExec struct {
 	mu      sync.Mutex
 	calls   int
-	failFor int // number of leading calls that return no marker
+	failFor int // number of leading calls that end without a replayed objective
 	tls     []string
 }
 
@@ -35,13 +35,26 @@ func (f *fakeExec) Run(ctx context.Context, target probe.Target, p probe.Probe, 
 	if n > f.failFor {
 		body = `"Unrecognized method GPOST"`
 	}
-	return &probe.Result{
+	res := &probe.Result{
 		Probe:       p.Name(),
 		Target:      target.Addr,
 		Duration:    5 * time.Millisecond,
 		Attribution: probe.Attribution{Verified: false},
 		Responses:   []probe.Response{{Seq: 1, Status: 403, Body: body}},
-	}, nil
+	}
+	if n > f.failFor {
+		// Model a result after the replay gate: a high-confidence objective
+		// finding that the smuggling Judge promotes, plus ReplayPassed. The
+		// fake has no Carrier, so replayVerdict returns before dialing and the
+		// daemon's RefreshVerdict recomputes ObjectiveMet while preserving
+		// ReplayPassed.
+		res.Findings = []probe.Finding{{
+			Kind: "smuggle_confirmed", Confidence: probe.ConfidenceHigh,
+			Detail: "test replay confirmation", Response: 1,
+		}}
+		res.Verdict = &probe.Verdict{ReplayPassed: true}
+	}
+	return res, nil
 }
 
 func testConfig(jobs ...JobConfig) *Config {
@@ -62,7 +75,7 @@ func testJob() JobConfig {
 	}
 }
 
-func TestRunOnceRetriesUntilMarker(t *testing.T) {
+func TestRunOnceRetriesUntilReplay(t *testing.T) {
 	cfg := testConfig(testJob())
 	audit := &bytes.Buffer{}
 	exec := &fakeExec{failFor: 2}
@@ -75,7 +88,7 @@ func TestRunOnceRetriesUntilMarker(t *testing.T) {
 		t.Fatalf("outcomes = %+v, want one success", out)
 	}
 	if exec.calls != 3 {
-		t.Fatalf("calls = %d, want 3 (two misses then a hit)", exec.calls)
+		t.Fatalf("calls = %d, want 3 (two misses then a replay)", exec.calls)
 	}
 	lines := strings.Split(strings.TrimSpace(audit.String()), "\n")
 	if len(lines) != 3 {
@@ -91,19 +104,33 @@ func TestRunOnceRetriesUntilMarker(t *testing.T) {
 	if !strings.Contains(rec.Result.Responses[0].Body, "GPOST") {
 		t.Fatal("audit record lost the evidence body")
 	}
+	if rec.Result.Verdict == nil || !rec.Result.Verdict.ObjectiveMet ||
+		!rec.Result.Verdict.ReplayPassed || rec.Result.Verdict.FindingKind != "smuggle_confirmed" {
+		t.Fatalf("last record verdict = %+v, want replayed smuggle_confirmed objective", rec.Result.Verdict)
+	}
 }
 
-func TestRunOnceWithoutMarkerSucceedsOnCompletion(t *testing.T) {
+func TestRunOnceWithoutMarkerRequiresReplay(t *testing.T) {
 	job := testJob()
 	job.SuccessContains = ""
-	cfg := testConfig(job)
-	d, err := New(cfg, &fakeExec{}, nil, nil)
+	job.Attempts = 1
+
+	plain, err := New(testConfig(job), &fakeExec{failFor: 1}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := d.RunOnce(context.Background())
+	out := plain.RunOnce(context.Background())
+	if len(out) != 1 || out[0].Success {
+		t.Fatalf("outcomes = %+v, want failure without a replayed objective", out)
+	}
+
+	replayed, err := New(testConfig(job), &fakeExec{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out = replayed.RunOnce(context.Background())
 	if len(out) != 1 || !out[0].Success {
-		t.Fatalf("outcomes = %+v, want success by completion", out)
+		t.Fatalf("outcomes = %+v, want success with a replayed objective", out)
 	}
 }
 
@@ -222,35 +249,61 @@ func TestBuildProbeTypes(t *testing.T) {
 	}
 }
 
-func TestJobSucceededRequiresFinding(t *testing.T) {
-	j := &JobConfig{SuccessFinding: "cache_poisoned"}
-	nothing := &probe.Result{}
-	if jobSucceeded(j, nothing, nil) {
-		t.Fatal("a result without the required finding counted as success")
+func TestJobSucceededRequiresObjectiveAndReplay(t *testing.T) {
+	j := &JobConfig{}
+	if jobSucceeded(j, &probe.Result{}, nil) {
+		t.Fatal("an empty result counted as success")
 	}
-	hit := &probe.Result{Findings: []probe.Finding{{Kind: "cache_poisoned"}}}
-	if !jobSucceeded(j, hit, nil) {
-		t.Fatal("the required finding did not count as success")
+	findingOnly := &probe.Result{Findings: []probe.Finding{{
+		Kind: "smuggle_confirmed", Confidence: probe.ConfidenceHigh,
+	}}}
+	if jobSucceeded(j, findingOnly, nil) {
+		t.Fatal("a high finding without ReplayPassed counted as success")
+	}
+	objectiveNoReplay := &probe.Result{Verdict: &probe.Verdict{ObjectiveMet: true}}
+	if jobSucceeded(j, objectiveNoReplay, nil) {
+		t.Fatal("ObjectiveMet without ReplayPassed counted as success")
+	}
+	evidenceOnly := &probe.Result{
+		Findings: []probe.Finding{{Kind: "smuggled_response_observed", Confidence: probe.ConfidenceHigh}},
+		Verdict:  &probe.Verdict{ReplayPassed: true},
+	}
+	probe.RefreshVerdict(evidenceOnly)
+	if jobSucceeded(j, evidenceOnly, nil) {
+		t.Fatal("an evidence-only finding counted as an objective")
+	}
+	replayed := &probe.Result{
+		Findings: []probe.Finding{{Kind: "smuggle_confirmed", Confidence: probe.ConfidenceHigh}},
+		Verdict:  &probe.Verdict{ReplayPassed: true},
+	}
+	probe.RefreshVerdict(replayed)
+	if !jobSucceeded(j, replayed, nil) {
+		t.Fatal("a replayed objective finding did not count as success")
+	}
+	if jobSucceeded(j, replayed, errors.New("dial failed")) {
+		t.Fatal("an error must never count as success")
 	}
 	j.SuccessContains = "GPOST"
-	if jobSucceeded(j, hit, nil) {
-		t.Fatal("the marker was ignored when a finding was also required")
-	}
-	hit.Responses = []probe.Response{{Status: 403, Body: `"Unrecognized method GPOST"`}}
-	if !jobSucceeded(j, hit, nil) {
-		t.Fatal("finding plus marker should be required together")
+	if !jobSucceeded(j, replayed, nil) {
+		t.Fatal("success must not depend on a marker")
 	}
 }
 
-func TestJobSucceededIgnoresHeadersCase(t *testing.T) {
+func TestJobSucceededIgnoresMarker(t *testing.T) {
 	j := &JobConfig{SuccessContains: "unrecognized method gpost"}
 	res := &probe.Result{Responses: []probe.Response{{
 		Status: 403, Headers: []probe.Header{{Key: "X-Error", Value: "Unrecognized method GPOST"}},
 	}}}
-	if !jobSucceeded(j, res, nil) {
-		t.Fatal("marker in a header must count")
+	if jobSucceeded(j, res, nil) {
+		t.Fatal("a marker in a header without a replayed objective counted as success")
 	}
 	if jobSucceeded(j, nil, errors.New("dial failed")) {
 		t.Fatal("an error must never count as success")
+	}
+	res.Findings = []probe.Finding{{Kind: "smuggle_confirmed", Confidence: probe.ConfidenceHigh}}
+	res.Verdict = &probe.Verdict{ReplayPassed: true}
+	probe.RefreshVerdict(res)
+	if !jobSucceeded(j, res, nil) {
+		t.Fatal("a replayed objective must succeed independently of the marker")
 	}
 }

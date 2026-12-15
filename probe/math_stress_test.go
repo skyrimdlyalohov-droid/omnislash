@@ -360,10 +360,10 @@ func TestASTDDminCEGISStress(t *testing.T) {
 		t.Fatalf("ddmin broke the framing conflict: %q", rendered)
 	}
 
-	cegisBug := []byte("\x0b5") // RuleCtlVTab emits VT followed by '5'
+	cegisBug := []byte("\x0bchunked") // RuleCtlVTab emits VT before the TE value
 	base := []byte("POST /cegis-stress HTTP/1.1\r\nHost: lab.test\r\n" +
-		"X-OWS \t: \tvalue\r\nContent-Length: 5\r\n" +
-		"Transfer-Encoding: chunked\r\n\r\n5;x=1\r\nG\r\n\r\n0\r\n\r\n")
+		"X-OWS \t: \tvalue\r\nX-Noise: z\r\nContent-Length: 5\r\n" +
+		"Transfer-Encoding: chunked\r\n\r\n5;x=1\r\nG\r\n\r\nG\r\n0\r\n\r\n")
 	synth := &obfuscation.GrammarCEGISSynthesizer{
 		Base: base,
 		PairWeights: map[string]float64{

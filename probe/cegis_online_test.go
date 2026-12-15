@@ -76,12 +76,16 @@ func oracleResponse(status int, body string) []byte {
 }
 
 func TestOnlineGrammarOracleBaselineCandidateVictim(t *testing.T) {
+	candidate := []byte("GET /cegis HTTP/1.1\r\nHost: example.test\r\n" +
+		"User-Agent:\r\n probe\r\n\r\n")
 	src := &scriptedConnSource{handle: func(req []byte) []byte {
 		text := string(req)
 		switch {
 		case strings.Contains(text, "/cegis"):
 			return oracleResponse(400, "bad")
-		case strings.Contains(text, " :") || strings.Contains(text, "\t:"):
+		case strings.Contains(text, "\r\n "):
+			// The clean-mutation control folds the baseline's User-Agent
+			// header, so the front-end rejects it for the same reason.
 			return oracleResponse(400, "bad")
 		default:
 			return oracleResponse(200, "base")
@@ -95,8 +99,7 @@ func TestOnlineGrammarOracleBaselineCandidateVictim(t *testing.T) {
 		MaxBody:   4096,
 	}).RuleOracle(context.Background())
 
-	status, err := oracle([]byte("GET /cegis HTTP/1.1\r\nHost: example.test\r\n\r\n"),
-		[]obfuscation.GrammarRule{obfuscation.RuleOWS})
+	status, err := oracle(candidate, []obfuscation.GrammarRule{obfuscation.RuleObsFold})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,6 +108,12 @@ func TestOnlineGrammarOracleBaselineCandidateVictim(t *testing.T) {
 	}
 	if !src.saw("/cegis") {
 		t.Fatal("oracle never sent the candidate request")
+	}
+	if !src.saw("User-Agent:\r\n probe") {
+		t.Fatal("oracle never sent the obs-folded candidate")
+	}
+	if !src.saw("Connection: keep-alive") {
+		t.Fatal("oracle never sent the victim request")
 	}
 	if got := src.count(); got < 4 {
 		t.Fatalf("dials = %d, want baseline + canary + candidate/victim", got)
@@ -267,8 +276,8 @@ func TestSmuggleChainGrammarOraclesBuildsOnlineWhenEnabled(t *testing.T) {
 	p := &SmuggleChainProbe{OnlineCEGIS: true, Timeout: time.Second}
 	verdict, signal, rule := p.grammarOracles(context.Background(), src,
 		Target{Addr: "example.test:80", Host: "example.test"}, "")
-	if verdict != nil || signal != nil || rule == nil {
-		t.Fatalf("verdict=%v signal=%v rule=%v", verdict, signal, rule)
+	if verdict != nil || signal == nil || rule == nil {
+		t.Fatalf("verdict=%v signal=%v rule=%v, want online verdict/signal/rule oracles", verdict, signal, rule)
 	}
 }
 

@@ -1,6 +1,6 @@
 # Experiment dependency graph
 
-Status: Step 6–8 integration. This document is the source of truth for allowed
+Status: Step 6–9 integration. This document is the source of truth for allowed
 and forbidden dependency edges. Code must not reintroduce a second owner for a
 concern listed here.
 
@@ -32,7 +32,7 @@ cmd/omnislashd
 | confirmation | type-specific `Judge` (`probe/judges.go`: smuggling/H2/cache/race/IDOR/bizlogic) |
 | evidence / scope / severity / PoC / objective | `probe.Verdict` |
 | success | `daemon.jobSucceeded` -> `daemon.verdictReplayed` -> `ObjectiveMet && ReplayPassed` |
-| PoC export | `daemon.maybeExportPoC` -> `Verdict.PoCAllowed` |
+| PoC export | `daemon.maybeExportPoC` -> `Verdict.PoCAllowed`; the narrow conformal `ml_meta_anomaly` exception exports evidence without granting `PoCAllowed` |
 | replay | `SmuggleReplayProbe`/`RawReplayProbe` (H1 exact bytes) and typed two-run replay (`daemon.replayTyped`) |
 | reward / priors | `daemon.reward`, `online_loop.py`, `orchestrator` |
 | profile | `probe.Profiler` |
@@ -114,6 +114,35 @@ Completed; these edges must not regress:
 9. `daemon.execute` attaches a `plan_audit` object to every attempt record with
    the effective probe/variant/TLS and the reason the plan was selected
    (`declared`, `priors`, `exploration`, `orchestrator`).
+
+## Step 9 integration
+
+Completed; these edges and invariants must not regress:
+
+1. ddmin accumulation: `obfuscation.MinimizeASTPayload` returns the last
+   predicate-accepted AST, or the original input when no candidate is accepted,
+   and only removes removable auxiliary headers; Host, Content-Length,
+   Transfer-Encoding and the raw body remain pinned (`obfuscation/ddmin_ast.go`).
+2. Wire completeness: `readResponse` marks partial reads with `Truncated`;
+   `responseCompleteForShift` rejects missing/truncated/CL-short responses and
+   `shiftOracle` counts only complete responses toward an extra-response shift
+   (`probe/wire.go`, `probe/smuggle_chain.go`). A partial `Response` is never
+   compared as victim wire evidence.
+3. Conformal meta-ML PoC exception: `daemon.maybeExportPoC` may export an
+   `ml_meta_anomaly` finding when its score >= 0.5 and its detail carries the
+   `conformal=true` marker emitted by `upsertMetaMLFinding` from the conformal
+   calibration pass; when `PoCAllowed` is false, every exportable finding must
+   be `ml_meta_anomaly` (`daemon/poc.go`: `hasConformalPoCContext`,
+   `significantPoCFindings`, `conformalMetaMLOnly`). The `ml_meta_anomaly`
+   verdict shape keeps `PoCAllowed=false` and `ObjectiveMet=false`;
+   `RefreshVerdict` only preserves any existing `ReplayPassed` and never sets
+   it, and `replayVerdict` returns early because `PoCAllowed` is false. The
+   exception therefore grants no replay and does not change reward
+   (`daemon.verdictReplayed`) or the success predicate.
+4. Stale-test migration and the partial-response FP regression test keep the
+   Step 8 success/replay gate and the wire-completeness invariant covered;
+   `go test ./...` must stay green together with `go build ./...`,
+   `go vet ./...` and `go run ./cmd/archcheck .`.
 
 ## Step 8 feedback rule
 

@@ -19,12 +19,21 @@ func (e *orderExec) Run(_ context.Context, target probe.Target, _ probe.Probe, _
 	e.mu.Lock()
 	e.order = append(e.order, target.Addr)
 	e.mu.Unlock()
-	return &probe.Result{
+	// This executor tests prefix filtering and ordering, not the success gate.
+	// It returns the post-replay shape a real probe produces: an objective
+	// finding promoted by the Judge plus ReplayPassed, with no Carrier so the
+	// fake never dials a replay socket.
+	res := &probe.Result{
 		Probe:     "test",
 		Target:    target.Addr,
 		Duration:  time.Millisecond,
 		Responses: []probe.Response{{Seq: 1, Status: 200, Body: "OK"}},
-	}, nil
+		Findings: []probe.Finding{{
+			Kind: "smuggle_confirmed", Confidence: probe.ConfidenceHigh, Response: 1,
+		}},
+		Verdict: &probe.Verdict{ReplayPassed: true},
+	}
+	return res, nil
 }
 
 func prefixJob(name, addr string) JobConfig {

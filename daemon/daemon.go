@@ -1308,10 +1308,10 @@ func learningMeta(j *JobConfig, res *probe.Result) LearningMeta {
 	return meta
 }
 
-// jobSucceeded decides whether one probe run met the declared goal. With a
-// marker the check is exact: the marker must appear in a response body, header
-// or reason. Without a marker the job succeeds when the probe completed without
-// an error; the operator reads the evidence.
+// jobSucceeded decides whether one probe run met the declared goal. Success is
+// the replay-gated verdict from verdictReplayed (ObjectiveMet && ReplayPassed)
+// after AttachVerdict projects the findings. A marker in a response or a probe
+// that completed without a replayed objective never counts as success.
 func jobSucceeded(j *JobConfig, res *probe.Result, err error) bool {
 	if err != nil || res == nil {
 		return false

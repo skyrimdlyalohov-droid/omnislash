@@ -109,9 +109,11 @@ calls the same `Probe` implementations the library exposes.
 
 - One scheduled execution may contain several attempts; each attempt is a fresh
   pinned session and a fresh set of sockets.
-- Success is explicit. With `success_contains` the marker must appear in a
-  response body, header or reason. Without a marker the job counts as successful
-  when the probe completed; the evidence is still in the audit log.
+- Success is explicit and replay-gated: a job succeeds only when
+  `daemon.verdictReplayed` sees `Verdict.ObjectiveMet && Verdict.ReplayPassed`
+  for the attempt. `success_contains` is a marker input only for raw
+  universal-key replay; a marker in a response or a probe that merely
+  completed without a replayed objective never counts as success.
 - `exit_on_success` turns the daemon into a CI/lab command: it returns 0 only
   after a job reaches its declared goal.
 - The control endpoint is bound to `control_addr` and exposes only `/healthz`
