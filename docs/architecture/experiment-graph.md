@@ -85,9 +85,10 @@ Completed; these edges must not regress:
    `obfuscation/grammar_catalog.go` catalog.
 3. Edge/engine faults are classified by `probe/faults.go` for smuggling,
    `Runner` and `daemon`.
-4. `full_auto` and `matrix_scheduler` execute plans through `daemon.execute`
-   as the single plan executor; their orchestration only stages jobs and
-   schedules hosts.
+4. `full_auto` and `matrix_scheduler` execute `JobConfig` plans through
+   `daemon.execute` as the single plan executor; their orchestration only
+   stages jobs and schedules hosts. Matrix `Run` callbacks remain only for
+   generic dispatch/tests and must not become a second probe owner.
 
 ## Step 8 feedback rule
 
