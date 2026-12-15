@@ -927,6 +927,7 @@ func (run *fullAutoRun) job(name string, action AttackAction) *JobConfig {
 		Pairs:        run.cfg.Pairs,
 		JitterMaxIQR: run.cfg.JitterMaxIQR,
 		skipLearning: true,
+		auditAttempt: action.Attempt,
 	}
 	if name == "differential-fuzz" {
 		j.Mutations = []string{action.Mutation}

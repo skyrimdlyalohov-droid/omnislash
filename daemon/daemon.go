@@ -906,7 +906,7 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		d.inheritMPSCoupleWeights(&attemptJob)
 		p, err := buildProbe(&attemptJob)
 		if err != nil {
-			d.recordAttempt(&attemptJob, attempt, nil, err, false, roll)
+			d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), nil, err, false, roll)
 			return Outcome{Job: j.Name, Result: last, Err: err}
 		}
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
@@ -915,7 +915,7 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		res = probe.RefreshVerdict(res)
 		d.replayVerdict(ctx, &attemptJob, res)
 		success := jobSucceeded(&attemptJob, res, err)
-		d.recordAttempt(&attemptJob, attempt, res, err, success, roll)
+		d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), res, err, success, roll)
 		if auditErr := d.auditFailure(); auditErr != nil {
 			return Outcome{Job: j.Name, Result: res, Err: auditErr}
 		}
@@ -1401,6 +1401,13 @@ func (d *Daemon) auditFailure() error {
 		return nil
 	}
 	return fmt.Errorf("%w: %v", ErrAuditUnavailable, d.auditErr)
+}
+
+func (j *JobConfig) recordedAttempt(loop int) int {
+	if j != nil && j.auditAttempt > 0 {
+		return j.auditAttempt
+	}
+	return loop
 }
 
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {

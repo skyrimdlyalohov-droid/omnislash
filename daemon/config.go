@@ -520,6 +520,9 @@ type JobConfig struct {
 	// an orchestrator (full-auto). execute still owns buildProbe, transport,
 	// verdict and recording, but must not run a second ranking/action pass.
 	skipLearning bool
+	// auditAttempt preserves the orchestrator attempt label for jobs that
+	// bypass execute's attempts loop (full-auto). Zero keeps the loop number.
+	auditAttempt int
 }
 
 // LoadConfig reads path and resolves relative file paths against its directory.
