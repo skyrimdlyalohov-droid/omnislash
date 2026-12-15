@@ -155,6 +155,211 @@ scrape → admission (CONNECT + TLS + эхо N байт / проверка ко�
 5. **STOP-правило.** `429`/`503`/повторный `403` в окне — остановить прогон и анализировать.
 6. **Финальная верификация — ручная.** PoC проверяют реплеем в локальном инструменте.
 
+## Кейс: HTTP Garden — локальная мини-победа
+
+> **Короткая версия: весь HTTP Garden не пройден.** Это ограниченный,
+> воспроизводимый локальный результат: 15-звенная blind-подматрица (0
+> подтверждённых находок), отдельная 82-job кампания с **2 подтверждёнными
+> `high` / `cross-user` находками `smuggle_confirmed`** (`nginx_proxy → aiohttp`,
+> `squid → aiohttp`) и отдельный стенд `HAProxy → WEBrick` (T11↔S42,
+> CVE-2023-40225) с итогом **PASS** по всем 5 сценариям и контролям. Это не
+> production exploit и не полное покрытие upstream HTTP Garden.
+
+### Что такое HTTP Garden и что именно проверялось
+
+[HTTP Garden](https://github.com/narfindustries/http-garden) — коллекция
+HTTP-серверов и прокси, собранных в Docker-образы, плюс каталог известных
+расхождений парсеров (`TROPHIES.md`). В локальной копии upstream
+(`commit b417e806c1b15e8ea0b9312f81a91fbdcbc7a83e`, 45 каталогов в `images/`)
+прогон ничего не менял.
+
+Проверялась **локальная подматрица** «трансдьюсер → backend» на `127.0.0.1`:
+
+| Параметр | Значение |
+|---|---|
+| Transducers (6) | `apache_httpd_proxy`, `haproxy`, `lighttpd_proxy`, `nginx_proxy`, `pound`, `squid` |
+| Backends (5) | `aiohttp`, `fasthttp`, `gunicorn`, `tornado`, `uvicorn` |
+| Связок / портов | 15 links, порты `18101–18115` |
+| Пробы на link | `smuggle-chain`, `differential-fuzz`, `gadget(hadamard)` + online CEGIS |
+| Аудит | 45 записей (`/tmp/http-garden-blind-audit.jsonl`) |
+
+Ограничения сборки и охвата зафиксированы в отчёте прогона:
+
+- `vinyl` и `openlitespeed_proxy` не собрались из pinned-исходников и были
+  заменены на `lighttpd_proxy` и `pound`;
+- `envoy_node_hyper` намеренно исключён (тяжёлая сборка);
+- `go_stdlib` слушает только TLS/443 и не использовался как HTTP-backend;
+- проверена только эта 15-звенная подматрица, а не весь upstream HTTP Garden.
+
+### Два разных прогона (их нельзя смешивать)
+
+| Прогон | Состав | `high` / `medium` | PoC | Итог |
+|---|---|---:|---:|---|
+| Blind 15-link матрица | 15 links × 3 пробы = 45 jobs, порты `18101–18115`, learning выключен | 0 / 0 (75 `low`) | 0 | подтверждённых находок нет, все 15 links `silent`/low-only |
+| 82-job кампания | 82 jobs, порты `18101–18116`, из них 2 CL.0-job (`l06`, `l08`) | 2 `smuggle_confirmed` (`high`) | 2 `.http` (в `/tmp`) | подтверждены 2 связки |
+
+Первый blind-прогон сам по себе **ничего не подтвердил**: в отчёте
+`high_findings: 0`, `medium_findings: 0`, `low_findings: 75`, `poc_files: 0`,
+replay-набор пуст. Находки с `low` — это `smuggle_chain_unconfirmed`,
+`grammar_cegis_candidate`, `jitter_iqr`, `differential_ttfb`,
+`gadget_no_signal`, `target_rejected`; они не являются подтверждённой
+уязвимостью. Две `high`-находки получены в **отдельной** 82-job кампании, а не
+из blind-отчёта.
+
+### Подтверждённые находки (82-job кампания)
+
+Сводка: `job_count: 82`, `audited_jobs: 82`, `missing: []`, `extra: []`,
+`order_matches: false` (порядок записей не совпал с конфигом, состав сходится),
+`objective_jobs` ровно 2.
+
+| Job | Target | Связка | Вердикт |
+|---|---|---|---|
+| `l06-nginx_proxy-aiohttp-smuggle-cl0` | `127.0.0.1:18106` | `nginx_proxy → aiohttp` | `smuggle_confirmed`, `request_smuggling`, `high`, `cross-user`, `reproduced`, `objective_met`, `replay_passed`, `poc_allowed` |
+| `l08-squid-aiohttp-smuggle-cl0` | `127.0.0.1:18108` | `squid → aiohttp` | те же поля вердикта |
+
+Обе находки — вариант `cl.0` пробы `smuggle-chain`; в `detail` пробы
+зафиксировано `victim status 400 vs baseline 200; structure=1.000 MDL=1.000
+after smuggling/cl.te-chain chain`. Последовательность статусов в
+verdicts-артефакте: `[200, 400, 200, 400]`. `scope: cross-user` — поле
+вердикта инструмента; ручной реплей подтверждает воспроизводимый status-desync
+на том же endpoint/порту, а не отдельную независимую сессию пользователя.
+
+Байты запросов (одинаковые для обеих связок; carrier + victim):
+
+```http
+HEAD / HTTP/1.1
+Host: 127.0.0.1
+User-Agent: omnislash-probe/1
+Content-Length: 4
+Connection: keep-alive
+
+BAD
+```
+
+```http
+GET / HTTP/1.1
+Host: 127.0.0.1
+User-Agent: omnislash-probe/1
+Content-Length: 0
+Connection: keep-alive
+
+```
+
+Наблюдаемый эффект: carrier `HEAD` с `Content-Length: 4` и телом `BAD `
+получает `200`, а следующий victim-запрос `GET` с `Content-Length: 0` получает
+`400` вместо baseline `200`; после этого чистый baseline снова отвечает `200`.
+Ручной реплей сырыми байтами (вне `omnislashd`) на каждом из портов `18106` и
+`18108` — 3/3 запусков: `baseline_victim=200`, `carrier_resp_firstline=200`,
+`victim_after=400`, `baseline_after=200`. По обеим находкам экспортированы
+PoC-файлы (в `/tmp/http-garden-adaptive/poc/`):
+`l06-nginx_proxy-aiohttp-smuggle-cl0_20261215T075748.328427412Z.http` и
+`l08-squid-aiohttp-smuggle-cl0_20261215T080309.703661369Z.http`.
+
+### Контроли и их честная оговорка
+
+- **Positive control** `positive-18123-haproxy-old-webrick-old`: подтверждён
+  (`smuggle_confirmed`, `high`, `cross-user`, `objective_met/replay_passed/
+  poc_allowed`), PoC сгенерирован.
+- **Clean / negative** на текущих garden-целях (`18101`, `18104`, `18113`):
+  `objective_met: false`, `poc_allowed: false`, `finding_kind: null`.
+- **Шумный negative**: `negative-smuggle-18104-nginx-current` в обоих прогонах
+  контролей даёт `engine_fault` с `confidence: medium` и `severity: info`
+  («smuggle response closed connection (Connection: close) after edge
+  rejection; false-positive desync signal»), но без `smuggle_confirmed`,
+  `objective_met: false` и без PoC.
+  Это сигнал закрытия соединения, а не подтверждённая находка — любые
+  поверхностные «desync-сигналы» без replay и контролей считать находками
+  нельзя.
+
+### Стенд HAProxy → WEBrick (T11↔S42, CVE-2023-40225)
+
+Отдельный локальный стенд `lab/haproxy-webrick` (подробности —
+[lab/haproxy-webrick/README.md](lab/haproxy-webrick/README.md)) воспроизводит
+пару багов из `TROPHIES.md`:
+
+- **T11 (HAProxy):** в уязвимой ревизии `7ab4949ef107...` функция
+  `h1_parse_cont_len_header` пропускает пустой `Content-Length`, если он идёт
+  перед непустым, и пересылает оба заголовка в backend;
+- **S42 (WEBrick):** в уязвимой ревизии `649604ef939b...` для нескольких
+  `Content-Length` `read_body` делает `", 38".to_i == 0`, поэтому первый
+  `Content-Length` трактуется как `0`, а оставшиеся байты — как следующий
+  запрос на keep-alive соединении.
+
+PoC использует два независимых TCP-соединения к одному frontend-порту:
+attacker отправляет `GET /outer-tN` с пустым `content-length:` и числовым
+`content-length: 57`, где тело — блок `POST /evil-tN` с `content-length: 38`;
+HAProxy пересылает это в backend по переиспользуемому соединению
+(`http-reuse always`). Через 20 мс victim-соединение отправляет `GET /victim-tN`
+с `Connection: close`; HAProxy удаляет hop-by-hop `Connection: close` и
+отправляет GET victim как 38-байтовое тело `POST /evil-tN`. Victim получает
+`200`, но в эхе WEBrick это ответ на `POST /evil-tN` с телом victim-запроса.
+
+Матрица кейсов (все порты только на `127.0.0.1`, pinned revisions в
+`evidence/provenance.txt`):
+
+| Кейс | Порт | HAProxy / WEBrick | Испытаний | Cross-user | Итог |
+|---|---:|---|---:|---:|---|
+| `vuln-vuln` | 18223 | vuln / vuln | 5 | 5/5 (тот же backend peer port) | PASS |
+| `webrick-fixed` | 18224 | vuln / fixed | 3 | 0/3 | PASS |
+| `haproxy-fixed` | 18225 | fixed / vuln | 3 | 0/3 | PASS |
+| `fixed-fixed` | 18226 | fixed / fixed | 3 | 0/3 | PASS |
+| `no-reuse` | 18227 | vuln / vuln, `http-reuse never` | 3 | 0/3 | PASS |
+
+`Overall: PASS` (evidence: [evidence/summary.md](lab/haproxy-webrick/evidence/summary.md),
+[evidence/provenance.txt](lab/haproxy-webrick/evidence/provenance.txt)).
+Ограничения стенда: cross-client эффект требует reuse backend-соединения
+(`no-reuse` сохраняет parser desync, но victim чист); это не универсальный
+exploit — конкретная pinned-пара, один backend, конкретный конфиг; base images
+не закреплены digest'ами; сеть — только loopback; в production-код OmniSlash
+ничего не импортируется.
+
+### Границы результата и что не проверено
+
+- **«HTTP Garden пройден» — неверно.** Проверена только локальная 15-звенная
+  подматрица и отдельный стенд, а не все цели upstream (45 каталогов `images/`).
+- **Blind-матрица сама находок не дала:** 0 `medium`/`high`, 0 PoC, все links
+  `silent`; найденные `low`-записи — не подтверждения.
+- **Адаптивный контур** (`examples/daemon/http-garden-adaptive.json`,
+  `scripts/run-http-garden-adaptive.sh`) — это инструмент запуска кампании;
+  его текущий `online_status.json` (`accuracy 0.000754`, `processed 86`,
+  `outcomes: Target Rejected: 2`) не является доказательством находок.
+- **Артефакты прогонов частично вне git.** В git-репозитории лежат стенд
+  `lab/haproxy-webrick` (код, compose, evidence с сырыми JSON), конфиг
+  `examples/daemon/http-garden-adaptive.json` и скрипт
+  `scripts/run-http-garden-adaptive.sh`. Сырые отчёты, аудит и PoC кампании
+  находятся в `/tmp` (`/tmp/http_garden_report.json`,
+  `/tmp/opencode/audit-bundle/*`, `/tmp/http-garden-adaptive/*`) и при
+  отсутствии этих файлов локально не воспроизводятся из одного `git checkout`.
+- **Проверялось:** 82-job кампания — по сводкам, verdicts, ручному реплею и
+  PoC-файлам; lab — по `summary.md`, `provenance.txt` и сырым JSON.
+  Построчная сверка сырых `audit.jsonl` с `campaign-summary.json` не
+  выполнялась.
+
+### Как воспроизвести
+
+Стенд `HAProxy → WEBrick` (Docker + Compose, только `127.0.0.1`):
+
+```bash
+cd lab/haproxy-webrick
+./run.sh              # сборка, 5 кейсов, evidence, логи, остановка
+./run.sh --keep       # оставить контейнеры для ручного изучения
+```
+
+Локальная адаптивная кампания по уже поднятой матрице (порты
+`127.0.0.1:18101–18116` должны быть доступны; скрипт не редактирует
+`/tmp/http-garden` и не трогает production `state/learned_weights.json`):
+
+```bash
+make build && make daemon-build
+bash scripts/run-http-garden-adaptive.sh
+```
+
+Сырые артефакты последнего прогона: `/tmp/http_garden_report.json` (blind),
+`/tmp/opencode/audit-bundle/campaign-summary.json`,
+`garden-jobs-check-verdicts.json`, `manual-replay.txt`, `controls.json`,
+`controls-run2.json` (82-job кампания и контроли),
+`/tmp/http-garden-adaptive/{audit.jsonl,online_status.json,poc/}`.
+
 ## Быстрый старт
 
 Все режимы работают только с тем, что вы контролируете.
@@ -282,6 +487,7 @@ python3 scripts/load_soak.py   # p99/RSS/goroutines/fds + proxy/circuit gate
 - [docs/local-loopback-run.md](docs/local-loopback-run.md) — воспроизводимый loopback-прогон.
 - [lab/docker-calibration/README.md](lab/docker-calibration/README.md) — Docker-полигон для калибровки math/ML на реальных серверах.
 - [lab/haproxy-webrick/README.md](lab/haproxy-webrick/README.md) — локальный loopback-стенд HAProxy → WEBrick (T11↔S42, CVE-2023-40225).
+- [scripts/run-http-garden-adaptive.sh](scripts/run-http-garden-adaptive.sh) — запуск локальной 82-job кампании HTTP Garden по поднятой матрице.
 - [docs/architecture-interview-guide.md](docs/architecture-interview-guide.md) — разбор архитектуры.
 
 ## Лицензия
