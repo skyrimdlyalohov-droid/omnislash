@@ -38,12 +38,13 @@ func (g JitterGate) samples() int {
 // connections from the same pinned session/source.
 func (g JitterGate) Probe(ctx context.Context, target Target, source ConnSource) (time.Duration, bool, error) {
 	n := g.samples()
+	run := (&Runner{}).Exchange(ctx, target, source, "jitter-gate", 0, 0, 0)
 	vals := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		if err := ctx.Err(); err != nil {
 			return 0, false, err
 		}
-		d, err := measureTTFBOnce(ctx, target, source)
+		d, err := measureTTFBOnce(ctx, target, run)
 		if err != nil {
 			return 0, false, err
 		}
@@ -53,29 +54,31 @@ func (g JitterGate) Probe(ctx context.Context, target Target, source ConnSource)
 	return iqr, iqr <= g.threshold(), nil
 }
 
-func measureTTFBOnce(ctx context.Context, target Target, source ConnSource) (time.Duration, error) {
-	conn, err := source.Dial(ctx)
+func measureTTFBOnce(ctx context.Context, target Target, run *ExchangeRun) (time.Duration, error) {
+	var ttfb time.Duration
+	err := run.Do(DialPlain, func(conn net.Conn) error {
+		_ = setNoDelay(conn, true) // best-effort
+		req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", target.RequestPath(), target.HostHeader())
+		deadline := time.Now().Add(5 * time.Second)
+		if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
+			deadline = dl
+		}
+		_ = conn.SetDeadline(deadline)
+		if _, err := conn.Write([]byte(req)); err != nil {
+			return err
+		}
+		br := bufio.NewReaderSize(conn, 4096)
+		start := time.Now()
+		if _, err := br.Peek(1); err != nil {
+			return err
+		}
+		ttfb = time.Since(start)
+		return nil
+	})
 	if err != nil {
 		return 0, err
 	}
-	defer conn.Close()
-	_ = setNoDelay(conn, true) // best-effort
-	req := fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", target.RequestPath(), target.HostHeader())
-	deadline := time.Now().Add(5 * time.Second)
-	if dl, ok := ctx.Deadline(); ok && dl.Before(deadline) {
-		deadline = dl
-	}
-	_ = conn.SetDeadline(deadline)
-	if _, err := conn.Write([]byte(req)); err != nil {
-		return 0, err
-	}
-	br := bufio.NewReaderSize(conn, 4096)
-	start := time.Now()
-	_, err = br.Peek(1)
-	if err != nil {
-		return 0, err
-	}
-	return time.Since(start), nil
+	return ttfb, nil
 }
 
 // IQR returns interquartile range of durations.
