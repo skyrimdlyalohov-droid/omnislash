@@ -1,0 +1,62 @@
+# syntax=docker/dockerfile:1
+#
+# Pinned HAProxy build for the local HAProxy -> WEBrick lab.
+# The commit is passed from docker-compose.yml so vulnerable and fixed builds
+# share one reproducible Dockerfile.
+
+FROM debian:bookworm-slim AS build
+
+ARG HAPROXY_COMMIT
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential \
+      ca-certificates \
+      git \
+      libc6-dev \
+      libpcre2-dev \
+      libssl-dev \
+      zlib1g-dev \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+RUN git init \
+ && git remote add origin https://github.com/haproxy/haproxy.git \
+ && git fetch --depth 1 origin "${HAPROXY_COMMIT}" \
+ && git checkout --detach FETCH_HEAD
+
+RUN make -j"$(nproc)" \
+      TARGET=linux-glibc \
+      USE_OPENSSL=1 \
+      USE_ZLIB=1 \
+      USE_PCRE2=1 \
+ && make install DESTDIR=/out
+
+
+FROM debian:bookworm-slim
+
+ARG HAPROXY_COMMIT
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      libpcre2-8-0 \
+      libssl3 \
+      zlib1g \
+ && rm -rf /var/lib/apt/lists/*
+
+LABEL org.opencontainers.image.title="HAProxy lab build" \
+      org.opencontainers.image.source="https://github.com/haproxy/haproxy" \
+      org.opencontainers.image.revision="${HAPROXY_COMMIT}"
+
+COPY --from=build /out/usr/local/sbin/haproxy /usr/local/sbin/haproxy
+
+RUN mkdir -p /etc/haproxy
+COPY haproxy.cfg /etc/haproxy/haproxy.cfg
+
+EXPOSE 80 8080 8081
+
+CMD ["/usr/local/sbin/haproxy", "-f", "/etc/haproxy/haproxy.cfg"]

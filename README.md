@@ -281,6 +281,7 @@ python3 scripts/load_soak.py   # p99/RSS/goroutines/fds + proxy/circuit gate
 - [examples/daemon/README.md](examples/daemon/README.md) — лабораторные конфигурации.
 - [docs/local-loopback-run.md](docs/local-loopback-run.md) — воспроизводимый loopback-прогон.
 - [lab/docker-calibration/README.md](lab/docker-calibration/README.md) — Docker-полигон для калибровки math/ML на реальных серверах.
+- [lab/haproxy-webrick/README.md](lab/haproxy-webrick/README.md) — локальный loopback-стенд HAProxy → WEBrick (T11↔S42, CVE-2023-40225).
 - [docs/architecture-interview-guide.md](docs/architecture-interview-guide.md) — разбор архитектуры.
 
 ## Лицензия

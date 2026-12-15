@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+#
+# Pinned WEBrick build for the local HAProxy -> WEBrick lab.
+# Both vulnerable 649604e and fixed a115427 report gem version 1.8.1, so the
+# command below explicitly activates 1.8.1 after uninstalling any preinstalled
+# version in the base image.
+
+FROM ruby:3.3-slim-bookworm
+
+ARG WEBRICK_COMMIT
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      git \
+ && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+RUN git init \
+ && git remote add origin https://github.com/ruby/webrick.git \
+ && git fetch --depth 1 origin "${WEBRICK_COMMIT}" \
+ && git checkout --detach FETCH_HEAD
+
+RUN gem build webrick.gemspec \
+ && (gem uninstall -aIx webrick >/dev/null 2>&1 || true) \
+ && gem install --no-document ./webrick-*.gem
+
+WORKDIR /app
+COPY webrick/garden.rb /app/garden.rb
+
+LABEL org.opencontainers.image.title="WEBrick lab build" \
+      org.opencontainers.image.source="https://github.com/ruby/webrick" \
+      org.opencontainers.image.revision="${WEBRICK_COMMIT}"
+
+EXPOSE 80
+
+CMD ["ruby", "-e", "gem 'webrick', '= 1.8.1'; load '/app/garden.rb'"]

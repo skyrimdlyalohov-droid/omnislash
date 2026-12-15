@@ -1,0 +1,98 @@
+# Local-only lab for HAProxy transducer bug 11 + WEBrick server bug 42
+# (TROPHIES.md), also tracked as CVE-2023-40225.
+#
+# 2x2 version matrix plus a reuse control:
+#   127.0.0.1:18223  vulnerable HAProxy -> vulnerable WEBrick   (positive)
+#   127.0.0.1:18224  vulnerable HAProxy -> fixed WEBrick        (negative, backend fix)
+#   127.0.0.1:18225  fixed HAProxy      -> vulnerable WEBrick   (negative, frontend fix)
+#   127.0.0.1:18226  fixed HAProxy      -> fixed WEBrick        (negative, both fixed)
+#   127.0.0.1:18227  vulnerable HAProxy -> vulnerable WEBrick, http-reuse never
+#
+# Safety boundaries:
+#   * every published port is bound to 127.0.0.1;
+#   * IP masquerade is disabled, so containers cannot reach the internet;
+#   * no external targets, no proxy rotation, no evasion features;
+#   * only local lab artifacts; production OmniSlash code is untouched.
+
+name: omnislash-haproxy-webrick-lab
+
+x-haproxy-vulnerable-build: &haproxy-vulnerable-build
+  context: .
+  dockerfile: Dockerfile.haproxy
+  args:
+    HAPROXY_COMMIT: 7ab4949ef107a7088777f954de800fe8cf727796
+
+services:
+  webrick-vuln:
+    build:
+      context: .
+      dockerfile: Dockerfile.webrick
+      args:
+        WEBRICK_COMMIT: 649604ef939b2daa781a1c7736233e246002106c
+    container_name: omnislash-hw-webrick-vuln
+    networks:
+      - lab
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  webrick-fixed:
+    build:
+      context: .
+      dockerfile: Dockerfile.webrick
+      args:
+        WEBRICK_COMMIT: a115427168367909b95474e7173cdc5088ec6149
+    container_name: omnislash-hw-webrick-fixed
+    networks:
+      - lab
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  haproxy-vuln:
+    build: *haproxy-vulnerable-build
+    container_name: omnislash-hw-haproxy-vuln
+    ports:
+      - "127.0.0.1:18223:80"
+      - "127.0.0.1:18224:8080"
+      - "127.0.0.1:18227:8081"
+    volumes:
+      - ./haproxy.cfg:/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - webrick-vuln
+      - webrick-fixed
+    networks:
+      - lab
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+  haproxy-fixed:
+    build:
+      context: .
+      dockerfile: Dockerfile.haproxy
+      args:
+        HAPROXY_COMMIT: 6492f1f29d738457ea9f382aca54537f35f9d856
+    container_name: omnislash-hw-haproxy-fixed
+    ports:
+      - "127.0.0.1:18225:80"
+      - "127.0.0.1:18226:8080"
+    volumes:
+      - ./haproxy.cfg:/etc/haproxy/haproxy.cfg:ro
+    depends_on:
+      - webrick-vuln
+      - webrick-fixed
+    networks:
+      - lab
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+networks:
+  lab:
+    # Docker does not publish ports on `internal: true` networks. Disabling
+    # masquerade keeps the network loopback-only while still allowing the
+    # 127.0.0.1 port mappings above.
+    internal: false
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: "false"

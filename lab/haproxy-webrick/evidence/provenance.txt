@@ -1,0 +1,52 @@
+generated_at_utc: 2026-12-14T20:32:09Z
+
+== haproxy-vuln ==
+container_id: a4b367ada9c1d6219ac27bf315a3212932c23867468077a390ee1185385dab4c
+image: omnislash-haproxy-webrick-lab-haproxy-vuln
+image_id: sha256:e03243cb386673302ed520f31aa6aa44c1000c8d67aa7c209c0c699aa8d550fb
+image_revision: 7ab4949ef107a7088777f954de800fe8cf727796
+HAProxy version 2.9-dev2 2023/07/21 - https://haproxy.org/
+Status: development branch - not safe for use in production.
+Known bugs: https://github.com/haproxy/haproxy/issues?q=is:issue+is:open
+Running on: Linux 6.18.33.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun 18 21:54:43 UTC 2026 x86_64
+Build options :
+  TARGET  = linux-glibc
+  CPU     = generic
+  CC      = cc
+  CFLAGS  = -O2 -g -Wall -Wextra -Wundef -Wdeclaration-after-statement -Wfatal-errors -Wtype-limits -Wshift-negative-value -Wshift-overflow=2 -Wduplicated-cond -Wnull-dereference -fwrapv -Wno-address-of-packed-member -Wno-unused-label -Wno-sign-compare -Wno-unused-parameter -Wno-clobbered -Wno-missing-field-initializers -Wno-cast-function-type -Wno-string-plus-int -Wno-atomic-alignment
+  OPTIONS = USE_OPENSSL=1 USE_ZLIB=1 USE_PCRE2=1
+  DEBUG   = -DDEBUG_STRICT -DDEBUG_MEMORY_POOLS
+
+
+== haproxy-fixed ==
+container_id: 9a09d43f5375acd82871a80013632144c18ef87bf984a1f234db33844bb1cb19
+image: omnislash-haproxy-webrick-lab-haproxy-fixed
+image_id: sha256:a5c005042beb71500877e7d8af2fa89f4449b2fd5f20757cac59949bdac58df1
+image_revision: 6492f1f29d738457ea9f382aca54537f35f9d856
+HAProxy version 2.9-dev2 2023/07/21 - https://haproxy.org/
+Status: development branch - not safe for use in production.
+Known bugs: https://github.com/haproxy/haproxy/issues?q=is:issue+is:open
+Running on: Linux 6.18.33.2-microsoft-standard-WSL2 #1 SMP PREEMPT_DYNAMIC Thu Jun 18 21:54:43 UTC 2026 x86_64
+Build options :
+  TARGET  = linux-glibc
+  CPU     = generic
+  CC      = cc
+  CFLAGS  = -O2 -g -Wall -Wextra -Wundef -Wdeclaration-after-statement -Wfatal-errors -Wtype-limits -Wshift-negative-value -Wshift-overflow=2 -Wduplicated-cond -Wnull-dereference -fwrapv -Wno-address-of-packed-member -Wno-unused-label -Wno-sign-compare -Wno-unused-parameter -Wno-clobbered -Wno-missing-field-initializers -Wno-cast-function-type -Wno-string-plus-int -Wno-atomic-alignment
+  OPTIONS = USE_OPENSSL=1 USE_ZLIB=1 USE_PCRE2=1
+  DEBUG   = -DDEBUG_STRICT -DDEBUG_MEMORY_POOLS
+
+
+== webrick-vuln ==
+container_id: 6483e73e847751d52103c214c2c23988435b8ebde83148e2d9f76fc07ec38065
+image: omnislash-haproxy-webrick-lab-webrick-vuln
+image_id: sha256:4280c3f99b3b7e44a58186c4d44fc0900344392ca1ed247e2e16105340b147cd
+image_revision: 649604ef939b2daa781a1c7736233e246002106c
+ruby 3.3.14 webrick 1.8.1
+
+== webrick-fixed ==
+container_id: dd69220251eaf939c34d82986a8d17f5e917d7f85f2bcba23851cde4d29273bf
+image: omnislash-haproxy-webrick-lab-webrick-fixed
+image_id: sha256:28bfa7f183bf8e86170c20f22f886f49046ec176c9e5cfee7df27099d182e7c6
+image_revision: a115427168367909b95474e7173cdc5088ec6149
+ruby 3.3.14 webrick 1.8.1
+

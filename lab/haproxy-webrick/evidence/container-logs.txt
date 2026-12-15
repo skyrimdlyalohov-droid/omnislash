@@ -1,0 +1,158 @@
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34518 [14/Dec/2026:20:32:07.768] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/2/3 200 267 - - ---- 1/1/0/0/0 0/0 "GET /ready HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45524 [14/Dec/2026:20:32:07.772] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/2/2 200 267 - - ---- 1/1/0/0/0 0/0 "GET /ready HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36002 [14/Dec/2026:20:32:07.784] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/2/2 200 267 - - ---- 1/1/0/0/0 0/0 "GET /ready HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54336 [14/Dec/2026:20:32:07.776] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/1 200 267 - - ---- 1/1/0/0/0 0/0 "GET /ready HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34530 [14/Dec/2026:20:32:07.856] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/1 200 271 - - ---- 1/1/0/0/0 0/0 "GET /baseline HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53740 [14/Dec/2026:20:32:07.780] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/2/2 200 267 - - ---- 1/1/0/0/0 0/0 "GET /ready HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54344 [14/Dec/2026:20:32:08.650] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/1 200 271 - - ---- 1/1/0/0/0 0/0 "GET /baseline HTTP/1.1"
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:07] INFO  WEBrick 1.8.1
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34536 [14/Dec/2026:20:32:07.858] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/44 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t0 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34542 [14/Dec/2026:20:32:07.925] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/0/42 200 359 - - ---- 1/1/0/0/0 0/0 "GET /victim-t0 HTTP/1.1"
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:07] INFO  ruby 3.3.14 (2026-11-19) [x86_64-linux]
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:07] INFO  WEBrick::HTTPServer#start: pid=1 port=80
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /ready HTTP/1.1" 200 139
+omnislash-hw-webrick-fixed  | - -> /ready
+omnislash-hw-webrick-fixed  | 192.168.128.5 - - [14/Dec/2026:20:32:07 UTC] "GET /ready HTTP/1.1" 200 139
+omnislash-hw-webrick-fixed  | - -> /ready
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /baseline HTTP/1.1" 200 143
+omnislash-hw-webrick-fixed  | - -> /baseline
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:08] ERROR multiple content-length request headers
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t0 HTTP/1.1" 400 301
+omnislash-hw-webrick-fixed  | - -> /outer-t0
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t0 HTTP/1.1" 200 147
+omnislash-hw-webrick-fixed  | - -> /victim-t0
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54350 [14/Dec/2026:20:32:08.652] vulnerable_webrick vulnerable_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54366 [14/Dec/2026:20:32:08.674] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/41 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t0 HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54374 [14/Dec/2026:20:32:08.716] vulnerable_webrick vulnerable_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54386 [14/Dec/2026:20:32:08.738] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/45 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t1 HTTP/1.1"
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:07] INFO  WEBrick 1.8.1
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54400 [14/Dec/2026:20:32:08.784] vulnerable_webrick vulnerable_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:54410 [14/Dec/2026:20:32:08.805] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/41 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t2 HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53754 [14/Dec/2026:20:32:08.931] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/2/2 200 271 - - ---- 1/1/0/0/0 0/0 "GET /baseline HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53768 [14/Dec/2026:20:32:08.935] fixed_webrick fixed_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53778 [14/Dec/2026:20:32:08.956] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/0/46 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t0 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34544 [14/Dec/2026:20:32:07.969] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/42 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t1 HTTP/1.1"
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:07] INFO  ruby 3.3.14 (2026-11-19) [x86_64-linux]
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:08] ERROR multiple content-length request headers
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t1 HTTP/1.1" 400 301
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:07] INFO  WEBrick::HTTPServer#start: pid=1 port=80
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53792 [14/Dec/2026:20:32:09.004] fixed_webrick fixed_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34554 [14/Dec/2026:20:32:08.032] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/42 200 359 - - ---- 1/1/0/0/0 0/0 "GET /victim-t1 HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53806 [14/Dec/2026:20:32:09.025] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/45 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t1 HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53814 [14/Dec/2026:20:32:09.072] fixed_webrick fixed_webrick/<NOSRV> -1/-1/-1/-1/0 400 0 - - PR-- 1/1/0/0/0 0/0 "<BADREQ>"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34560 [14/Dec/2026:20:32:08.076] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/42 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t2 HTTP/1.1"
+omnislash-hw-webrick-fixed  | - -> /outer-t1
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34572 [14/Dec/2026:20:32:08.140] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/0/42 200 359 - - ---- 1/1/0/0/0 0/0 "GET /victim-t2 HTTP/1.1"
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t1 HTTP/1.1" 200 147
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34580 [14/Dec/2026:20:32:08.184] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/1/43 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t3 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34590 [14/Dec/2026:20:32:08.248] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/0/42 200 359 - - ---- 1/1/0/0/0 0/0 "GET /victim-t3 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34596 [14/Dec/2026:20:32:08.292] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/0/42 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t4 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:34600 [14/Dec/2026:20:32:08.356] vulnerable_webrick webrick_vulnerable/webrick_vulnerable 0/0/0/0/42 200 359 - - ---- 1/1/0/0/0 0/0 "GET /victim-t4 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45530 [14/Dec/2026:20:32:08.485] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/1 200 271 - - ---- 1/1/0/0/0 0/0 "GET /baseline HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45534 [14/Dec/2026:20:32:08.488] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/0/1 400 479 - - ---- 1/1/0/0/0 0/0 "GET /outer-t0 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45546 [14/Dec/2026:20:32:08.510] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/2/2 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t0 HTTP/1.1"
+omnislash-hw-haproxy-fixed  | 192.168.128.1:53824 [14/Dec/2026:20:32:09.093] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/41 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t2 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45560 [14/Dec/2026:20:32:08.515] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/2/2 400 479 - - ---- 1/1/0/0/0 0/0 "GET /outer-t1 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45568 [14/Dec/2026:20:32:08.539] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/1 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t1 HTTP/1.1"
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /ready HTTP/1.1" 200 139
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45576 [14/Dec/2026:20:32:08.542] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/1 400 479 - - ---- 1/1/0/0/0 0/0 "GET /outer-t2 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:45578 [14/Dec/2026:20:32:08.565] fixed_webrick webrick_fixed/webrick_fixed 0/0/0/1/1 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t2 HTTP/1.1"
+omnislash-hw-webrick-vuln   | - -> /ready
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36012 [14/Dec/2026:20:32:09.219] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 271 - - ---- 1/1/0/0/0 0/0 "GET /baseline HTTP/1.1"
+omnislash-hw-webrick-vuln   | 192.168.128.5 - - [14/Dec/2026:20:32:07 UTC] "GET /ready HTTP/1.1" 200 139
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36022 [14/Dec/2026:20:32:09.221] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t0 HTTP/1.1"
+omnislash-hw-webrick-vuln   | - -> /ready
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36026 [14/Dec/2026:20:32:09.244] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t0 HTTP/1.1"
+omnislash-hw-webrick-fixed  | - -> /victim-t1
+omnislash-hw-webrick-fixed  | [2026-12-14 20:32:08] ERROR multiple content-length request headers
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t2 HTTP/1.1" 400 301
+omnislash-hw-webrick-fixed  | - -> /outer-t2
+omnislash-hw-webrick-fixed  | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t2 HTTP/1.1" 200 147
+omnislash-hw-webrick-fixed  | - -> /victim-t2
+omnislash-hw-webrick-fixed  | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /baseline HTTP/1.1" 200 143
+omnislash-hw-webrick-fixed  | - -> /baseline
+omnislash-hw-webrick-fixed  | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t0 HTTP/1.1" 200 147
+omnislash-hw-webrick-fixed  | - -> /victim-t0
+omnislash-hw-webrick-fixed  | 192.168.128.5 - - [14/Dec/2026:20:32:09 UTC] "GET /victim-t1 HTTP/1.1" 200 147
+omnislash-hw-webrick-fixed  | - -> /victim-t1
+omnislash-hw-webrick-fixed  | 192.168.128.5 - - [14/Dec/2026:20:32:09 UTC] "GET /victim-t2 HTTP/1.1" 200 147
+omnislash-hw-webrick-fixed  | - -> /victim-t2
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36040 [14/Dec/2026:20:32:09.247] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t1 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36052 [14/Dec/2026:20:32:09.270] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t1 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36056 [14/Dec/2026:20:32:09.273] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/1/1 200 331 - - ---- 1/1/0/0/0 0/0 "GET /outer-t2 HTTP/1.1"
+omnislash-hw-haproxy-vuln   | 192.168.128.1:36060 [14/Dec/2026:20:32:09.296] vulnerable_webrick_no_reuse webrick_vulnerable_no_reuse/webrick_vulnerable_no_reuse 0/0/0/2/2 200 275 - - ---- 1/1/0/0/0 0/0 "GET /victim-t2 HTTP/1.1"
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /ready HTTP/1.1" 200 139
+omnislash-hw-webrick-vuln   | - -> /ready
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:07] ERROR Errno::ECONNRESET: Connection reset by peer @ io_fillbuf - fd:11 
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `eof?'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `run'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/server.rb:310:in `block in start_thread'
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /baseline HTTP/1.1" 200 143
+omnislash-hw-webrick-vuln   | - -> /baseline
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /outer-t0 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t0
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "POST /evil-t0 HTTP/1.1" 200 231
+omnislash-hw-webrick-vuln   | - -> /evil-t0
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "GET /outer-t1 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t1
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:07 UTC] "POST /evil-t1 HTTP/1.1" 200 231
+omnislash-hw-webrick-vuln   | - -> /evil-t1
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t2 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t2
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "POST /evil-t2 HTTP/1.1" 200 231
+omnislash-hw-webrick-vuln   | - -> /evil-t2
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t3 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t3
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "POST /evil-t3 HTTP/1.1" 200 231
+omnislash-hw-webrick-vuln   | - -> /evil-t3
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "GET /outer-t4 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t4
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:08 UTC] "POST /evil-t4 HTTP/1.1" 200 231
+omnislash-hw-webrick-vuln   | - -> /evil-t4
+omnislash-hw-webrick-vuln   | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /baseline HTTP/1.1" 200 143
+omnislash-hw-webrick-vuln   | - -> /baseline
+omnislash-hw-webrick-vuln   | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t0 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t0
+omnislash-hw-webrick-vuln   | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t1 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t1
+omnislash-hw-webrick-vuln   | 192.168.128.5 - - [14/Dec/2026:20:32:08 UTC] "GET /victim-t2 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t2
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /baseline HTTP/1.1" 200 143
+omnislash-hw-webrick-vuln   | - -> /baseline
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR Errno::ECONNRESET: Connection reset by peer @ io_fillbuf - fd:11 
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `eof?'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `run'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/server.rb:310:in `block in start_thread'
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /outer-t0 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t0
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR invalid body size.
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "POST /evil-t0 HTTP/1.1" 400 0
+omnislash-hw-webrick-vuln   | - -> /evil-t0
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /victim-t0 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t0
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR Errno::ECONNRESET: Connection reset by peer @ io_fillbuf - fd:11 
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `eof?'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `run'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/server.rb:310:in `block in start_thread'
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /outer-t1 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t1
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR invalid body size.
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "POST /evil-t1 HTTP/1.1" 400 0
+omnislash-hw-webrick-vuln   | - -> /evil-t1
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /victim-t1 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t1
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR Errno::ECONNRESET: Connection reset by peer @ io_fillbuf - fd:11 
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `eof?'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `run'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/server.rb:310:in `block in start_thread'
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /outer-t2 HTTP/1.1" 200 203
+omnislash-hw-webrick-vuln   | - -> /outer-t2
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR invalid body size.
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "POST /evil-t2 HTTP/1.1" 400 0
+omnislash-hw-webrick-vuln   | - -> /evil-t2
+omnislash-hw-webrick-vuln   | 192.168.128.4 - - [14/Dec/2026:20:32:09 UTC] "GET /victim-t2 HTTP/1.1" 200 147
+omnislash-hw-webrick-vuln   | - -> /victim-t2
+omnislash-hw-webrick-vuln   | [2026-12-14 20:32:09] ERROR Errno::ECONNRESET: Connection reset by peer @ io_fillbuf - fd:11 
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `eof?'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/httpserver.rb:82:in `run'
+omnislash-hw-webrick-vuln   | 	/usr/local/bundle/gems/webrick-1.8.1/lib/webrick/server.rb:310:in `block in start_thread'

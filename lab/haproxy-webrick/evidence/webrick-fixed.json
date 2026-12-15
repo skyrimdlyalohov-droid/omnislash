@@ -1,0 +1,345 @@
+{
+  "baseline": {
+    "ok": true,
+    "request_b64": "R0VUIC9iYXNlbGluZSBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb25uZWN0aW9uOiBjbG9zZQ0KDQo=",
+    "request_len": 56,
+    "request_sha256": "0c5b8811011751ece71021192c0dec8611c564c310c6fd9206bf428aa311eb32",
+    "response": {
+      "body_text": "{\"headers\":[[\"aG9zdA==\",\"bGFi\"]],\"method\":\"R0VU\",\"version\":\"MS4x\",\"uri\":\"L2Jhc2VsaW5l\",\"body\":\"\",\"peer_addr\":\"192.168.128.4\",\"peer_port\":53874}",
+      "echo": {
+        "body": "",
+        "headers": [
+          [
+            "host",
+            "lab"
+          ]
+        ],
+        "method": "GET",
+        "peer_addr": "192.168.128.4",
+        "peer_port": 53874,
+        "uri": "/baseline",
+        "version": "1.1"
+      },
+      "headers": {
+        "connection": [
+          "close"
+        ],
+        "content-length": [
+          "143"
+        ],
+        "date": [
+          "Mon, 14 Dec 2026 20:32:08 GMT"
+        ],
+        "server": [
+          "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+        ]
+      },
+      "status": 200,
+      "status_line": "HTTP/1.1 200 OK"
+    },
+    "response_b64": "SFRUUC8xLjEgMjAwIE9LDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDE0Mw0KY29ubmVjdGlvbjogY2xvc2UNCg0KeyJoZWFkZXJzIjpbWyJhRzl6ZEE9PSIsImJHRmkiXV0sIm1ldGhvZCI6IlIwVlUiLCJ2ZXJzaW9uIjoiTVM0eCIsInVyaSI6IkwySmhjMlZzYVc1bCIsImJvZHkiOiIiLCJwZWVyX2FkZHIiOiIxOTIuMTY4LjEyOC40IiwicGVlcl9wb3J0Ijo1Mzg3NH0=",
+    "response_len": 287,
+    "response_sha256": "6aeae98cfb2727f5d1154cb3895cf8c216e9409bcfda8910d0ec883e4130d7e2"
+  },
+  "delay_ms": 20.0,
+  "generated_at_utc": "2026-12-14T20:32:08.567294+00:00",
+  "label": "webrick-fixed",
+  "mode": "reject",
+  "schema": 1,
+  "summary": {
+    "all_expected": true,
+    "backend_peer_port_same": 0,
+    "cross_user_observed": 0,
+    "expectation_met": 3,
+    "trials": 3
+  },
+  "target": {
+    "host": "127.0.0.1",
+    "port": 18224
+  },
+  "timeout_s": 2.0,
+  "trials": [
+    {
+      "attacker": {
+        "closed": false,
+        "elapsed_ms": 2.688,
+        "local_port": 58908,
+        "request_b64": "R0VUIC9vdXRlci10MCBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogDQpjb250ZW50LWxlbmd0aDogNTcNCg0KUE9TVCAvZXZpbC10MCBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogMzgNCg0K",
+        "request_escaped": "GET /outer-t0 HTTP/1.1\r\nhost: lab\r\ncontent-length: \r\ncontent-length: 57\r\n\r\nPOST /evil-t0 HTTP/1.1\r\nhost: lab\r\ncontent-length: 38\r\n\r\n",
+        "request_len": 132,
+        "request_sha256": "60c59b1c4aa3c006e249e46b5ed0d082c2b591df5d273d9b12aebcc4c7bdf956",
+        "response": {
+          "body_text": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.0//EN\">\n<HTML>\n  <HEAD><TITLE>Bad Request</TITLE></HEAD>\n  <BODY>\n    <H1>Bad Request</H1>\n    multiple content-length request headers\n    <HR>\n    <ADDRESS>\n     WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19) at\n     dd69220251ea:80\n    </ADDRESS>\n  </BODY>\n</HTML>\n",
+          "echo": null,
+          "headers": {
+            "content-length": [
+              "301"
+            ],
+            "content-type": [
+              "text/html; charset=ISO-8859-1"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 400,
+          "status_line": "HTTP/1.1 400 Bad Request"
+        },
+        "response_b64": "SFRUUC8xLjEgNDAwIEJhZCBSZXF1ZXN0DQpjb250ZW50LXR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD1JU08tODg1OS0xDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDMwMQ0KDQo8IURPQ1RZUEUgSFRNTCBQVUJMSUMgIi0vL1czQy8vRFREIEhUTUwgNC4wLy9FTiI+CjxIVE1MPgogIDxIRUFEPjxUSVRMRT5CYWQgUmVxdWVzdDwvVElUTEU+PC9IRUFEPgogIDxCT0RZPgogICAgPEgxPkJhZCBSZXF1ZXN0PC9IMT4KICAgIG11bHRpcGxlIGNvbnRlbnQtbGVuZ3RoIHJlcXVlc3QgaGVhZGVycwogICAgPEhSPgogICAgPEFERFJFU1M+CiAgICAgV0VCcmljay8xLjguMSAoUnVieS8zLjMuMTQvMjAyNi0xMS0xOSkgYXQKICAgICBkZDY5MjIwMjUxZWE6ODAKICAgIDwvQUREUkVTUz4KICA8L0JPRFk+CjwvSFRNTD4K",
+        "response_len": 480,
+        "response_sha256": "62733d96d257f34877e96705412ae7a024be3d85a95fe6e6e7a241f32e45923f"
+      },
+      "checks": {
+        "attacker_outer_ok": false,
+        "backend_peer_port_same": false,
+        "cross_user_effect": false,
+        "separate_frontend_connections": true,
+        "victim_clean": true,
+        "victim_poisoned": false
+      },
+      "expectation_met": true,
+      "expected_inputs": {
+        "forwarded_victim_request_escaped": "GET /victim-t0 HTTP/1.1\r\nhost: lab\r\n\r\n",
+        "forwarded_victim_request_len": 38,
+        "smuggled_headers_len": 57
+      },
+      "trial": "t0",
+      "victim": {
+        "closed": false,
+        "elapsed_ms": 4.032,
+        "local_port": 58920,
+        "request_b64": "R0VUIC92aWN0aW0tdDAgSFRUUC8xLjENCmhvc3Q6IGxhYg0KY29ubmVjdGlvbjogY2xvc2UNCg0K",
+        "request_escaped": "GET /victim-t0 HTTP/1.1\r\nhost: lab\r\nconnection: close\r\n\r\n",
+        "request_len": 57,
+        "request_sha256": "89e8054cfbe48d3297f2eb729befa1bdcc97a22e2783622fb5d106cf71e3f899",
+        "response": {
+          "body_text": "{\"headers\":[[\"aG9zdA==\",\"bGFi\"]],\"method\":\"R0VU\",\"version\":\"MS4x\",\"uri\":\"L3ZpY3RpbS10MA==\",\"body\":\"\",\"peer_addr\":\"192.168.128.4\",\"peer_port\":53880}",
+          "echo": {
+            "body": "",
+            "headers": [
+              [
+                "host",
+                "lab"
+              ]
+            ],
+            "method": "GET",
+            "peer_addr": "192.168.128.4",
+            "peer_port": 53880,
+            "uri": "/victim-t0",
+            "version": "1.1"
+          },
+          "headers": {
+            "connection": [
+              "close"
+            ],
+            "content-length": [
+              "147"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 200,
+          "status_line": "HTTP/1.1 200 OK"
+        },
+        "response_b64": "SFRUUC8xLjEgMjAwIE9LDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDE0Nw0KY29ubmVjdGlvbjogY2xvc2UNCg0KeyJoZWFkZXJzIjpbWyJhRzl6ZEE9PSIsImJHRmkiXV0sIm1ldGhvZCI6IlIwVlUiLCJ2ZXJzaW9uIjoiTVM0eCIsInVyaSI6IkwzWnBZM1JwYlMxME1BPT0iLCJib2R5IjoiIiwicGVlcl9hZGRyIjoiMTkyLjE2OC4xMjguNCIsInBlZXJfcG9ydCI6NTM4ODB9",
+        "response_len": 291,
+        "response_sha256": "b8bb55ff86b48ea136a4854df34bda6c5b0158b62645504e66127dd73ee4e127"
+      }
+    },
+    {
+      "attacker": {
+        "closed": false,
+        "elapsed_ms": 3.959,
+        "local_port": 58924,
+        "request_b64": "R0VUIC9vdXRlci10MSBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogDQpjb250ZW50LWxlbmd0aDogNTcNCg0KUE9TVCAvZXZpbC10MSBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogMzgNCg0K",
+        "request_escaped": "GET /outer-t1 HTTP/1.1\r\nhost: lab\r\ncontent-length: \r\ncontent-length: 57\r\n\r\nPOST /evil-t1 HTTP/1.1\r\nhost: lab\r\ncontent-length: 38\r\n\r\n",
+        "request_len": 132,
+        "request_sha256": "88c103d11e7bdd051e0fadd8de0008847e2f67b70b0252a0a4cc939f6627e999",
+        "response": {
+          "body_text": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.0//EN\">\n<HTML>\n  <HEAD><TITLE>Bad Request</TITLE></HEAD>\n  <BODY>\n    <H1>Bad Request</H1>\n    multiple content-length request headers\n    <HR>\n    <ADDRESS>\n     WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19) at\n     dd69220251ea:80\n    </ADDRESS>\n  </BODY>\n</HTML>\n",
+          "echo": null,
+          "headers": {
+            "content-length": [
+              "301"
+            ],
+            "content-type": [
+              "text/html; charset=ISO-8859-1"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 400,
+          "status_line": "HTTP/1.1 400 Bad Request"
+        },
+        "response_b64": "SFRUUC8xLjEgNDAwIEJhZCBSZXF1ZXN0DQpjb250ZW50LXR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD1JU08tODg1OS0xDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDMwMQ0KDQo8IURPQ1RZUEUgSFRNTCBQVUJMSUMgIi0vL1czQy8vRFREIEhUTUwgNC4wLy9FTiI+CjxIVE1MPgogIDxIRUFEPjxUSVRMRT5CYWQgUmVxdWVzdDwvVElUTEU+PC9IRUFEPgogIDxCT0RZPgogICAgPEgxPkJhZCBSZXF1ZXN0PC9IMT4KICAgIG11bHRpcGxlIGNvbnRlbnQtbGVuZ3RoIHJlcXVlc3QgaGVhZGVycwogICAgPEhSPgogICAgPEFERFJFU1M+CiAgICAgV0VCcmljay8xLjguMSAoUnVieS8zLjMuMTQvMjAyNi0xMS0xOSkgYXQKICAgICBkZDY5MjIwMjUxZWE6ODAKICAgIDwvQUREUkVTUz4KICA8L0JPRFk+CjwvSFRNTD4K",
+        "response_len": 480,
+        "response_sha256": "62733d96d257f34877e96705412ae7a024be3d85a95fe6e6e7a241f32e45923f"
+      },
+      "checks": {
+        "attacker_outer_ok": false,
+        "backend_peer_port_same": false,
+        "cross_user_effect": false,
+        "separate_frontend_connections": true,
+        "victim_clean": true,
+        "victim_poisoned": false
+      },
+      "expectation_met": true,
+      "expected_inputs": {
+        "forwarded_victim_request_escaped": "GET /victim-t1 HTTP/1.1\r\nhost: lab\r\n\r\n",
+        "forwarded_victim_request_len": 38,
+        "smuggled_headers_len": 57
+      },
+      "trial": "t1",
+      "victim": {
+        "closed": false,
+        "elapsed_ms": 2.771,
+        "local_port": 58926,
+        "request_b64": "R0VUIC92aWN0aW0tdDEgSFRUUC8xLjENCmhvc3Q6IGxhYg0KY29ubmVjdGlvbjogY2xvc2UNCg0K",
+        "request_escaped": "GET /victim-t1 HTTP/1.1\r\nhost: lab\r\nconnection: close\r\n\r\n",
+        "request_len": 57,
+        "request_sha256": "fd041153fb4bfbfc95af39109ab8245322cae4e7c1a488495b97544378e318cc",
+        "response": {
+          "body_text": "{\"headers\":[[\"aG9zdA==\",\"bGFi\"]],\"method\":\"R0VU\",\"version\":\"MS4x\",\"uri\":\"L3ZpY3RpbS10MQ==\",\"body\":\"\",\"peer_addr\":\"192.168.128.4\",\"peer_port\":53896}",
+          "echo": {
+            "body": "",
+            "headers": [
+              [
+                "host",
+                "lab"
+              ]
+            ],
+            "method": "GET",
+            "peer_addr": "192.168.128.4",
+            "peer_port": 53896,
+            "uri": "/victim-t1",
+            "version": "1.1"
+          },
+          "headers": {
+            "connection": [
+              "close"
+            ],
+            "content-length": [
+              "147"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 200,
+          "status_line": "HTTP/1.1 200 OK"
+        },
+        "response_b64": "SFRUUC8xLjEgMjAwIE9LDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDE0Nw0KY29ubmVjdGlvbjogY2xvc2UNCg0KeyJoZWFkZXJzIjpbWyJhRzl6ZEE9PSIsImJHRmkiXV0sIm1ldGhvZCI6IlIwVlUiLCJ2ZXJzaW9uIjoiTVM0eCIsInVyaSI6IkwzWnBZM1JwYlMxME1RPT0iLCJib2R5IjoiIiwicGVlcl9hZGRyIjoiMTkyLjE2OC4xMjguNCIsInBlZXJfcG9ydCI6NTM4OTZ9",
+        "response_len": 291,
+        "response_sha256": "d8710f170a2e4b92d64431afc61837a6a8c31e40c459326ccff1fc4d604598d1"
+      }
+    },
+    {
+      "attacker": {
+        "closed": false,
+        "elapsed_ms": 2.646,
+        "local_port": 58942,
+        "request_b64": "R0VUIC9vdXRlci10MiBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogDQpjb250ZW50LWxlbmd0aDogNTcNCg0KUE9TVCAvZXZpbC10MiBIVFRQLzEuMQ0KaG9zdDogbGFiDQpjb250ZW50LWxlbmd0aDogMzgNCg0K",
+        "request_escaped": "GET /outer-t2 HTTP/1.1\r\nhost: lab\r\ncontent-length: \r\ncontent-length: 57\r\n\r\nPOST /evil-t2 HTTP/1.1\r\nhost: lab\r\ncontent-length: 38\r\n\r\n",
+        "request_len": 132,
+        "request_sha256": "d5b372fd9ac3a930b65e667030fdb9453e72b980014989591232b734a3f148ab",
+        "response": {
+          "body_text": "<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.0//EN\">\n<HTML>\n  <HEAD><TITLE>Bad Request</TITLE></HEAD>\n  <BODY>\n    <H1>Bad Request</H1>\n    multiple content-length request headers\n    <HR>\n    <ADDRESS>\n     WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19) at\n     dd69220251ea:80\n    </ADDRESS>\n  </BODY>\n</HTML>\n",
+          "echo": null,
+          "headers": {
+            "content-length": [
+              "301"
+            ],
+            "content-type": [
+              "text/html; charset=ISO-8859-1"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 400,
+          "status_line": "HTTP/1.1 400 Bad Request"
+        },
+        "response_b64": "SFRUUC8xLjEgNDAwIEJhZCBSZXF1ZXN0DQpjb250ZW50LXR5cGU6IHRleHQvaHRtbDsgY2hhcnNldD1JU08tODg1OS0xDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDMwMQ0KDQo8IURPQ1RZUEUgSFRNTCBQVUJMSUMgIi0vL1czQy8vRFREIEhUTUwgNC4wLy9FTiI+CjxIVE1MPgogIDxIRUFEPjxUSVRMRT5CYWQgUmVxdWVzdDwvVElUTEU+PC9IRUFEPgogIDxCT0RZPgogICAgPEgxPkJhZCBSZXF1ZXN0PC9IMT4KICAgIG11bHRpcGxlIGNvbnRlbnQtbGVuZ3RoIHJlcXVlc3QgaGVhZGVycwogICAgPEhSPgogICAgPEFERFJFU1M+CiAgICAgV0VCcmljay8xLjguMSAoUnVieS8zLjMuMTQvMjAyNi0xMS0xOSkgYXQKICAgICBkZDY5MjIwMjUxZWE6ODAKICAgIDwvQUREUkVTUz4KICA8L0JPRFk+CjwvSFRNTD4K",
+        "response_len": 480,
+        "response_sha256": "62733d96d257f34877e96705412ae7a024be3d85a95fe6e6e7a241f32e45923f"
+      },
+      "checks": {
+        "attacker_outer_ok": false,
+        "backend_peer_port_same": false,
+        "cross_user_effect": false,
+        "separate_frontend_connections": true,
+        "victim_clean": true,
+        "victim_poisoned": false
+      },
+      "expectation_met": true,
+      "expected_inputs": {
+        "forwarded_victim_request_escaped": "GET /victim-t2 HTTP/1.1\r\nhost: lab\r\n\r\n",
+        "forwarded_victim_request_len": 38,
+        "smuggled_headers_len": 57
+      },
+      "trial": "t2",
+      "victim": {
+        "closed": false,
+        "elapsed_ms": 2.532,
+        "local_port": 58956,
+        "request_b64": "R0VUIC92aWN0aW0tdDIgSFRUUC8xLjENCmhvc3Q6IGxhYg0KY29ubmVjdGlvbjogY2xvc2UNCg0K",
+        "request_escaped": "GET /victim-t2 HTTP/1.1\r\nhost: lab\r\nconnection: close\r\n\r\n",
+        "request_len": 57,
+        "request_sha256": "da09338a35020aaa123abca3201ab942f39e676c3bf3fb928ade7ce6da8455f1",
+        "response": {
+          "body_text": "{\"headers\":[[\"aG9zdA==\",\"bGFi\"]],\"method\":\"R0VU\",\"version\":\"MS4x\",\"uri\":\"L3ZpY3RpbS10Mg==\",\"body\":\"\",\"peer_addr\":\"192.168.128.4\",\"peer_port\":53902}",
+          "echo": {
+            "body": "",
+            "headers": [
+              [
+                "host",
+                "lab"
+              ]
+            ],
+            "method": "GET",
+            "peer_addr": "192.168.128.4",
+            "peer_port": 53902,
+            "uri": "/victim-t2",
+            "version": "1.1"
+          },
+          "headers": {
+            "connection": [
+              "close"
+            ],
+            "content-length": [
+              "147"
+            ],
+            "date": [
+              "Mon, 14 Dec 2026 20:32:08 GMT"
+            ],
+            "server": [
+              "WEBrick/1.8.1 (Ruby/3.3.14/2026-11-19)"
+            ]
+          },
+          "status": 200,
+          "status_line": "HTTP/1.1 200 OK"
+        },
+        "response_b64": "SFRUUC8xLjEgMjAwIE9LDQpzZXJ2ZXI6IFdFQnJpY2svMS44LjEgKFJ1YnkvMy4zLjE0LzIwMjYtMTEtMTkpDQpkYXRlOiBNb24sIDE0IERlYyAyMDI2IDIwOjMyOjA4IEdNVA0KY29udGVudC1sZW5ndGg6IDE0Nw0KY29ubmVjdGlvbjogY2xvc2UNCg0KeyJoZWFkZXJzIjpbWyJhRzl6ZEE9PSIsImJHRmkiXV0sIm1ldGhvZCI6IlIwVlUiLCJ2ZXJzaW9uIjoiTVM0eCIsInVyaSI6IkwzWnBZM1JwYlMxME1nPT0iLCJib2R5IjoiIiwicGVlcl9hZGRyIjoiMTkyLjE2OC4xMjguNCIsInBlZXJfcG9ydCI6NTM5MDJ9",
+        "response_len": 291,
+        "response_sha256": "d7505db1c3fcc9432c07a118740ab5fe63d6ba7fa7f8dc47f21f99cfa489e46b"
+      }
+    }
+  ]
+}
