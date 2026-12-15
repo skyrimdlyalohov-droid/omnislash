@@ -131,12 +131,13 @@ func (p *PauseDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sour
 	attempts := p.attempts()
 
 	// Attribution seed connection (closed immediately; real work uses fresh conns).
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), timeout, p.MaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, timeout, p.MaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-	_ = conn0.Close()
+	e := run.Exec()
+	run.Close()
+	defer run.Close()
 
 	// 1) Baseline clean TTFB samples (same pinned session/source) for jitter gate
 	// and Koopman calibration. Uses existing readTTFB + clean request builder.
@@ -147,14 +148,20 @@ func (p *PauseDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sour
 		if err := ctx.Err(); err != nil {
 			return e.finish(), err
 		}
-		conn, derr := source.Dial(ctx)
+		var (
+			ttfb time.Duration
+			resp *Response
+			rerr error
+		)
+		derr := run.Do(DialPlain, func(conn net.Conn) error {
+			_ = setNoDelay(conn, true)
+			ttfb, resp, rerr = readTTFB(ctx, conn, cleanReq, 0, timeout)
+			return nil
+		})
 		if derr != nil {
 			e.addFinding(Finding{Kind: "dial_error", Confidence: ConfidenceLow, Detail: derr.Error()})
 			continue
 		}
-		_ = setNoDelay(conn, true)
-		ttfb, resp, rerr := readTTFB(ctx, conn, cleanReq, 0, timeout)
-		_ = conn.Close()
 		if resp != nil {
 			resp.Seq = len(e.res.Responses) + 1
 			e.res.Responses = append(e.res.Responses, *resp)
@@ -248,7 +255,7 @@ func (p *PauseDesyncProbe) ExecuteMulti(ctx context.Context, target Target, sour
 		if err := ctx.Err(); err != nil {
 			return e.finish(), err
 		}
-		probeResp, victimResp, ttfbMS, probeErr := p.runOnce(ctx, source, e, target, carrier, splitAt, pause, timeout, idle)
+		probeResp, victimResp, ttfbMS, probeErr := p.runOnce(ctx, run, e, target, carrier, splitAt, pause, timeout, idle)
 		if probeResp != nil {
 			lastProbeResp = probeResp
 		}
@@ -418,16 +425,14 @@ func (p *PauseDesyncProbe) buildCarrier(target Target, mode PauseMode) ([]byte, 
 	}
 }
 
-func (p *PauseDesyncProbe) runOnce(ctx context.Context, source ConnSource, e *exec, target Target, carrier []byte, splitAt int, pause, timeout, idle time.Duration) (*Response, *Response, float64, error) {
+func (p *PauseDesyncProbe) runOnce(ctx context.Context, run *ExchangeRun, e *exec, target Target, carrier []byte, splitAt int, pause, timeout, idle time.Duration) (*Response, *Response, float64, error) {
 	// Probe connection: split write using shared SplitRecordWriter.
-	conn, err := source.Dial(ctx)
-	if err != nil {
+	if err := run.Reconnect(); err != nil {
 		return nil, nil, 0, fmt.Errorf("probe: dial for pause: %w", err)
 	}
-	e.attach(conn)
 	e.timeout = timeout
 
-	rc := &recordingSplitConn{conn: conn, exec: e}
+	rc := &recordingSplitConn{conn: run.Conn(), exec: e}
 	sw := &obfuscation.SplitRecordWriter{
 		Pivot:           obfuscation.NewDesyncPivot(splitAt),
 		Delay:           pause,
@@ -439,8 +444,7 @@ func (p *PauseDesyncProbe) runOnce(ctx context.Context, source ConnSource, e *ex
 	ttfbMS := 0.0
 	var probeResp *Response
 	if writeErr != nil {
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 		return nil, nil, 0, fmt.Errorf("probe: split write: %w", writeErr)
 	}
 	resp, rerr := e.read()
@@ -449,8 +453,7 @@ func (p *PauseDesyncProbe) runOnce(ctx context.Context, source ConnSource, e *ex
 		ttfbMS = float64(time.Since(start).Microseconds()) / 1000.0
 	}
 	if rerr != nil && !isTimeout(rerr) && resp == nil {
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 		return probeResp, nil, ttfbMS, rerr
 	}
 	// Drain late frames (e.g. 100 Continue + final response for Expect mode).
@@ -459,15 +462,12 @@ func (p *PauseDesyncProbe) runOnce(ctx context.Context, source ConnSource, e *ex
 		probeResp = extra[0]
 		ttfbMS = float64(time.Since(start).Microseconds()) / 1000.0
 	}
-	_ = conn.Close()
-	e.conn = nil
+	run.Close()
 
 	// Victim/control request on a fresh connection from the same pinned source.
-	vConn, err := source.Dial(ctx)
-	if err != nil {
+	if err := run.Reconnect(); err != nil {
 		return probeResp, nil, ttfbMS, fmt.Errorf("probe: dial for victim: %w", err)
 	}
-	e.attach(vConn)
 	nonce := newNonce()
 	canaryPath := target.RequestPath()
 	if p.Path != "" {
@@ -476,13 +476,11 @@ func (p *PauseDesyncProbe) runOnce(ctx context.Context, source ConnSource, e *ex
 	victimReq := []byte(fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nX-Omnislash-Probe: %s\r\nConnection: keep-alive\r\n\r\n",
 		canaryPath, target.HostHeader(), nonce))
 	if err := e.write(victimReq); err != nil {
-		_ = vConn.Close()
-		e.conn = nil
+		run.Close()
 		return probeResp, nil, ttfbMS, fmt.Errorf("probe: victim write: %w", err)
 	}
 	after := e.readUntilIdle(idle)
-	_ = vConn.Close()
-	e.conn = nil
+	run.Close()
 	var victimResp *Response
 	if len(after) > 0 {
 		victimResp = after[len(after)-1]
