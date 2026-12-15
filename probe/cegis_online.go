@@ -201,11 +201,12 @@ func (o *OnlineGrammarOracle) measureCandidate(ctx context.Context, candidate []
 	if err := o.charge(); err != nil {
 		return nil, nil, err
 	}
-	conn, br, err := o.open(ctx)
+	run := (&Runner{}).Exchange(ctx, o.Target, o.Source, "cegis-oracle", o.timeout(), o.maxHeader(), o.maxBody())
+	defer run.Close()
+	conn, br, err := o.open(ctx, run)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer conn.Close()
 
 	if err := o.write(ctx, conn, candidate); err != nil {
 		return nil, nil, err
@@ -228,13 +229,12 @@ func (o *OnlineGrammarOracle) measureCandidate(ctx context.Context, candidate []
 			return candidateObs, victim, nil
 		}
 	}
-	_ = conn.Close()
+	run.Close()
 
-	conn2, br2, err := o.open(ctx)
+	conn2, br2, err := o.open(ctx, run)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer conn2.Close()
 	if err := o.write(ctx, conn2, victimReq); err != nil {
 		return nil, nil, err
 	}
@@ -331,39 +331,24 @@ func (o *OnlineGrammarOracle) exchange(ctx context.Context, payload []byte) (*or
 	if err := o.charge(); err != nil {
 		return nil, err
 	}
-	conn, br, err := o.open(ctx)
+	run := (&Runner{}).Exchange(ctx, o.Target, o.Source, "cegis-oracle", o.timeout(), o.maxHeader(), o.maxBody())
+	defer run.Close()
+	conn, br, err := o.open(ctx, run)
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
 	if err := o.write(ctx, conn, payload); err != nil {
 		return nil, err
 	}
 	return o.readOne(conn, br, o.timeout())
 }
 
-func (o *OnlineGrammarOracle) open(ctx context.Context) (net.Conn, *bufio.Reader, error) {
-	conn, err := o.dial(ctx)
+func (o *OnlineGrammarOracle) open(ctx context.Context, run *ExchangeRun) (net.Conn, *bufio.Reader, error) {
+	conn, err := run.OpenConn(DialOracle)
 	if err != nil {
 		return nil, nil, err
 	}
 	return conn, bufio.NewReaderSize(conn, 16<<10), nil
-}
-
-func (o *OnlineGrammarOracle) dial(ctx context.Context) (net.Conn, error) {
-	type oracleDialer interface {
-		DialOracle(context.Context) (net.Conn, error)
-	}
-	if d, ok := o.Source.(oracleDialer); ok {
-		return d.DialOracle(ctx)
-	}
-	type mutationAware interface {
-		MutationEnabled() bool
-	}
-	if m, ok := o.Source.(mutationAware); ok && m.MutationEnabled() {
-		return nil, errors.New("probe: online CEGIS requires DialOracle when mutation is enabled")
-	}
-	return o.Source.Dial(ctx)
 }
 
 func (o *OnlineGrammarOracle) write(ctx context.Context, conn net.Conn, payload []byte) error {
