@@ -287,16 +287,26 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			synthesis.Rules, synthesis.Survivors, synthesis.Rejected, synthesis.Signal)
 	}
 
+	splitWrites := p.SplitWrites
 	var splitDetail string
-	if p.SplitWrites {
+	if splitWrites {
 		pivot := p.DesyncPivot
 		if pivot <= 0 {
 			pivot = defaultDesyncPivot(payload, variant)
+			// An auto pivot that cannot form two records is a property of the
+			// payload, not a probe failure: fall back to the byte-exact single
+			// write instead of aborting with a parser-engine fault.
+			if pivot < obfuscation.DefaultMinSplitSegmentBytes ||
+				len(payload)-pivot < obfuscation.DefaultMinSplitSegmentBytes {
+				splitWrites = false
+			}
 		}
-		if pivot <= 0 || pivot >= len(payload) {
-			return nil, fmt.Errorf("probe: desync pivot %d outside payload of %d bytes", pivot, len(payload))
+		if splitWrites {
+			if pivot <= 0 || pivot >= len(payload) {
+				return nil, fmt.Errorf("probe: desync pivot %d outside payload of %d bytes", pivot, len(payload))
+			}
+			splitDetail = fmt.Sprintf("pivot=%d omega=%.1frad/s", pivot, p.BufferPhaseOmega)
 		}
-		splitDetail = fmt.Sprintf("pivot=%d omega=%.1frad/s", pivot, p.BufferPhaseOmega)
 	}
 
 	ex := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
@@ -326,7 +336,7 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 	// the probe keeps the historical marker-only behaviour.
 	var baselineVictim *Response
 	shiftHits := 0
-	if p.SuccessContains == "" && !p.SplitWrites {
+	if p.SuccessContains == "" && !splitWrites {
 		baselineVictim, _ = ex.OneShot(p.Name()+"-baseline", victim)
 	}
 	// Payload-response latencies are the delay-embedding samples used to lock
@@ -347,7 +357,7 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			}
 		}
 		var writeErr error
-		if p.SplitWrites {
+		if splitWrites {
 			pivot := p.DesyncPivot
 			if pivot <= 0 {
 				pivot = defaultDesyncPivot(payload, variant)
@@ -425,7 +435,7 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 			poisonResponses = append(poisonResponses, after...)
 			for _, r := range poisonResponses {
 				if r != nil && p.markerIn(r) {
-					p.confirmChain(e, payload, target, idle, variant,
+					p.confirmChain(e, payload, victim, target, idle, variant,
 						fmt.Sprintf("response %d contained %q after a %s chain", r.Seq, p.SuccessContains, variant),
 						r.Seq)
 					return e.finish(), nil
@@ -437,17 +447,17 @@ func (p *SmuggleChainProbe) ExecuteMulti(ctx context.Context, target Target, sou
 		// victim from the same target. A status corruption (the existing
 		// prefix_corruption rule) or a structural/MDL/skeleton shift is a
 		// real desync only after it reproduces on a second independent victim.
-		if confirmed, detail, response := p.shiftOracle(baselineVictim, after, probeResp); confirmed {
+		if confirmed, detail, response := p.shiftOracle(baselineVictim, after); confirmed {
 			shiftHits++
 			if shiftHits >= 2 {
-				p.confirmChain(e, payload, target, idle, variant, detail, response)
+				p.confirmChain(e, payload, victim, target, idle, variant, detail, response)
 				return e.finish(), nil
 			}
 		}
 	}
 
 	detail := fmt.Sprintf("marker %q did not appear after %d attempts", p.SuccessContains, attempts)
-	if p.SuccessContains == "" && !p.SplitWrites {
+	if p.SuccessContains == "" && !splitWrites {
 		detail = fmt.Sprintf("marker-free status/structural oracle did not confirm after %d attempts", attempts)
 	}
 	e.addFinding(Finding{
@@ -535,20 +545,38 @@ func firstExtraResponse(responses []*Response) *Response {
 	return nil
 }
 
+// responseCompleteForShift reports whether a response carries a complete body
+// for its declared framing. A partial body is not wire evidence: comparing it
+// to a full baseline would manufacture a structural shift.
+func responseCompleteForShift(r *Response) bool {
+	if r == nil || r.Status == 0 || r.Raw == "" || r.Truncated {
+		return false
+	}
+	for _, h := range r.Headers {
+		if strings.EqualFold(h.Key, "Content-Length") {
+			n, err := strconv.Atoi(strings.TrimSpace(h.Value))
+			if err != nil || n < 0 {
+				return true
+			}
+			return len(r.Body) == n
+		}
+	}
+	return true
+}
+
 // shiftOracle is the marker-free confirmation oracle. It reuses the existing
 // status-corruption rule and the value-free StructuralShift/MDLComparator
 // primitives; it does not introduce a new classification family.
-func (p *SmuggleChainProbe) shiftOracle(baseline *Response, after []*Response, probeResp *Response) (bool, string, int) {
-	if baseline == nil {
+func (p *SmuggleChainProbe) shiftOracle(baseline *Response, after []*Response) (bool, string, int) {
+	if baseline == nil || len(after) == 0 {
 		return false, "", 0
 	}
-	var victim *Response
-	if len(after) > 0 {
-		victim = after[0]
-	} else {
-		victim = probeResp
-	}
-	if victim == nil || victim.Status == 0 {
+	// A marker-free shift needs a complete response on the victim connection.
+	// A missing read (for example an idle timeout) or a response whose body
+	// read failed has no victim wire evidence, and the payload response is not
+	// a victim observation, so it is never compared as a fallback.
+	victim := after[0]
+	if !responseCompleteForShift(baseline) || !responseCompleteForShift(victim) {
 		return false, "", 0
 	}
 	if len(after) > 1 {
@@ -574,12 +602,19 @@ func (p *SmuggleChainProbe) shiftOracle(baseline *Response, after []*Response, p
 }
 
 // confirmChain performs the common high-confidence confirmation side effects:
-// finding promotion, AST-minimized PoC, optional ACL escalation and Bell queue
-// correlation. Both the marker path and the marker-free oracle use it.
-func (p *SmuggleChainProbe) confirmChain(e *exec, payload []byte, target Target, idle time.Duration,
+// finding promotion, exact carrier/victim pair capture, AST-minimized PoC,
+// optional ACL escalation and Bell queue correlation. Both the marker path and
+// the marker-free oracle use it.
+func (p *SmuggleChainProbe) confirmChain(e *exec, payload, victim []byte, target Target, idle time.Duration,
 	variant SmuggleVariant, detail string, responseSeq int) {
 	if e == nil {
 		return
+	}
+	if e.res.RawPair == nil {
+		e.res.RawPair = &RawPair{
+			Clean:   string(victim),
+			Mutated: string(payload),
+		}
 	}
 	e.addFinding(Finding{
 		Kind:       "smuggle_confirmed",
@@ -1473,8 +1508,12 @@ func (c *splitWriteRecorder) Write(p []byte) (int, error) {
 	took := time.Since(t0)
 	if n > 0 {
 		c.e.seq++
-		c.e.res.addWrite(c.e.seq, raw[:n], c.at, took)
-		c.e.sink.record(raw[:n])
+		logged := n
+		if logged > len(raw) {
+			logged = len(raw)
+		}
+		c.e.res.addWrite(c.e.seq, raw[:logged], c.at, took)
+		c.e.sink.record(raw[:logged])
 	}
 	return n, err
 }

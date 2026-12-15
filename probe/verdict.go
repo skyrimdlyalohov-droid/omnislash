@@ -59,6 +59,9 @@ type Verdict struct {
 	Carrier       []byte     `json:"carrier,omitempty"`
 	Victim        []byte     `json:"victim,omitempty"`
 	ResponseSeq   int        `json:"response_seq,omitempty"`
+	// FindingKind is the exact high-confidence finding a type-specific Judge
+	// confirmed. Replay must reproduce this same finding kind.
+	FindingKind string `json:"finding_kind,omitempty"`
 	// PoCAllowed means the exact bytes are worth exporting even when the
 	// campaign objective is not met. ObjectiveMet is the only success gate.
 	PoCAllowed   bool `json:"poc_allowed"`
@@ -76,6 +79,12 @@ type ExchangePlan struct {
 	Attempts int           `json:"attempts,omitempty"`
 	Idle     time.Duration `json:"idle,omitempty"`
 	Budget   time.Duration `json:"budget,omitempty"`
+	// Findings are the probe's typed observations for this exchange. A Judge
+	// evaluates only these observations and never re-derives them from priors.
+	Findings []Finding `json:"-"`
+	// ObjectiveKind is the finding kind the caller asks the Judge to confirm.
+	// Empty lets the Judge pick any kind it owns.
+	ObjectiveKind string `json:"-"`
 }
 
 // Profile records the front-end/back-end facts that determine which plans are
@@ -124,22 +133,29 @@ type verdictShape struct {
 // Confirmed impact kinds are reproduced and objective-met; self-smuggling is a
 // real observed differential but not cross-user impact.
 var verdictShapes = map[string]verdictShape{
-	"smuggle_confirmed":        {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"desync_confirmed":         {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"h2_cl_confirmed":          {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"h3_cl_desync":             {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"h3_te_desync":             {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"cache_poisoned":           {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"idor_entropy_shift":       {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"wcd_cache_poisoned":       {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"bell_queue_coupling":      {kind: "queue_coupling", evidenceState: EvidenceReproduced, scope: ScopeCrossClient, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"race_confirmed":           {kind: "race_condition", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"universal_key_confirmed":  {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"upgrade_desync_confirmed": {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"internal_acl_bypass":      {kind: "acl_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"bola":                     {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"bfla":                     {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
-	"blind_403":                {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"smuggle_confirmed":             {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"desync_confirmed":              {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h2_cl_confirmed":               {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h2_binary_smuggle_confirmed":   {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h2_flow_confirmed":             {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h2c_tunnel_confirmed":          {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h2_tunnel_confirmed":           {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"pause_desync_confirmed":        {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h3_cl_desync":                  {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"h3_te_desync":                  {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"cache_poisoned":                {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"idor_entropy_shift":            {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"mass_assignment_entropy_shift": {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"wcd_cache_poisoned":            {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"bell_queue_coupling":           {kind: "queue_coupling", evidenceState: EvidenceReproduced, scope: ScopeCrossClient, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"race_confirmed":                {kind: "race_condition", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"race_success":                  {kind: "race_condition", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"universal_key_confirmed":       {kind: "cache_poisoning", evidenceState: EvidenceReproduced, scope: ScopeGlobal, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"upgrade_desync_confirmed":      {kind: "request_smuggling", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"internal_acl_bypass":           {kind: "acl_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"bola":                          {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"bfla":                          {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
+	"blind_403":                     {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
 
 	"smuggled_response_observed": {kind: "parser_differential", evidenceState: EvidenceObserved, scope: ScopeSelf, severity: SeverityMedium, pocAllowed: true, objectiveMet: false},
 	"smuggle_chain_unconfirmed":  {kind: "request_smuggling_lead", evidenceState: EvidenceObserved, scope: ScopeNone, severity: SeverityLow, pocAllowed: false, objectiveMet: false},
@@ -161,8 +177,11 @@ var verdictShapes = map[string]verdictShape{
 // findings never promote themselves to objective-met.
 var verdictKindOrder = []string{
 	"smuggle_confirmed", "desync_confirmed", "h2_cl_confirmed",
-	"h3_cl_desync", "h3_te_desync", "cache_poisoned", "idor_entropy_shift", "wcd_cache_poisoned",
-	"bell_queue_coupling", "race_confirmed", "universal_key_confirmed",
+	"h2_binary_smuggle_confirmed", "h2_flow_confirmed", "h2c_tunnel_confirmed",
+	"h2_tunnel_confirmed", "pause_desync_confirmed",
+	"h3_cl_desync", "h3_te_desync", "cache_poisoned", "idor_entropy_shift",
+	"mass_assignment_entropy_shift", "wcd_cache_poisoned",
+	"bell_queue_coupling", "race_confirmed", "race_success", "universal_key_confirmed",
 	"upgrade_desync_confirmed", "internal_acl_bypass", "bola", "bfla", "blind_403",
 }
 
@@ -218,14 +237,16 @@ func VerdictFromResult(res *Result) *Verdict {
 			Score:      f.Score,
 		})
 	}
-	// Objective-met findings win deterministically.
+	// Objective-met findings win deterministically, and only through the
+	// type-specific Judge that owns the finding family.
 	for _, kind := range verdictKindOrder {
 		for _, f := range res.Findings {
 			if f.Kind == kind && f.Confidence == ConfidenceHigh {
-				applyVerdictShape(v, verdictShapes[kind])
-				v.Confidence = f.Confidence
-				v.ResponseSeq = f.Response
-				return v
+				if judged, ok := confirmViaJudge(res, kind); ok {
+					judged.Confidence = f.Confidence
+					judged.ResponseSeq = f.Response
+					return &judged
+				}
 			}
 		}
 	}
@@ -280,12 +301,18 @@ func strongestConfidence(findings []Finding) string {
 	return best
 }
 
-// victimFromResult returns the last non-TE request as a best-effort victim
-// projection. Carrier is the exact PoC request; an empty victim means the
-// controller must supply it from the plan.
+// victimFromResult returns the clean baseline request when the probe recorded
+// a RawPair, otherwise the last non-TE request as a best-effort projection.
+// Carrier is the exact PoC request; an empty victim means the controller must
+// supply it from the plan.
 func victimFromResult(res *Result, carrier []byte) []byte {
 	if res == nil {
 		return nil
+	}
+	if res.RawPair != nil {
+		if clean := res.RawPair.Clean; strings.TrimSpace(clean) != "" && clean != string(carrier) {
+			return []byte(clean)
+		}
 	}
 	for i := len(res.Exchanges) - 1; i >= 0; i-- {
 		raw := res.Exchanges[i].Raw

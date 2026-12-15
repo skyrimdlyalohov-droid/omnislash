@@ -653,6 +653,8 @@ type mutationConn struct {
 	resp     []byte
 	readErr  error
 	fault    error
+	wrote    bool
+	read     bool
 	finished bool
 }
 
@@ -661,6 +663,9 @@ func newMutationConn(conn net.Conn, mut *PayloadMutator, seed int64, fsm *Parser
 }
 
 func (c *mutationConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	c.wrote = true
+	c.mu.Unlock()
 	if !looksLikeHTTP1Request(p) {
 		// Binary frames (HTTP/2, WebSocket after upgrade) must never be
 		// rewritten as an HTTP/1 header block.
@@ -693,10 +698,24 @@ func (c *mutationConn) Write(p []byte) (int, error) {
 	if c.mut != nil && len(c.mut.Modes) > 1 {
 		c.seed++
 	}
-	return c.Conn.Write(mutated)
+	// A mutation may change the payload length. net.Conn.Write reports the
+	// bytes consumed from the caller's buffer, so a fully written mutation is
+	// len(p) rather than len(mutated); otherwise exec.write mistakes it for a
+	// short write.
+	n, werr := c.Conn.Write(mutated)
+	if werr == nil && n != len(mutated) {
+		werr = io.ErrShortWrite
+	}
+	if werr != nil {
+		return 0, werr
+	}
+	return len(p), nil
 }
 
 func (c *mutationConn) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	c.read = true
+	c.mu.Unlock()
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		c.mu.Lock()
@@ -762,6 +781,8 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 	raw := append([]byte(nil), c.resp...)
 	readErr := c.readErr
 	fault := c.fault
+	wrote := c.wrote
+	read := c.read
 	c.mu.Unlock()
 
 	// A probe that owns its parser verdict already ran a control request or saw
@@ -769,6 +790,12 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 	// plain 400 Bad Request as FE_Closed_BE_Waiting and manufacture a finding.
 	if res != nil && res.ParserVerdictOwned {
 		return fault
+	}
+	// Attribution-only connections (for example the DialPlain probe opened to
+	// fingerprint a path) never carry an exchange. Running the FSM on their
+	// empty buffer would manufacture an engine_fault finding.
+	if !wrote && !read && fault == nil {
+		return nil
 	}
 
 	observedErr := runErr

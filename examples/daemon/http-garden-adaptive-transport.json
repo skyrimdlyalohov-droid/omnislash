@@ -16,21 +16,7 @@
   "probe": {
     "read_timeout": "5s",
     "max_response_bytes": 2097152,
-    "mutation_enabled": true,
-    "mutation_mode": "",
-    "mutation_modes": [
-      "header_folding",
-      "chunk_extensions",
-      "case_mixing",
-      "boundary_shift",
-      "ows_before_colon",
-      "ows_in_value",
-      "conflicting_framing",
-      "chunk_boundary",
-      "te_tab",
-      "te_xchunked",
-      "cl_leading_zero"
-    ]
+    "mutation_enabled": false
   },
   "scope": {
     "enabled": true,

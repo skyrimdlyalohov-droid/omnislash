@@ -152,8 +152,12 @@ func (e *exec) write(payload []byte) error {
 	took := time.Since(t0)
 	if n > 0 {
 		e.seq++
-		e.res.addWrite(e.seq, raw[:n], at, took)
-		e.sink.record(raw[:n])
+		logged := n
+		if logged > len(raw) {
+			logged = len(raw)
+		}
+		e.res.addWrite(e.seq, raw[:logged], at, took)
+		e.sink.record(raw[:logged])
 	}
 	if err != nil {
 		return err

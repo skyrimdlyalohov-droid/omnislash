@@ -8,7 +8,7 @@ IMAGE   ?= omnislash:$(VERSION)
 CONFIG  ?= config.json
 COMPOSE ?= docker compose
 
-.PHONY: all build run gateway daemon daemon-build daemon-once release pipeline e2e radar incubate calibrate project test race vet fmt check lint docker up down logs ps scrape clean
+.PHONY: all build run gateway daemon daemon-build daemon-once release pipeline e2e radar incubate calibrate project test race vet fmt arch check lint docker up down logs ps scrape clean
 
 all: build
 
@@ -58,13 +58,16 @@ race:
 vet:
 	go vet ./...
 
+arch:
+	go run ./cmd/archcheck .
+
 fmt:
 	gofmt -w .
 
 lint:
 	golangci-lint run
 
-check: fmt vet test
+check: fmt vet arch test
 
 docker:
 	docker build --build-arg VERSION=$(VERSION) -t $(IMAGE) .

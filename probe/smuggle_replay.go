@@ -25,6 +25,9 @@ type SmuggleReplayProbe struct {
 	// ExpectVictimShift confirms cross-user impact: the victim response differs
 	// from a baseline victim twice.
 	ExpectVictimShift bool
+	// ConfirmKind is the original finding kind the replay must reproduce. It
+	// defaults to replay_confirmed for callers that do not select a type.
+	ConfirmKind string
 
 	SuccessContains string
 	MaxHeader       int64
@@ -32,6 +35,13 @@ type SmuggleReplayProbe struct {
 }
 
 func (p *SmuggleReplayProbe) Name() string { return "smuggling/replay" }
+
+func (p *SmuggleReplayProbe) confirmKind() string {
+	if p != nil && p.ConfirmKind != "" {
+		return p.ConfirmKind
+	}
+	return "replay_confirmed"
+}
 
 func (p *SmuggleReplayProbe) Execute(ctx context.Context, target Target, conn net.Conn) (*Result, error) {
 	return nil, fmt.Errorf("%w: use ExecuteMulti", ErrMultiConn)
@@ -71,6 +81,8 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 	defer ex.Close()
 	e := ex.Exec()
 	shiftHits := 0
+	markerHits := 0
+	extraHits := 0
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return e.finish(), err
@@ -90,18 +102,28 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 		extras := e.readUntilIdle(idle)
 		if p.ExpectExtra {
 			if extra := firstExtraResponse(extras); extra != nil {
-				e.addFinding(Finding{Kind: "replay_confirmed", Confidence: ConfidenceHigh,
-					Detail:   fmt.Sprintf("replay produced a second non-1xx response on the poison connection (status=%d)", extra.Status),
-					Response: extra.Seq})
-				return e.finish(), nil
+				extraHits++
+				if extraHits >= 2 {
+					e.addFinding(Finding{Kind: p.confirmKind(), Confidence: ConfidenceHigh,
+						Detail:   fmt.Sprintf("replay produced a second non-1xx response on the poison connection twice (status=%d)", extra.Status),
+						Response: extra.Seq})
+					return e.finish(), nil
+				}
 			}
 		}
-		if p.SuccessContains != "" {
+		// A marker is a marker-free-path fallback only: when the replay was
+		// selected to reproduce a typed structural effect (extra response or
+		// victim shift), the marker alone must never confirm it.
+		if p.SuccessContains != "" && !p.ExpectExtra && !p.ExpectVictimShift {
 			for _, r := range append([]*Response{probeResp}, extras...) {
 				if r != nil && helper.markerIn(r) {
-					e.addFinding(Finding{Kind: "replay_confirmed", Confidence: ConfidenceHigh,
-						Detail: fmt.Sprintf("replay marker %q observed", p.SuccessContains), Response: r.Seq})
-					return e.finish(), nil
+					markerHits++
+					if markerHits >= 2 {
+						e.addFinding(Finding{Kind: p.confirmKind(), Confidence: ConfidenceHigh,
+							Detail: fmt.Sprintf("replay marker %q observed twice", p.SuccessContains), Response: r.Seq})
+						return e.finish(), nil
+					}
+					break
 				}
 			}
 		}
@@ -115,10 +137,10 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 				return e.finish(), fmt.Errorf("probe: replay victim write: %w", err)
 			}
 			after := e.readUntilIdle(idle)
-			if confirmed, detail, response := helper.shiftOracle(baseline, after, probeResp); confirmed {
+			if confirmed, detail, response := helper.shiftOracle(baseline, after); confirmed {
 				shiftHits++
 				if shiftHits >= 2 {
-					e.addFinding(Finding{Kind: "replay_confirmed", Confidence: ConfidenceHigh,
+					e.addFinding(Finding{Kind: p.confirmKind(), Confidence: ConfidenceHigh,
 						Detail: "replay reproduced victim shift twice: " + detail, Response: response})
 					return e.finish(), nil
 				}
@@ -127,9 +149,12 @@ func (p *SmuggleReplayProbe) ExecuteMulti(ctx context.Context, target Target, so
 		// In same-connection mode the backend may deliver both responses after
 		// the victim write; keep the flag explicit for callers that mix modes.
 		if p.ExpectExtra && len(extras) == 0 && probeResp != nil && len(e.res.Responses) > 1 {
-			addFindingOnce(e.res, Finding{Kind: "replay_confirmed", Confidence: ConfidenceHigh,
-				Detail: "replay produced multiple final responses on one request", Response: probeResp.Seq})
-			return e.finish(), nil
+			extraHits++
+			if extraHits >= 2 {
+				addFindingOnce(e.res, Finding{Kind: p.confirmKind(), Confidence: ConfidenceHigh,
+					Detail: "replay produced multiple final responses on one request twice", Response: probeResp.Seq})
+				return e.finish(), nil
+			}
 		}
 	}
 	e.addFinding(Finding{Kind: "raw_replay_unconfirmed", Confidence: ConfidenceLow,

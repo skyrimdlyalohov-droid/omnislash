@@ -21,6 +21,11 @@ fi
 if [ ! -f "$WORK/learned_weights.json" ]; then
   cp state/learned_weights.json "$WORK/learned_weights.json"
 fi
+# Step 8 rollback baseline: compare_loop_metrics.py restores this copy when a
+# closed-loop campaign degrades against its open-loop reference.
+if [ ! -f "$WORK/learned_weights.baseline.json" ]; then
+  cp "$WORK/learned_weights.json" "$WORK/learned_weights.baseline.json"
+fi
 
 missing=0
 for port in $(seq 18101 18116); do

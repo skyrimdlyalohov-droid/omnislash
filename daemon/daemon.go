@@ -902,20 +902,31 @@ func (d *Daemon) execute(ctx context.Context, j *JobConfig) Outcome {
 		// config stays as the operator wrote it, while each attempt uses the
 		// currently best-ranked variant or mutation.
 		attemptJob := d.applyLearningWithRoll(j, roll)
+		attemptJob.planAudit = planAuditFor(j, &attemptJob, roll)
 		d.inheritUnkeyedHeaders(&attemptJob, host)
 		d.inheritMPSCoupleWeights(&attemptJob)
 		p, err := buildProbe(&attemptJob)
 		if err != nil {
-			d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), nil, err, false, roll)
+			d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), nil, err, false, roll, nil)
 			return Outcome{Job: j.Name, Result: last, Err: err}
 		}
 		res, err := d.exec.Run(ctx, target, p, attemptJob.tlsMode())
 		d.rememberUnkeyedHeaders(host, res)
 		res = d.confirmCrossExit(ctx, &attemptJob, target, res, err)
-		res = probe.RefreshVerdict(res)
+		// Promote FSM parser evidence before observation/replay so the audit
+		// verdict, PoC and success gate all evaluate the same findings.
+		parserDivergence, engineFault := promoteParserEvidence(res, err)
+		// Observe math/bizlogic and refresh the Judge verdict before replay and
+		// the success gate, so a late bizlogic finding can still be replayed.
+		obs := d.prepareAttempt(&attemptJob, res)
+		if obs != nil {
+			obs.parserDivergence = parserDivergence
+			obs.engineFault = engineFault
+			obs.parserSet = true
+		}
 		d.replayVerdict(ctx, &attemptJob, res)
 		success := jobSucceeded(&attemptJob, res, err)
-		d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), res, err, success, roll)
+		d.recordAttempt(&attemptJob, attemptJob.recordedAttempt(attempt), res, err, success, roll, obs)
 		if auditErr := d.auditFailure(); auditErr != nil {
 			return Outcome{Job: j.Name, Result: res, Err: auditErr}
 		}
@@ -1311,7 +1322,14 @@ func jobSucceeded(j *JobConfig, res *probe.Result, err error) bool {
 	}
 	// Success is the campaign objective plus a byte-exact replay. Evidence-only
 	// findings (parser_differential, engine_fault, target_rejected) never pass.
-	return res.Verdict.ObjectiveMet && res.Verdict.ReplayPassed
+	return verdictReplayed(res)
+}
+
+// verdictReplayed is the single success/feedback predicate for the whole
+// daemon: objective met and replay passed. The Python feedback loop mirrors
+// this gate when it labels an audit record.
+func verdictReplayed(res *probe.Result) bool {
+	return res != nil && res.Verdict != nil && res.Verdict.ObjectiveMet && res.Verdict.ReplayPassed
 }
 
 // CaidoPushEvent is one successfully exported Replay tab. The daemon keeps a
@@ -1352,6 +1370,77 @@ func CaidoReplayTab(host, path, kind string) string {
 	return fmt.Sprintf("[OMNISLASH] %s%s - %s", h, p, k)
 }
 
+// PlanAudit explains why one attempt ran the plan it ran. It is the audit
+// record for the "plan selection is observable" requirement: the probe owner
+// stays daemon.execute, while priors/exploration/orchestrator can only change
+// the selected plan and must leave a reason in the JSONL line.
+type PlanAudit struct {
+	Probe   string   `json:"probe"`
+	Variant string   `json:"variant,omitempty"`
+	TLS     string   `json:"tls"`
+	Reason  string   `json:"reason"`
+	Explore bool     `json:"explore,omitempty"`
+	Changed []string `json:"changed,omitempty"`
+}
+
+// planAuditFor compares the declared job with the per-attempt copy and names
+// the single reason that selected the effective plan.
+func planAuditFor(declared, chosen *JobConfig, roll explorationRoll) *PlanAudit {
+	if declared == nil || chosen == nil {
+		return nil
+	}
+	pa := &PlanAudit{
+		Probe:   chosen.Probe,
+		Variant: chosen.Variant,
+		TLS:     chosen.tlsMode(),
+		Explore: roll.explore,
+	}
+	if declared.Variant != chosen.Variant {
+		pa.Changed = append(pa.Changed, "variant")
+	}
+	if !equalStrings(declared.Mutations, chosen.Mutations) {
+		pa.Changed = append(pa.Changed, "mutations")
+	}
+	if !equalInts(declared.DeclaredLengths, chosen.DeclaredLengths) {
+		pa.Changed = append(pa.Changed, "declared_lengths")
+	}
+	switch {
+	case chosen.skipLearning:
+		pa.Reason = "orchestrator"
+	case roll.explore:
+		pa.Reason = "exploration"
+	case len(pa.Changed) > 0:
+		pa.Reason = "priors"
+	default:
+		pa.Reason = "declared"
+	}
+	return pa
+}
+
+func equalStrings(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func equalInts(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // Record is one JSONL audit line.
 type Record struct {
 	Time        time.Time         `json:"time"`
@@ -1370,6 +1459,7 @@ type Record struct {
 	Findings    []probe.Finding   `json:"findings,omitempty"`
 	Statuses    []int             `json:"statuses,omitempty"`
 	Learning    LearningMeta      `json:"learning,omitempty"`
+	PlanAudit   *PlanAudit        `json:"plan_audit,omitempty"`
 	// DeceptionUncertain is true when a mandatory semantic/NCD check could not
 	// run. Such a record is an engine fault, never a clean target response.
 	DeceptionUncertain bool `json:"deception_uncertain,omitempty"`
@@ -1411,10 +1501,85 @@ func (j *JobConfig) recordedAttempt(loop int) int {
 }
 
 func (d *Daemon) record(j *JobConfig, attempt int, res *probe.Result, err error, success bool) {
-	d.recordAttempt(j, attempt, res, err, success, explorationRoll{})
+	d.recordAttempt(j, attempt, res, err, success, explorationRoll{}, nil)
 }
 
-func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err error, success bool, roll explorationRoll) {
+// attemptObservations carries the score-only observations computed before
+// replay so recordAttempt does not run them a second time.
+type attemptObservations struct {
+	math             *omnislash.MathTelemetry
+	biz              *BizLogicAudit
+	parserDivergence string
+	engineFault      bool
+	parserSet        bool
+}
+
+// promoteParserEvidence is idempotent: it mirrors the timing divergence into
+// res.ParserDivergence and appends the FSM-derived finding once. execute calls
+// it before replay/success; recordAttempt calls it for callers that bypass
+// execute.
+func promoteParserEvidence(res *probe.Result, err error) (string, bool) {
+	if res == nil {
+		return "", false
+	}
+	divergence := res.ParserDivergence
+	if res.TimingDivergence == string(probe.ParserTimingDesync) &&
+		(divergence == "" || divergence == string(probe.ParserSyncOK)) {
+		divergence = res.TimingDivergence
+		res.ParserDivergence = divergence
+	}
+	fault := probe.ClassifyParserFault(res, probe.ParserState(divergence), err)
+	if fault.State == probe.ParserFEClosedBEWaiting {
+		if fault.EdgeReject {
+			kind := "engine_fault"
+			detail := "edge rejected smuggle with Connection: close; false-positive desync signal"
+			confidence := probe.ConfidenceMedium
+			if fault.WAF {
+				kind = "waf_blocked"
+				detail = "edge WAF rejected smuggle (e.g. Server: kittenx) with Connection: close; not a desync"
+				confidence = probe.ConfidenceHigh
+			}
+			if !containsFindingKind(res, kind) {
+				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: confidence, Detail: detail, Response: fault.EdgeSeq})
+			}
+		} else if fault.Desync && !containsFindingKind(res, "desync_confirmed") {
+			res.Findings = append(res.Findings, probe.Finding{
+				Kind:       "desync_confirmed",
+				Confidence: probe.ConfidenceHigh,
+				Detail:     "FSM classified the exchange as frontend closed / backend waiting",
+			})
+		}
+	}
+	return divergence, fault.State == probe.ParserEngineFault
+}
+
+func containsFindingKind(res *probe.Result, kind string) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		if f.Kind == kind {
+			return true
+		}
+	}
+	return false
+}
+
+// prepareAttempt runs math and business-logic observation and refreshes the
+// Judge verdict. execute calls it before replay/success; recordAttempt calls
+// it for UI/test paths that bypass execute.
+func (d *Daemon) prepareAttempt(j *JobConfig, res *probe.Result) *attemptObservations {
+	if d == nil || res == nil {
+		return nil
+	}
+	obs := &attemptObservations{}
+	obs.math = d.observeMath(j, res)
+	obs.biz = d.observeBizLogic(j, res)
+	probe.RefreshVerdict(res)
+	return obs
+}
+
+func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err error, success bool, roll explorationRoll, obs *attemptObservations) {
 	label := classifyOutcome(res, err)
 	// A broken exit is evidence about the proxy, never about the technique.
 	// It is written to the audit line but must not reach learning (FSM sonar,
@@ -1425,16 +1590,17 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		success = false
 	}
 	rec := Record{
-		Time:     d.now(),
-		Job:      j.Name,
-		Attempt:  attempt,
-		Target:   j.Target.Addr,
-		Probe:    j.Probe,
-		TLS:      j.tlsMode(),
-		Success:  success,
-		Learning: learningMeta(j, res),
-		Outcome:  string(label),
-		Explore:  roll.explore,
+		Time:      d.now(),
+		Job:       j.Name,
+		Attempt:   attempt,
+		Target:    j.Target.Addr,
+		Probe:     j.Probe,
+		TLS:       j.tlsMode(),
+		Success:   success,
+		Learning:  learningMeta(j, res),
+		PlanAudit: j.planAudit,
+		Outcome:   string(label),
+		Explore:   roll.explore,
 	}
 	if err != nil {
 		rec.Error = err.Error()
@@ -1447,57 +1613,30 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		rec.Attribution = res.Attribution
 		// A registered FSM verdict must never be lost between the runner and
 		// the audit line, even when the result came from a test executor.
-		rec.ParserDivergence = res.ParserDivergence
-		// A timing-only differential verdict is promoted only when the byte
-		// FSM has no stronger result. Keeping both in sync makes the FSM feed
-		// and the audit line agree on what was observed.
-		if res.TimingDivergence == string(probe.ParserTimingDesync) &&
-			(rec.ParserDivergence == "" || rec.ParserDivergence == string(probe.ParserSyncOK)) {
-			rec.ParserDivergence = res.TimingDivergence
-			res.ParserDivergence = rec.ParserDivergence
+		var parserDivergence string
+		var engineFault bool
+		if obs != nil && obs.parserSet {
+			parserDivergence, engineFault = obs.parserDivergence, obs.engineFault
+		} else {
+			parserDivergence, engineFault = promoteParserEvidence(res, err)
 		}
-		parserFault := probe.ClassifyParserFault(res, probe.ParserState(res.ParserDivergence), err)
-		if parserFault.State == probe.ParserFEClosedBEWaiting {
-			if parserFault.EdgeReject {
-				kind := "engine_fault"
-				detail := "edge rejected smuggle with Connection: close; false-positive desync signal"
-				conf := probe.ConfidenceMedium
-				if parserFault.WAF {
-					kind = "waf_blocked"
-					detail = "edge WAF rejected smuggle (e.g. Server: kittenx) with Connection: close; not a desync"
-					conf = probe.ConfidenceHigh
-				}
-				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: conf, Detail: detail, Response: parserFault.EdgeSeq})
-			} else if parserFault.Desync {
-				hasDesync := false
-				for _, f := range res.Findings {
-					if f.Kind == "desync_confirmed" {
-						hasDesync = true
-						break
-					}
-				}
-				if !hasDesync {
-					res.Findings = append(res.Findings, probe.Finding{
-						Kind:       "desync_confirmed",
-						Confidence: probe.ConfidenceHigh,
-						Detail:     "FSM classified the exchange as frontend closed / backend waiting",
-					})
-				}
-			}
-		}
-		if parserFault.State == probe.ParserEngineFault {
+		rec.ParserDivergence = parserDivergence
+		if engineFault {
 			rec.Outcome = string(OutcomeEngineFault)
 		}
 		// Score the attempt before the finding slice is copied into the audit
 		// record: a promoted meta-ML finding belongs in both the JSONL and the
-		// PoC gate of this same attempt.
-		rec.MathTelemetry = d.observeMath(j, res)
-		// BizLogic findings are appended to res.Findings; run them before the
-		// slice is copied into the audit record so BOLA/BFLA/blind_403 are not
-		// lost between the PoC gate and the JSONL line.
-		rec.BizLogic = d.observeBizLogic(j, res)
+		// PoC gate of this same attempt. execute already ran this before
+		// replay; other callers (UI, tests) run it here.
+		if obs == nil {
+			obs = d.prepareAttempt(j, res)
+		}
+		if obs != nil {
+			rec.MathTelemetry = obs.math
+			rec.BizLogic = obs.biz
+		}
 		rec.Findings = res.Findings
-		// Project legacy findings into the single Verdict contract after the
+		// Project findings into the single Verdict contract after the
 		// math/bizlogic layers appended their findings, so the audit and the
 		// success gate see the same complete result.
 		probe.RefreshVerdict(res)
@@ -1535,7 +1674,7 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 		}
 	}
 	fedBack := false
-	objective := res != nil && res.Verdict != nil && res.Verdict.ObjectiveMet && res.Verdict.ReplayPassed
+	objective := verdictReplayed(res)
 	if !proxyFailure && d.orchestrator != nil {
 		state, ok := parserStateOf(rec.ParserDivergence)
 		if !ok && rec.Outcome == string(OutcomeEngineFault) {

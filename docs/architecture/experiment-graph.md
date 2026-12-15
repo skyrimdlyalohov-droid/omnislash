@@ -29,11 +29,11 @@ cmd/omnislashd
 |---|---|
 | poison/victim lifecycle | `Runner.Exchange` |
 | victim rendering | one renderer in `probe` |
-| confirmation | type-specific `Judge` |
+| confirmation | type-specific `Judge` (`probe/judges.go`: smuggling/H2/cache/race/IDOR/bizlogic) |
 | evidence / scope / severity / PoC / objective | `probe.Verdict` |
-| success | `daemon.jobSucceeded` -> `ObjectiveMet && ReplayPassed` |
+| success | `daemon.jobSucceeded` -> `daemon.verdictReplayed` -> `ObjectiveMet && ReplayPassed` |
 | PoC export | `daemon.maybeExportPoC` -> `Verdict.PoCAllowed` |
-| replay | `SmuggleReplayProbe` (marker-free) / `RawReplayProbe` (marker) |
+| replay | `SmuggleReplayProbe`/`RawReplayProbe` (H1 exact bytes) and typed two-run replay (`daemon.replayTyped`) |
 | reward / priors | `daemon.reward`, `online_loop.py`, `orchestrator` |
 | profile | `probe.Profiler` |
 | plan selection | `daemon.execute` |
@@ -89,13 +89,43 @@ Completed; these edges must not regress:
    `daemon.execute` as the single plan executor; their orchestration only
    stages jobs and schedules hosts. Matrix `Run` callbacks remain only for
    generic dispatch/tests and must not become a second probe owner.
+5. Type-specific Judges live in `probe/judges.go`; `VerdictFromResult` promotes
+   an objective only through `JudgeForFinding`/`confirmViaJudge`. Judges receive
+   the probe's typed `ExchangePlan.Findings` and responses, never priors.
+6. `daemon.replayVerdict` dispatches by verdict/finding type: raw marker replay
+   only for `universal_key_confirmed`, byte-exact carrier/victim replay for H1
+   smuggling (emitting the original high-confidence finding kind, never a
+   marker fallback), and a two-run typed replay (`daemon.replayTyped`) for H2,
+   cache, race, IDOR and bizlogic. Bizlogic replay re-runs both capsule jobs in
+   a detached observation map so live daemon state is neither read nor
+   mutated. `ReplayPassed` is set only after the same high-confidence finding
+   kind is reproduced twice.
+7. FSM parser evidence is promoted once before replay by
+   `daemon.promoteParserEvidence`; the audit line, PoC and success gate all see
+   the same final finding set.
+8. `go run ./cmd/archcheck .` (`make arch`) enforces the forbidden imports and
+   edges: probe never imports daemon/cmd, judges/replay never reference
+   priors/learning, only `probe/exchange.go` calls `Dial`, composition root is
+   `cmd`, `verdictReplayed` is the single success predicate, `ReplayPassed` is
+   granted only in `daemon/replay.go` (RefreshVerdict only preserves it), the
+   grammar catalog is unique in
+   `obfuscation/grammar_catalog.go`, and the garden matrix covers 18101..18116
+   without raw payload hints.
+9. `daemon.execute` attaches a `plan_audit` object to every attempt record with
+   the effective probe/variant/TLS and the reason the plan was selected
+   (`declared`, `priors`, `exploration`, `orchestrator`).
 
 ## Step 8 feedback rule
 
-- Full reward: `ObjectiveMet && ReplayPassed`.
+- Full reward: `ObjectiveMet && ReplayPassed` (`daemon.verdictReplayed`).
 - `parser_differential`: evidence only, zero positive reward.
 - `engine_fault`, `target_rejected`, `transport_retry`: prune/negative, never
   positive.
 - `online_loop.py` reads `result.verdict`; old records without a verdict use the
   legacy label for compatibility.
 - Priors never affect `Judge` or `ReplayPassed`.
+- `scripts/compare_loop_metrics.py --open <audit> --closed <audit>` compares
+  attempts-to-confirm, TPR/FPR, replay 2/2 rate, high engine faults and audit
+  size. On degradation it prints the reasons and, when `--weights` and
+  `--baseline-weights` are supplied (the lab runner snapshots
+  `learned_weights.baseline.json`), atomically restores the baseline priors.

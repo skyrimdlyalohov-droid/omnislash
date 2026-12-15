@@ -132,6 +132,13 @@ func classifyOutcome(res *probe.Result, err error) OutcomeLabel {
 		}
 		return OutcomeEngineFault
 	}
+	// An owned parser verdict of Target_Rejected (for example an H2 RST_STREAM
+	// PROTOCOL_ERROR or a bare 400 from a balanced front-end) is target
+	// evidence even when no parseable HTTP response was captured.
+	if res != nil && (res.ParserDivergence == string(probe.ParserTargetRejected) ||
+		containsFindingKind(res, "target_rejected")) {
+		return OutcomeTargetRejected
+	}
 	// EOF, resets, CONNECT failures and timeouts happened before the target
 	// answered. They are proxy failures when no target response was observed.
 	// A dead-proxy retry failure must not override a valid target response.

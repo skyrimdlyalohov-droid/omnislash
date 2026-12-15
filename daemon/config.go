@@ -523,6 +523,10 @@ type JobConfig struct {
 	// auditAttempt preserves the orchestrator attempt label for jobs that
 	// bypass execute's attempts loop (full-auto). Zero keeps the loop number.
 	auditAttempt int
+	// planAudit records why the per-attempt plan differs from the declared
+	// job (declared / priors / exploration / orchestrator). It is attached by
+	// execute and copied into the JSONL audit line.
+	planAudit *PlanAudit
 }
 
 // LoadConfig reads path and resolves relative file paths against its directory.

@@ -126,9 +126,23 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 	}
 
 	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
+	// This probe owns its parser verdict: a plain H2 reset or 400/405 is a
+	// clean parser rejection, not a desync and not a local engine fault.
+	finishOwned := func(state ParserState) *Result {
+		e.res.ParserVerdictOwned = true
+		e.res.ParserDivergence = string(state)
+		return e.finish()
+	}
+	markRejected := func(detail string) {
+		addFindingOnce(e.res, Finding{
+			Kind:       "target_rejected",
+			Confidence: ConfidenceLow,
+			Detail:     detail + "; parser rejection, not desync",
+		})
+	}
 	tunnel, err := newH2Tunnel(e, host, orInt64(p.MaxBody, defaultMaxBody))
 	if err != nil {
-		return e.finish(), err
+		return finishOwned(ParserEngineFault), err
 	}
 	idle := orDuration(p.Idle, 3*time.Second)
 	pathValue := buildTunnelPath(poisonPath, host, tunnelHost, gadget, padding, newNonce())
@@ -136,12 +150,16 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 	tunnelConfirmed := false
 	for attempt := 1; attempt <= attempts; attempt++ {
 		if err := ctx.Err(); err != nil {
-			return e.finish(), err
+			return finishOwned(ParserEngineFault), err
 		}
 
 		poison, err := tunnel.do(ctx, "HEAD", pathValue, idle)
 		if err != nil {
-			return e.finish(), fmt.Errorf("probe: tunnel request (attempt %d): %w", attempt, err)
+			if rejectedParserResponse(0, err) {
+				markRejected(fmt.Sprintf("h2 tunnel request attempt %d: %v", attempt, err))
+				return finishOwned(ParserTargetRejected), nil
+			}
+			return finishOwned(ParserEngineFault), fmt.Errorf("probe: tunnel request (attempt %d): %w", attempt, err)
 		}
 		seq := len(e.res.Responses) + 1
 		e.res.Responses = append(e.res.Responses, poison.response(seq))
@@ -168,7 +186,7 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 					Detail:     fmt.Sprintf("a normal GET %s returned the tunnelled response with %q; the cache is poisoned", poisonPath, marker),
 					Response:   seq,
 				})
-				return e.finish(), nil
+				return finishOwned(ParserSyncOK), nil
 			}
 			e.addFinding(Finding{
 				Kind:       "cache_not_poisoned",
@@ -186,7 +204,7 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 
 		if attempt < attempts {
 			if err := sleepContext(ctx, retryDelay); err != nil {
-				return e.finish(), err
+				return finishOwned(ParserEngineFault), err
 			}
 		}
 	}
@@ -198,7 +216,7 @@ func (p *H2TunnelProbe) Execute(ctx context.Context, target Target, conn net.Con
 			Detail:     fmt.Sprintf("marker %q did not appear in the tunnelled response after %d attempts", marker, attempts),
 		})
 	}
-	return e.finish(), nil
+	return finishOwned(ParserSyncOK), nil
 }
 
 // buildTunnelPath renders the value of the :path pseudo-header. The front-end

@@ -180,6 +180,24 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		return run.ReconnectMode(DialH2)
 	}
 
+	// This probe owns its parser verdict: an ordinary H2 reset or 400/405 is a
+	// clean parser rejection, not a desync and not a local engine fault.
+	finishOwned := func(state ParserState) *Result {
+		if e == nil {
+			return nil
+		}
+		e.res.ParserVerdictOwned = true
+		e.res.ParserDivergence = string(state)
+		return e.finish()
+	}
+	markRejected := func(detail string) {
+		addFindingOnce(e.res, Finding{
+			Kind:       "target_rejected",
+			Confidence: ConfidenceLow,
+			Detail:     detail + "; parser rejection, not desync",
+		})
+	}
+
 	// checkVictim turns one victim exchange into evidence. It is shared by the
 	// same-connection and fresh-connection topologies so both are judged by the
 	// same marker rule.
@@ -234,7 +252,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			if e == nil {
 				return nil, err
 			}
-			return e.finish(), err
+			return finishOwned(ParserEngineFault), err
 		}
 
 		// Poison stage: one connection, one stream, deliberately mismatched
@@ -247,20 +265,30 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 				return nil, fmt.Errorf("probe: dial for poison: %w", err)
 			}
 			if errors.Is(err, ErrNoH2ALPN) {
-				return e.finish(), err
+				return finishOwned(ParserEngineFault), err
 			}
-			return e.finish(), fmt.Errorf("probe: dial for poison (attempt %d): %w", attempt, err)
+			return finishOwned(ParserEngineFault), fmt.Errorf("probe: dial for poison (attempt %d): %w", attempt, err)
 		}
 		tunnel, err := newH2Tunnel(e, authority, orInt64(p.MaxBody, defaultMaxBody))
 		if err != nil {
-			return e.finish(), err
+			return finishOwned(ParserEngineFault), err
 		}
 		poisonResp, err := tunnel.doCL(ctx, method, path, authority, scheme, declared, body, p.ExtraHeaders, idle)
 		if err != nil && !isTimeout(err) {
-			return e.finish(), fmt.Errorf("probe: h2-cl poison (attempt %d): %w", attempt, err)
+			if rejectedParserResponse(0, err) {
+				markRejected(fmt.Sprintf("h2-cl poison attempt %d: %v", attempt, err))
+				run.Close()
+				return finishOwned(ParserTargetRejected), nil
+			}
+			return finishOwned(ParserEngineFault), fmt.Errorf("probe: h2-cl poison (attempt %d): %w", attempt, err)
 		}
 		if poisonResp != nil {
 			e.res.Responses = append(e.res.Responses, poisonResp.response(len(e.res.Responses)+1))
+			if rejectedParserResponse(poisonResp.status, nil) {
+				markRejected(fmt.Sprintf("h2-cl poison attempt %d status %d", attempt, poisonResp.status))
+				run.Close()
+				return finishOwned(ParserTargetRejected), nil
+			}
 			if marker != "" && containsMarker(poisonResp.body, marker) {
 				// The marker on the poison stream proves only that the front-end
 				// reflected our own request. It does not prove that the smuggled
@@ -281,7 +309,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			extra, extraErr := tunnel.readAny(ctx, idle)
 			if checkSameStream(extra, extraErr, attempt, "extra poison stream") {
 				run.Close()
-				return e.finish(), nil
+				return finishOwned(ParserSyncOK), nil
 			}
 		}
 		if p.SkipVictim {
@@ -293,13 +321,13 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			if p.HoldAfterPoison > 0 {
 				if err := sleepContext(ctx, p.HoldAfterPoison); err != nil {
 					run.Close()
-					return e.finish(), err
+					return finishOwned(ParserEngineFault), err
 				}
 			}
 			run.Close()
 			if attempt < attempts && retryDelay > 0 {
 				if err := sleepContext(ctx, retryDelay); err != nil {
-					return e.finish(), err
+					return finishOwned(ParserEngineFault), err
 				}
 			}
 			continue
@@ -308,7 +336,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		if p.VictimDelay > 0 {
 			if err := sleepContext(ctx, p.VictimDelay); err != nil {
 				run.Close()
-				return e.finish(), err
+				return finishOwned(ParserEngineFault), err
 			}
 		}
 
@@ -318,7 +346,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			victimResp, victimErr := tunnel.do(ctx, victimMethod, victimPath, idle)
 			if checkVictim(victimResp, victimErr, attempt, "same h2 connection") {
 				run.Close()
-				return e.finish(), nil
+				return finishOwned(ParserSyncOK), nil
 			}
 			// A front-end can map the smuggled reply back to the original
 			// poison stream instead of the victim stream. readStream above only
@@ -326,7 +354,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			extra, extraErr := tunnel.readAny(ctx, idle)
 			if checkVictim(extra, extraErr, attempt, "same h2 connection, other stream") {
 				run.Close()
-				return e.finish(), nil
+				return finishOwned(ParserSyncOK), nil
 			}
 			run.Close()
 		} else {
@@ -335,25 +363,25 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			run.Close()
 			if err := run.ReconnectMode(DialH2); err != nil {
 				if errors.Is(err, ErrNoH2ALPN) {
-					return e.finish(), err
+					return finishOwned(ParserEngineFault), err
 				}
-				return e.finish(), fmt.Errorf("probe: dial for victim (attempt %d): %w", attempt, err)
+				return finishOwned(ParserEngineFault), fmt.Errorf("probe: dial for victim (attempt %d): %w", attempt, err)
 			}
 			victimTunnel, err := newH2Tunnel(e, authority, orInt64(p.MaxBody, defaultMaxBody))
 			if err != nil {
-				return e.finish(), err
+				return finishOwned(ParserEngineFault), err
 			}
 			victimResp, victimErr := victimTunnel.do(ctx, victimMethod, victimPath, idle)
 			if checkVictim(victimResp, victimErr, attempt, "fresh h2 connection") {
 				run.Close()
-				return e.finish(), nil
+				return finishOwned(ParserSyncOK), nil
 			}
 			run.Close()
 		}
 
 		if attempt < attempts && retryDelay > 0 {
 			if err := sleepContext(ctx, retryDelay); err != nil {
-				return e.finish(), err
+				return finishOwned(ParserEngineFault), err
 			}
 		}
 	}
@@ -363,7 +391,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 		Confidence: ConfidenceLow,
 		Detail:     fmt.Sprintf("marker %q did not appear after %d attempts", p.SuccessContains, attempts),
 	})
-	return e.finish(), nil
+	return finishOwned(ParserSyncOK), nil
 }
 
 // buildSmuggled renders the surplus DATA bytes as a verbatim HTTP/1.1 request.

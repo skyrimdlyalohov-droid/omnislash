@@ -88,23 +88,30 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 // verdict from this set is allowed to make a same-result combined_weak_shift
 // exportable; a medium timing-only verdict is never enough by itself.
 var poCStructuralKinds = map[string]bool{
-	"desync_confirmed":           true,
-	"wcd_cache_poisoned":         true,
-	"cache_poisoned":             true,
-	"idor_entropy_shift":         true,
-	"smuggle_confirmed":          true,
-	"smuggled_response_observed": true,
-	"h2_cl_confirmed":            true,
-	"h3_cl_desync":               true,
-	"h3_te_desync":               true,
-	"bell_queue_coupling":        true,
-	"bola":                       true,
-	"bfla":                       true,
-	"blind_403":                  true,
-	"race_confirmed":             true,
-	"universal_key_confirmed":    true,
-	"upgrade_desync_confirmed":   true,
-	"internal_acl_bypass":        true,
+	"desync_confirmed":              true,
+	"wcd_cache_poisoned":            true,
+	"cache_poisoned":                true,
+	"idor_entropy_shift":            true,
+	"mass_assignment_entropy_shift": true,
+	"smuggle_confirmed":             true,
+	"smuggled_response_observed":    true,
+	"h2_cl_confirmed":               true,
+	"h2_binary_smuggle_confirmed":   true,
+	"h2_flow_confirmed":             true,
+	"h2c_tunnel_confirmed":          true,
+	"h2_tunnel_confirmed":           true,
+	"pause_desync_confirmed":        true,
+	"h3_cl_desync":                  true,
+	"h3_te_desync":                  true,
+	"bell_queue_coupling":           true,
+	"bola":                          true,
+	"bfla":                          true,
+	"blind_403":                     true,
+	"race_confirmed":                true,
+	"race_success":                  true,
+	"universal_key_confirmed":       true,
+	"upgrade_desync_confirmed":      true,
+	"internal_acl_bypass":           true,
 }
 
 func hasStructuralPoCContext(res *probe.Result) bool {
@@ -153,9 +160,13 @@ func significantPoCFindings(res *probe.Result) []poCFinding {
 		score := poCFindingScore(f)
 		switch f.Kind {
 		case "desync_confirmed", "wcd_cache_poisoned", "cache_poisoned", "idor_entropy_shift",
-			"smuggle_confirmed", "smuggled_response_observed", "h2_cl_confirmed", "h3_cl_desync", "h3_te_desync",
+			"mass_assignment_entropy_shift",
+			"smuggle_confirmed", "smuggled_response_observed", "h2_cl_confirmed",
+			"h2_binary_smuggle_confirmed", "h2_flow_confirmed", "h2c_tunnel_confirmed",
+			"h2_tunnel_confirmed", "pause_desync_confirmed",
+			"h3_cl_desync", "h3_te_desync",
 			"bell_queue_coupling", "bola", "bfla", "blind_403",
-			"race_confirmed", "universal_key_confirmed", "upgrade_desync_confirmed",
+			"race_confirmed", "race_success", "universal_key_confirmed", "upgrade_desync_confirmed",
 			"internal_acl_bypass":
 			// Confirmed structural/status verdicts always carry their own
 			// confidence; no score gate applies.
