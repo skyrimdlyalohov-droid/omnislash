@@ -79,12 +79,13 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		return nil, fmt.Errorf("probe: target address is required")
 	}
 	// Seed result attribution from a probe connection.
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.Timeout, p.MaxHeader, p.MaxBody)
-	_ = conn0.Close() // fresh conn per hypothesis; this one was only for attribution
+	e := run.Exec()
+	run.Close() // fresh conn per hypothesis; this one was only for attribution
+	defer run.Close()
 
 	// Jitter gate: 5 pings through same session/source.
 	jg := JitterGate{Samples: 5, Threshold: p.JitterMaxIQR}
@@ -205,14 +206,20 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 		var cleanResid, mutResid float64
 		var cleanHasResid, mutHasResid bool
 		for _, s := range order {
-			conn, err := source.Dial(ctx)
-			if err != nil {
-				e.addFinding(Finding{Kind: "dial_error", Confidence: ConfidenceLow, Detail: err.Error()})
+			var (
+				ttfb time.Duration
+				resp *Response
+				rerr error
+			)
+			derr := run.Do(DialPlain, func(conn net.Conn) error {
+				_ = setNoDelay(conn, true)
+				ttfb, resp, rerr = readTTFB(ctx, conn, s.req, hold+phaseOffset, timeout)
+				return nil
+			})
+			if derr != nil {
+				e.addFinding(Finding{Kind: "dial_error", Confidence: ConfidenceLow, Detail: derr.Error()})
 				continue
 			}
-			_ = setNoDelay(conn, true)
-			ttfb, resp, rerr := readTTFB(ctx, conn, s.req, hold+phaseOffset, timeout)
-			_ = conn.Close() // anti-contamination: fresh conn per hypothesis
 			if rerr != nil && resp == nil {
 				e.addFinding(Finding{Kind: "read_error", Confidence: ConfidenceLow, Detail: fmt.Sprintf("%s: %v", s.kind, rerr)})
 				continue
