@@ -48,23 +48,18 @@ func TechStackHash(stack []string) string {
 
 func (m Mutator) Hash() string { return TechStackHash(m.TechStack) }
 
-// Mutations returns the available grammar mutations.
+// Mutations returns the available grammar mutations from the shared catalog.
 func (m Mutator) Mutations() []Mutation {
-	return []Mutation{
-		{Name: "ctl_nul", Category: "control", Description: "inject 0x00 in header value"},
-		{Name: "ctl_tab", Category: "control", Description: "inject 0x09 in header value"},
-		{Name: "ctl_vtab", Category: "control", Description: "inject 0x0b in header value"},
-		{Name: "ctl_ff", Category: "control", Description: "inject 0x0c in header value"},
-		{Name: "ctl_del", Category: "control", Description: "inject 0x7f in header value"},
-		{Name: "unpaired_cr", Category: "linebreak", Description: "unpaired \\r in header folding"},
-		{Name: "unpaired_lf", Category: "linebreak", Description: "unpaired \\n in header folding"},
-		{Name: "space_before_colon", Category: "separator", Description: "Header : value"},
-		{Name: "cl_te_duplicate", Category: "framing", Description: "duplicate CL and TE variations"},
-		{Name: "te_obfuscation", Category: "framing", Description: "Transfer-Encoding obfuscation"},
-		{Name: "chunk_extensions", Category: "framing", Description: "GET body with a chunk extension"},
-		{Name: "post_chunk_extensions", Category: "framing", Description: "POST body with ambiguous chunk extensions"},
-		{Name: "boundary_shift", Category: "framing", Description: "chunk boundary shifted by a leading CRLF"},
+	entries := obfuscation.GrammarMutationCatalog()
+	out := make([]Mutation, 0, len(entries))
+	for _, entry := range entries {
+		out = append(out, Mutation{
+			Name:        entry.Name,
+			Category:    entry.Category,
+			Description: entry.Description,
+		})
 	}
+	return out
 }
 
 // safePOSTBody returns the pre-approved read-only carrier for POST framing

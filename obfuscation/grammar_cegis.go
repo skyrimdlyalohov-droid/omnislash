@@ -40,16 +40,6 @@ const (
 	RuleCtlVTab GrammarRule = "ctl_vtab"
 )
 
-var grammarRuleRank = map[GrammarRule]int{
-	RuleOWS: 0, RuleObsFold: 1, RuleChunkExt: 2, RuleTEMixedCase: 3,
-	RuleHeaderReorder: 4, RuleUnpairedCR: 5, RuleCtlVTab: 6,
-}
-
-func allGrammarRules() []GrammarRule {
-	return []GrammarRule{RuleOWS, RuleObsFold, RuleChunkExt, RuleTEMixedCase,
-		RuleHeaderReorder, RuleUnpairedCR, RuleCtlVTab}
-}
-
 // GrammarOracle returns the target status for one candidate request. Statuses
 // 400 and 501 are counterexamples; err means the measurement was inconclusive.
 type GrammarOracle func(candidate []byte) (status int, err error)

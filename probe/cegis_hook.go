@@ -18,30 +18,13 @@ func maybeCEGISMutate(base []byte, mutations []string, _ []string) ([]byte, stri
 	var rules []obfuscation.GrammarRule
 	for _, m := range mutations {
 		m = strings.ToLower(strings.TrimSpace(m))
-		switch m {
-		case "cegis", "cegis_grammar", "grammar", "grammar_cegis":
+		if obfuscation.IsGrammarAllRulesName(m) {
 			want = true
-		case "obs_fold":
+			continue
+		}
+		if rule, ok := obfuscation.GrammarRuleForName(m); ok {
 			want = true
-			rules = append(rules, obfuscation.RuleObsFold)
-		case "chunk_ext":
-			want = true
-			rules = append(rules, obfuscation.RuleChunkExt)
-		case "te_mixed_case":
-			want = true
-			rules = append(rules, obfuscation.RuleTEMixedCase)
-		case "header_reorder":
-			want = true
-			rules = append(rules, obfuscation.RuleHeaderReorder)
-		case "unpaired_cr":
-			want = true
-			rules = append(rules, obfuscation.RuleUnpairedCR)
-		case "ctl_vtab":
-			want = true
-			rules = append(rules, obfuscation.RuleCtlVTab)
-		case "ows":
-			want = true
-			rules = append(rules, obfuscation.RuleOWS)
+			rules = append(rules, rule)
 		}
 	}
 	if !want {
