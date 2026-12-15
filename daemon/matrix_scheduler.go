@@ -15,7 +15,7 @@ var ErrRateLimited = errors.New("daemon: host rate limited")
 
 // MatrixTask is one unit of work bound to a target host. A task carries either
 // a JobConfig (executed through Daemon.execute, the single plan executor) or a
-// Run callback for generic dispatch.
+// Run callback for generic dispatch. When both are set, Job takes precedence.
 type MatrixTask struct {
 	Host string
 	Run  func(ctx context.Context) error
@@ -139,6 +139,11 @@ func (s *MatrixScheduler) Run(ctx context.Context, tasks []MatrixTask) []MatrixR
 				results[i] = res
 				return
 			}
+			if err := s.validateTask(t); err != nil {
+				res.Err = err
+				results[i] = res
+				return
+			}
 			select {
 			case s.sem <- struct{}{}:
 				defer func() { <-s.sem }()
@@ -164,9 +169,24 @@ func (s *MatrixScheduler) Run(ctx context.Context, tasks []MatrixTask) []MatrixR
 	return results
 }
 
-// runTask dispatches a JobConfig through daemon.execute. Only transport/context
-// errors or a WAF status reported by the shared outcome become scheduler
-// congestion signals.
+// validateTask rejects configuration mistakes before a host slot or AIMD window
+// is touched, so a missing daemon or an empty task cannot look like congestion.
+func (s *MatrixScheduler) validateTask(t MatrixTask) error {
+	if t.Job != nil {
+		if s == nil || s.cfg.Daemon == nil {
+			return errors.New("daemon: matrix job requires daemon")
+		}
+		return nil
+	}
+	if t.Run == nil {
+		return errors.New("daemon: matrix task has no job or run")
+	}
+	return nil
+}
+
+// runTask dispatches a JobConfig through daemon.execute. The scheduler treats
+// task errors as congestion; validateTask keeps local configuration mistakes
+// out of that path.
 func (s *MatrixScheduler) runTask(ctx context.Context, t MatrixTask) error {
 	if t.Job == nil {
 		if t.Run != nil {
