@@ -82,6 +82,10 @@ const (
 // wall-clock budget. It is a local transport failure, never target evidence.
 var ErrProbeBudget = errors.New("probe: probe budget exhausted")
 
+// ErrNoConn is returned when an exec exchange is attempted after the owning
+// ExchangeRun closed or detached its socket.
+var ErrNoConn = errors.New("probe: exec has no connection")
+
 func newExec(ctx context.Context, name string, target Target, conn net.Conn, timeout time.Duration, maxHeader, maxBody int64) *exec {
 	start := time.Now()
 	budget := defaultProbeBudget
@@ -131,6 +135,9 @@ func (e *exec) attach(conn net.Conn) {
 
 // write sends payload in exactly one conn.Write call and records the bytes.
 func (e *exec) write(payload []byte) error {
+	if e == nil || e.conn == nil {
+		return ErrNoConn
+	}
 	if err := e.ctx.Err(); err != nil {
 		return err
 	}
@@ -160,6 +167,9 @@ func (e *exec) write(payload []byte) error {
 // read reads one response. A timeout is returned as a net.Error and means "no
 // response within the deadline", which is itself evidence for some probes.
 func (e *exec) read() (*Response, error) {
+	if e == nil || e.conn == nil {
+		return nil, ErrNoConn
+	}
 	if !e.hardDeadline.IsZero() && time.Now().After(e.hardDeadline) {
 		return nil, ErrProbeBudget
 	}
@@ -175,6 +185,9 @@ func (e *exec) read() (*Response, error) {
 
 // readUntilIdle reads responses until the peer goes quiet for idle.
 func (e *exec) readUntilIdle(idle time.Duration) []*Response {
+	if e == nil || e.conn == nil {
+		return nil
+	}
 	if idle <= 0 {
 		idle = 250 * time.Millisecond
 	}
