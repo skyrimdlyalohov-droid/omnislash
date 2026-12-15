@@ -73,33 +73,38 @@ func (p *H2BinarySmuggleProbe) modes() []obfuscation.H2SmuggleMode {
 // PROTOCOL_ERROR alone can never be mistaken for a queue shift. The control
 // exchange is intentionally not part of the audited Result: RawPair must stay
 // byte-identical to the smuggling write.
-func (p *H2BinarySmuggleProbe) controlResponse(ctx context.Context, source ConnSource, target Target, authority, path string, idle time.Duration, maxBody int64) (int, []byte, error) {
+func (p *H2BinarySmuggleProbe) controlResponse(ctx context.Context, run *ExchangeRun, target Target, authority, path string, idle time.Duration, maxBody int64) (int, []byte, error) {
+	dialMode := DialPlain
+	if !p.AllowPlain {
+		dialMode = DialH2Rotate
+	}
 	var (
-		conn net.Conn
-		err  error
+		status  int
+		body    []byte
+		readErr error
 	)
-	if p.AllowPlain {
-		conn, err = source.Dial(ctx)
-	} else {
-		conn, err = dialH2(ctx, source)
-	}
-	if err != nil {
-		return 0, nil, err
-	}
-	defer conn.Close()
-	ce := newExec(ctx, p.Name()+"/control", target, conn, p.Timeout, defaultMaxHeader, maxBody)
-	tunnel, err := newH2Tunnel(ce, authority, maxBody)
-	if err != nil {
-		return 0, nil, err
-	}
-	resp, err := tunnel.do(ctx, "GET", path, idle)
-	if resp == nil {
+	err := run.Do(dialMode, func(conn net.Conn) error {
+		ce := newExec(ctx, p.Name()+"/control", target, conn, p.Timeout, defaultMaxHeader, maxBody)
+		tunnel, err := newH2Tunnel(ce, authority, maxBody)
 		if err != nil {
-			return 0, nil, err
+			return err
 		}
-		return 0, nil, errors.New("probe: h2 control got no response")
+		resp, err := tunnel.do(ctx, "GET", path, idle)
+		if resp == nil {
+			if err != nil {
+				return err
+			}
+			return errors.New("probe: h2 control got no response")
+		}
+		status = resp.status
+		body = append([]byte(nil), resp.body...)
+		readErr = err
+		return nil
+	})
+	if err != nil {
+		return 0, nil, err
 	}
-	return resp.status, append([]byte(nil), resp.body...), err
+	return status, body, readErr
 }
 
 // rejectedParserResponse reports the ordinary parser refusals we observe from
@@ -143,14 +148,28 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 		scheme = "https"
 	}
 
-	baseStatus, _, baseErr := p.controlResponse(ctx, source, target, authority, path, idle, maxBody)
+	dialMode := DialPlain
+	if !p.AllowPlain {
+		dialMode = DialH2Rotate
+	}
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, defaultMaxHeader, maxBody)
+	defer run.Close()
+
+	baseStatus, _, baseErr := p.controlResponse(ctx, run, target, authority, path, idle, maxBody)
 
 	var e *exec
-	defer func() {
-		if e != nil && e.conn != nil {
-			_ = e.conn.Close()
+	first := true
+	dialMain := func() error {
+		if first {
+			if err := run.OpenMode(dialMode); err != nil {
+				return err
+			}
+			e = run.Exec()
+			first = false
+			return nil
 		}
-	}()
+		return run.ReconnectMode(dialMode)
+	}
 
 	// This probe owns its parser verdict. The generic response-body FSM is not
 	// allowed to turn a plain 400 into desync_confirmed after Run returns.
@@ -162,7 +181,6 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 
 	confirmed := false
 	rejected := false
-	first := true
 
 	for _, mode := range modes {
 		for attempt := 1; attempt <= attempts; attempt++ {
@@ -172,16 +190,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				}
 				return finalize(ParserEngineFault), err
 			}
-			var (
-				conn net.Conn
-				err  error
-			)
-			if p.AllowPlain {
-				conn, err = source.Dial(ctx)
-			} else {
-				conn, err = dialH2(ctx, source)
-			}
-			if err != nil {
+			if err := dialMain(); err != nil {
 				if e == nil {
 					return nil, fmt.Errorf("probe: dial for %s: %w", mode, err)
 				}
@@ -197,12 +206,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				}
 				return finalize(ParserEngineFault), fmt.Errorf("probe: dial for %s (attempt %d): %w", mode, attempt, err)
 			}
-			if first {
-				e = newExec(ctx, p.Name(), target, conn, p.Timeout, defaultMaxHeader, maxBody)
-				first = false
-			} else {
-				e.attach(conn)
-			}
+			conn := run.Conn()
 
 			smuggled := []byte(p.SmuggledBody)
 			if p.OOB {
@@ -250,8 +254,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 						Detail:   fmt.Sprintf("%s delivered marker %q to stream 1 on attempt %d", mode, p.SuccessContains, attempt),
 						Response: len(e.res.Responses)})
 					confirmed = true
-					_ = conn.Close()
-					e.conn = nil
+					run.Close()
 					return finalize(ParserFEClosedBEWaiting), nil
 				}
 			}
@@ -259,7 +262,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 			// A rejection is only a rejection if a fresh control request still
 			// lands where it did before the binary write.
 			if !confirmed && baseErr == nil {
-				status, body, controlErr := p.controlResponse(ctx, source, target, authority, path, idle, maxBody)
+				status, body, controlErr := p.controlResponse(ctx, run, target, authority, path, idle, maxBody)
 				if controlErr == nil {
 					marker := p.SuccessContains != "" && containsMarker(body, p.SuccessContains)
 					if status != baseStatus || marker {
@@ -270,8 +273,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 						addFindingOnce(e.res, Finding{Kind: "h2_control_queue_shift", Confidence: ConfidenceHigh,
 							Detail: detail})
 						confirmed = true
-						_ = conn.Close()
-						e.conn = nil
+						run.Close()
 						return finalize(ParserFEClosedBEWaiting), nil
 					}
 				} else if rejectedParserResponse(0, controlErr) {
@@ -279,8 +281,7 @@ func (p *H2BinarySmuggleProbe) ExecuteMulti(ctx context.Context, target Target, 
 				}
 			}
 
-			_ = conn.Close()
-			e.conn = nil
+			run.Close()
 		}
 	}
 	if baseErr != nil {
