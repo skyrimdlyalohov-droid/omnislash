@@ -75,19 +75,19 @@ A high-confidence `parser_differential` is `poc_allowed=true`,
 - `parser_differential -> request_smuggling`
 - two owners for connection, victim, success or grammar
 
-## Remaining Step 7 migrations
+## Step 7 migrations
 
-These are still present and must be removed one edge at a time:
+Completed; these edges must not regress:
 
-1. Other probes and `OnlineGrammarOracle` still call `ConnSource.Dial` directly
-   (for example `probe/h2cl.go`, `probe/desync_pause.go`,
-   `probe/gadget_search.go`); move them to `Runner.Exchange`.
-2. `obfuscation.Rule*`, `probe.Mutator.Mutations` and `maybeCEGISMutate` are
-   still three grammar catalogs.
-3. `smuggling.go:classify`, `runner.go` FSM and `daemon.go` still classify
-   edge/engine faults independently.
-4. `full_auto`/`matrix_scheduler` remain parallel orchestrators; they must call
-   `daemon.execute` as the single plan executor.
+1. Probes and `OnlineGrammarOracle` acquire connections only through
+   `Runner.Exchange`; no probe calls `ConnSource.Dial` directly.
+2. Grammar rules and mutation selection are projected from the single
+   `obfuscation/grammar_catalog.go` catalog.
+3. Edge/engine faults are classified by `probe/faults.go` for smuggling,
+   `Runner` and `daemon`.
+4. `full_auto` and `matrix_scheduler` execute plans through `daemon.execute`
+   as the single plan executor; their orchestration only stages jobs and
+   schedules hosts.
 
 ## Step 8 feedback rule
 
