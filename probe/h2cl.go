@@ -2,6 +2,7 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
@@ -163,13 +164,21 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 	}
 	idle := orDuration(p.Idle, 2*time.Second)
 
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+	defer run.Close()
 	var e *exec
 	first := true
-	defer func() {
-		if e != nil && e.conn != nil {
-			_ = e.conn.Close()
+	dialPoison := func() error {
+		if first {
+			if err := run.OpenMode(DialH2); err != nil {
+				return err
+			}
+			e = run.Exec()
+			first = false
+			return nil
 		}
-	}()
+		return run.ReconnectMode(DialH2)
+	}
 
 	// checkVictim turns one victim exchange into evidence. It is shared by the
 	// same-connection and fresh-connection topologies so both are judged by the
@@ -230,25 +239,17 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 
 		// Poison stage: one connection, one stream, deliberately mismatched
 		// content-length.
-		poisonConn, err := source.Dial(ctx)
-		if err != nil {
+		if err := dialPoison(); err != nil {
 			if e == nil {
+				if errors.Is(err, ErrNoH2ALPN) {
+					return nil, err
+				}
 				return nil, fmt.Errorf("probe: dial for poison: %w", err)
 			}
-			return e.finish(), fmt.Errorf("probe: dial for poison (attempt %d): %w", attempt, err)
-		}
-		if err := requireALPNh2(poisonConn); err != nil {
-			_ = poisonConn.Close()
-			if e == nil {
-				return nil, err
+			if errors.Is(err, ErrNoH2ALPN) {
+				return e.finish(), err
 			}
-			return e.finish(), err
-		}
-		if first {
-			e = newExec(ctx, p.Name(), target, poisonConn, p.Timeout, defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-			first = false
-		} else {
-			e.attach(poisonConn)
+			return e.finish(), fmt.Errorf("probe: dial for poison (attempt %d): %w", attempt, err)
 		}
 		tunnel, err := newH2Tunnel(e, authority, orInt64(p.MaxBody, defaultMaxBody))
 		if err != nil {
@@ -279,8 +280,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			// victim-delivered cross-stream proof.
 			extra, extraErr := tunnel.readAny(ctx, idle)
 			if checkSameStream(extra, extraErr, attempt, "extra poison stream") {
-				_ = poisonConn.Close()
-				e.conn = nil
+				run.Close()
 				return e.finish(), nil
 			}
 		}
@@ -292,13 +292,11 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			})
 			if p.HoldAfterPoison > 0 {
 				if err := sleepContext(ctx, p.HoldAfterPoison); err != nil {
-					_ = poisonConn.Close()
-					e.conn = nil
+					run.Close()
 					return e.finish(), err
 				}
 			}
-			_ = poisonConn.Close()
-			e.conn = nil
+			run.Close()
 			if attempt < attempts && retryDelay > 0 {
 				if err := sleepContext(ctx, retryDelay); err != nil {
 					return e.finish(), err
@@ -309,8 +307,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 
 		if p.VictimDelay > 0 {
 			if err := sleepContext(ctx, p.VictimDelay); err != nil {
-				_ = poisonConn.Close()
-				e.conn = nil
+				run.Close()
 				return e.finish(), err
 			}
 		}
@@ -320,8 +317,7 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			// keep the poisoned upstream socket bound to this connection.
 			victimResp, victimErr := tunnel.do(ctx, victimMethod, victimPath, idle)
 			if checkVictim(victimResp, victimErr, attempt, "same h2 connection") {
-				_ = poisonConn.Close()
-				e.conn = nil
+				run.Close()
 				return e.finish(), nil
 			}
 			// A front-end can map the smuggled reply back to the original
@@ -329,38 +325,30 @@ func (p *H2CLProbe) ExecuteMulti(ctx context.Context, target Target, source Conn
 			// accepts the victim's stream id, so drain every stream here.
 			extra, extraErr := tunnel.readAny(ctx, idle)
 			if checkVictim(extra, extraErr, attempt, "same h2 connection, other stream") {
-				_ = poisonConn.Close()
-				e.conn = nil
+				run.Close()
 				return e.finish(), nil
 			}
-			_ = poisonConn.Close()
-			e.conn = nil
+			run.Close()
 		} else {
 			// Fresh client connection. The desynced prefix lives in the
 			// front-end's back-end pool, not in our socket.
-			_ = poisonConn.Close()
-			e.conn = nil
-			victimConn, err := source.Dial(ctx)
-			if err != nil {
+			run.Close()
+			if err := run.ReconnectMode(DialH2); err != nil {
+				if errors.Is(err, ErrNoH2ALPN) {
+					return e.finish(), err
+				}
 				return e.finish(), fmt.Errorf("probe: dial for victim (attempt %d): %w", attempt, err)
 			}
-			if err := requireALPNh2(victimConn); err != nil {
-				_ = victimConn.Close()
-				return e.finish(), err
-			}
-			e.attach(victimConn)
 			victimTunnel, err := newH2Tunnel(e, authority, orInt64(p.MaxBody, defaultMaxBody))
 			if err != nil {
 				return e.finish(), err
 			}
 			victimResp, victimErr := victimTunnel.do(ctx, victimMethod, victimPath, idle)
 			if checkVictim(victimResp, victimErr, attempt, "fresh h2 connection") {
-				_ = victimConn.Close()
-				e.conn = nil
+				run.Close()
 				return e.finish(), nil
 			}
-			_ = victimConn.Close()
-			e.conn = nil
+			run.Close()
 		}
 
 		if attempt < attempts && retryDelay > 0 {
