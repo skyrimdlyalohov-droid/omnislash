@@ -62,13 +62,11 @@ func pathVariants(path string) []string {
 	return out
 }
 
-func (p *PathConfusionProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, extra []rawhttp.Header) (*Response, error) {
-	conn, err := source.Dial(ctx)
-	if err != nil {
+func (p *PathConfusionProbe) request(target Target, run *ExchangeRun, e *exec, path string, extra []rawhttp.Header) (*Response, error) {
+	if err := run.Reconnect(); err != nil {
 		return nil, err
 	}
-	defer conn.Close()
-	e.attach(conn)
+	defer run.Close()
 	headers := []rawhttp.Header{
 		{Key: "Host", Value: target.HostHeader()},
 		{Key: "User-Agent", Value: "omnislash-probe/1"},
@@ -97,15 +95,16 @@ func (p *PathConfusionProbe) ExecuteMulti(ctx context.Context, target Target, so
 	if target.Addr == "" {
 		return nil, fmt.Errorf("probe: target address is required")
 	}
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.Timeout, p.MaxHeader, p.MaxBody)
-	_ = conn0.Close()
+	e := run.Exec()
+	run.Close() // seed socket was only for attribution; requests get fresh conns
+	defer run.Close()
 
 	basePath := target.RequestPath()
-	baseline, err := p.request(ctx, target, source, e, basePath, nil)
+	baseline, err := p.request(target, run, e, basePath, nil)
 	if err != nil || baseline == nil || baseline.Status == 0 {
 		e.addFinding(Finding{Kind: "path_confusion_baseline_error", Confidence: ConfidenceLow,
 			Detail: fmt.Sprintf("baseline unavailable: %v", err)})
@@ -130,7 +129,7 @@ func (p *PathConfusionProbe) ExecuteMulti(ctx context.Context, target Target, so
 			extra = append(extra, rawhttp.Header{Key: name, Value: canary})
 			canaries = append(canaries, canary)
 		}
-		resp, err := p.request(ctx, target, source, e, variant, extra)
+		resp, err := p.request(target, run, e, variant, extra)
 		if err != nil || resp == nil || resp.Status == 0 {
 			continue // transport artifact, not a route-boundary signal
 		}
