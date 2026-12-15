@@ -52,12 +52,13 @@ func (p *H2CSmuggleProbe) ExecuteMulti(ctx context.Context, target Target, sourc
 	if target.Addr == "" || source == nil {
 		return nil, fmt.Errorf("probe: h2c-smuggle needs target and conn source")
 	}
-	conn0, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn0, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-	_ = conn0.Close()
+	e := run.Exec()
+	run.Close()
+	defer run.Close()
 
 	mode := p.mode()
 	tunnelPath := p.TunnelPath
@@ -74,7 +75,7 @@ func (p *H2CSmuggleProbe) ExecuteMulti(ctx context.Context, target Target, sourc
 	}
 
 	// Control (normal HTTP/1.1) on fresh pinned conn.
-	ctrlStatus, ctrlBody, ctrlErr := p.http11Control(ctx, source, target, controlPath)
+	ctrlStatus, ctrlBody, ctrlErr := p.http11Control(ctx, run, target, controlPath)
 	if ctrlErr == nil {
 		e.addFinding(Finding{Kind: "h2c_control", Confidence: ConfidenceLow,
 			Detail: fmt.Sprintf("control status=%d len=%d path=%s", ctrlStatus, len(ctrlBody), controlPath)})
@@ -84,12 +85,12 @@ func (p *H2CSmuggleProbe) ExecuteMulti(ctx context.Context, target Target, sourc
 	runPrior := mode == "prior-knowledge" || mode == "both" || mode == "prior_knowledge"
 
 	if runUpgrade {
-		if err := p.runUpgrade(ctx, source, e, target, authority, tunnelPath, ctrlStatus, ctrlBody); err != nil {
+		if err := p.runUpgrade(ctx, run, e, target, authority, tunnelPath, ctrlStatus, ctrlBody); err != nil {
 			e.addFinding(Finding{Kind: "h2c_upgrade_error", Confidence: ConfidenceLow, Detail: err.Error()})
 		}
 	}
 	if runPrior {
-		if err := p.runPriorKnowledge(ctx, source, e, target, authority, tunnelPath, ctrlStatus, ctrlBody); err != nil {
+		if err := p.runPriorKnowledge(ctx, run, e, target, authority, tunnelPath, ctrlStatus, ctrlBody); err != nil {
 			e.addFinding(Finding{Kind: "h2c_prior_knowledge_error", Confidence: ConfidenceLow, Detail: err.Error()})
 		}
 	}
@@ -108,37 +109,40 @@ func (p *H2CSmuggleProbe) ExecuteMulti(ctx context.Context, target Target, sourc
 	return e.finish(), nil
 }
 
-func (p *H2CSmuggleProbe) http11Control(ctx context.Context, source ConnSource, target Target, path string) (int, []byte, error) {
-	conn, err := source.Dial(ctx)
+func (p *H2CSmuggleProbe) http11Control(ctx context.Context, run *ExchangeRun, target Target, path string) (int, []byte, error) {
+	var (
+		status int
+		body   []byte
+	)
+	err := run.Do(DialPlain, func(conn net.Conn) error {
+		ex := newExec(ctx, p.Name()+"/control", target, conn, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
+		req := []byte(fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, target.HostHeader()))
+		if err := ex.write(req); err != nil {
+			return err
+		}
+		resp, err := ex.read()
+		if err != nil {
+			return err
+		}
+		if resp == nil {
+			return fmt.Errorf("no response")
+		}
+		status, body = resp.Status, []byte(resp.Body)
+		return nil
+	})
 	if err != nil {
 		return 0, nil, err
 	}
-	defer conn.Close()
-	ex := newExec(ctx, p.Name()+"/control", target, conn, p.timeout(), defaultMaxHeader, orInt64(p.MaxBody, defaultMaxBody))
-	req := []byte(fmt.Sprintf("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: omnislash-probe/1\r\nAccept: */*\r\nConnection: close\r\n\r\n", path, target.HostHeader()))
-	if err := ex.write(req); err != nil {
-		return 0, nil, err
-	}
-	resp, err := ex.read()
-	if err != nil {
-		return 0, nil, err
-	}
-	if resp == nil {
-		return 0, nil, fmt.Errorf("no response")
-	}
-	return resp.Status, []byte(resp.Body), nil
+	return status, body, nil
 }
 
-func (p *H2CSmuggleProbe) runUpgrade(ctx context.Context, source ConnSource, e *exec, target Target, authority, tunnelPath string, ctrlStatus int, ctrlBody []byte) error {
-	conn, err := source.Dial(ctx)
-	if err != nil {
+func (p *H2CSmuggleProbe) runUpgrade(ctx context.Context, run *ExchangeRun, e *exec, target Target, authority, tunnelPath string, ctrlStatus int, ctrlBody []byte) error {
+	if err := run.Reconnect(); err != nil {
 		return err
 	}
-	e.attach(conn)
 	// Fail closed on TLS-wrapped conn for h2c upgrade path (cleartext h2c).
-	if _, ok := connectionState(conn); ok {
-		_ = conn.Close()
-		e.conn = nil
+	if _, ok := connectionState(run.Conn()); ok {
+		run.Close()
 		return fmt.Errorf("h2c upgrade requires cleartext conn (got TLS)")
 	}
 	settings := base64.RawURLEncoding.EncodeToString([]byte{0})
@@ -153,14 +157,12 @@ func (p *H2CSmuggleProbe) runUpgrade(ctx context.Context, source ConnSource, e *
 		"", "",
 	}, "\r\n")
 	if err := e.write([]byte(req)); err != nil {
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 		return err
 	}
 	resp, err := e.read()
 	if err != nil && !isTimeout(err) {
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 		return err
 	}
 	if resp == nil || resp.Status != 101 {
@@ -170,16 +172,14 @@ func (p *H2CSmuggleProbe) runUpgrade(ctx context.Context, source ConnSource, e *
 		}
 		e.addFinding(Finding{Kind: "h2c_upgrade_rejected", Confidence: ConfidenceLow,
 			Detail: fmt.Sprintf("upgrade not accepted, status=%d", status)})
-		_ = conn.Close()
-		e.conn = nil
+		run.Close()
 		return nil
 	}
 	e.addFinding(Finding{Kind: "h2c_upgrade_101", Confidence: ConfidenceMedium, Detail: "received 101 Switching Protocols for h2c", Response: resp.Seq})
 
 	// After 101: send HTTP/2 preface + SETTINGS + tunneled request.
-	status, body, hdrs, h2err := p.sendH2Tunnel(ctx, conn, e, authority, tunnelPath)
-	_ = conn.Close()
-	e.conn = nil
+	status, body, hdrs, h2err := p.sendH2Tunnel(ctx, run.Conn(), e, authority, tunnelPath)
+	run.Close()
 	if h2err != nil {
 		return h2err
 	}
@@ -188,21 +188,17 @@ func (p *H2CSmuggleProbe) runUpgrade(ctx context.Context, source ConnSource, e *
 	return nil
 }
 
-func (p *H2CSmuggleProbe) runPriorKnowledge(ctx context.Context, source ConnSource, e *exec, target Target, authority, tunnelPath string, ctrlStatus int, ctrlBody []byte) error {
-	conn, err := source.Dial(ctx)
-	if err != nil {
+func (p *H2CSmuggleProbe) runPriorKnowledge(ctx context.Context, run *ExchangeRun, e *exec, target Target, authority, tunnelPath string, ctrlStatus int, ctrlBody []byte) error {
+	if err := run.Reconnect(); err != nil {
 		return err
 	}
-	e.attach(conn)
 	// Prior-knowledge h2c is cleartext; if TLS is negotiated, do not pretend.
-	if _, ok := connectionState(conn); ok {
-		_ = conn.Close()
-		e.conn = nil
+	if _, ok := connectionState(run.Conn()); ok {
+		run.Close()
 		return fmt.Errorf("h2c prior-knowledge requires cleartext conn (got TLS)")
 	}
-	status, body, hdrs, h2err := p.sendH2Tunnel(ctx, conn, e, authority, tunnelPath)
-	_ = conn.Close()
-	e.conn = nil
+	status, body, hdrs, h2err := p.sendH2Tunnel(ctx, run.Conn(), e, authority, tunnelPath)
+	run.Close()
 	if h2err != nil {
 		return h2err
 	}
