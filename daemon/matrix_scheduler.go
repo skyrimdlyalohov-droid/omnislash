@@ -13,10 +13,13 @@ import (
 // safety stop status. The scheduler treats it as a congestion signal.
 var ErrRateLimited = errors.New("daemon: host rate limited")
 
-// MatrixTask is one unit of work bound to a target host.
+// MatrixTask is one unit of work bound to a target host. A task carries either
+// a JobConfig (executed through Daemon.execute, the single plan executor) or a
+// Run callback for generic dispatch.
 type MatrixTask struct {
 	Host string
 	Run  func(ctx context.Context) error
+	Job  *JobConfig
 }
 
 // MatrixResult is the outcome of one task, including the final AIMD window.
@@ -35,6 +38,9 @@ type MatrixConfig struct {
 	MaxWindow          int
 	GlobalConcurrency  int
 	Cooldown           time.Duration
+	// Daemon executes MatrixTask.Job through Daemon.execute. Run callbacks
+	// remain available for generic dispatch and tests.
+	Daemon *Daemon
 }
 
 func (c MatrixConfig) normalized() MatrixConfig {
@@ -146,10 +152,7 @@ func (s *MatrixScheduler) Run(ctx context.Context, tasks []MatrixTask) []MatrixR
 				results[i] = res
 				return
 			}
-			var err error
-			if t.Run != nil {
-				err = t.Run(ctx)
-			}
+			err := s.runTask(ctx, t)
 			window, cooling := s.releaseHost(t.Host, err)
 			res.Err = err
 			res.Window = window
@@ -159,6 +162,34 @@ func (s *MatrixScheduler) Run(ctx context.Context, tasks []MatrixTask) []MatrixR
 	}
 	wg.Wait()
 	return results
+}
+
+// runTask dispatches a JobConfig through daemon.execute. Only transport/context
+// errors or a WAF status reported by the shared outcome become scheduler
+// congestion signals.
+func (s *MatrixScheduler) runTask(ctx context.Context, t MatrixTask) error {
+	if t.Job == nil {
+		if t.Run != nil {
+			return t.Run(ctx)
+		}
+		return nil
+	}
+	if s == nil || s.cfg.Daemon == nil {
+		return errors.New("daemon: matrix job requires daemon")
+	}
+	out := s.cfg.Daemon.execute(ctx, t.Job)
+	if out.Err != nil {
+		return out.Err
+	}
+	if out.Result != nil {
+		for _, response := range out.Result.Responses {
+			rate := &MatrixError{Status: response.Status}
+			if IsRateLimited(rate) {
+				return rate
+			}
+		}
+	}
+	return nil
 }
 
 func (s *MatrixScheduler) acquireHost(ctx context.Context, host string) error {
