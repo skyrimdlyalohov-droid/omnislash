@@ -1443,18 +1443,19 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 			rec.ParserDivergence = res.TimingDivergence
 			res.ParserDivergence = rec.ParserDivergence
 		}
-		if res.ParserDivergence == string(probe.FEClosedBEWaiting) {
-			if edgeReject, waf, respSeq := probe.EdgeRejectFP(res); edgeReject {
+		parserFault := probe.ClassifyParserFault(res, probe.ParserState(res.ParserDivergence), err)
+		if parserFault.State == probe.ParserFEClosedBEWaiting {
+			if parserFault.EdgeReject {
 				kind := "engine_fault"
 				detail := "edge rejected smuggle with Connection: close; false-positive desync signal"
 				conf := probe.ConfidenceMedium
-				if waf {
+				if parserFault.WAF {
 					kind = "waf_blocked"
 					detail = "edge WAF rejected smuggle (e.g. Server: kittenx) with Connection: close; not a desync"
 					conf = probe.ConfidenceHigh
 				}
-				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: conf, Detail: detail, Response: respSeq})
-			} else {
+				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: conf, Detail: detail, Response: parserFault.EdgeSeq})
+			} else if parserFault.Desync {
 				hasDesync := false
 				for _, f := range res.Findings {
 					if f.Kind == "desync_confirmed" {
@@ -1471,7 +1472,7 @@ func (d *Daemon) recordAttempt(j *JobConfig, attempt int, res *probe.Result, err
 				}
 			}
 		}
-		if res.ParserDivergence == string(probe.EngineFault) {
+		if parserFault.State == probe.ParserEngineFault {
 			rec.Outcome = string(OutcomeEngineFault)
 		}
 		// Score the attempt before the finding slice is copied into the audit

@@ -1242,13 +1242,14 @@ func fullAutoFinding(res *probe.Result) (probe.Finding, bool) {
 	if res == nil {
 		return probe.Finding{}, false
 	}
-	if edgeReject, waf, _ := probe.EdgeRejectFP(res); edgeReject {
-		if waf {
+	fault := probe.ClassifyParserFault(res, probe.ParserState(res.ParserDivergence), nil)
+	if fault.EdgeReject {
+		if fault.WAF {
 			return probe.Finding{Kind: "waf_blocked", Confidence: probe.ConfidenceHigh, Detail: "edge WAF rejected smuggle with Connection: close; not a desync"}, false
 		}
 		return probe.Finding{Kind: "engine_fault", Confidence: probe.ConfidenceMedium, Detail: "edge rejected smuggle with Connection: close; false-positive desync signal"}, false
 	}
-	if res.ParserDivergence == string(probe.FEClosedBEWaiting) {
+	if fault.Desync {
 		for _, f := range res.Findings {
 			if f.Kind == "desync_confirmed" {
 				return f, true

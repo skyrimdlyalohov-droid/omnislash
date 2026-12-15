@@ -463,7 +463,8 @@ func (p *SmugglingProbe) classify(e *exec, variant SmuggleVariant, baseline, pro
 	// WAF/front-end (e.g. kittenx) is not desync evidence. If the smuggle
 	// response body hash matches baseline or is an edge-reject template, treat
 	// it as blocked/FP rather than desync.
-	edgeRejected, wafBlocked := smuggleEdgeReject(baseline, probeResp)
+	edge := classifyExchangeEdge(probeResp)
+	edgeRejected, wafBlocked := edge.Reject, edge.WAF
 	if wafBlocked {
 		e.addFinding(Finding{
 			Kind:       "waf_blocked",
@@ -564,30 +565,6 @@ func headerContains(r *Response, key, sub string) bool {
 		}
 	}
 	return false
-}
-
-// smuggleEdgeReject detects edge/WAF rejection of the smuggle payload.
-// It returns (edgeRejected, wafBlocked). WAF_Blocked is reported when a known
-// WAF signature is present (e.g. Server: kittenx). edgeRejected is reported
-// when the server explicitly closed the connection after rejecting the smuggle.
-func smuggleEdgeReject(baseline, probeResp *Response) (edgeRejected bool, wafBlocked bool) {
-	if probeResp == nil {
-		return false, false
-	}
-	connClose := headerContains(probeResp, "Connection", "close")
-	serverKittenx := headerContains(probeResp, "Server", "kittenx")
-	if serverKittenx {
-		wafBlocked = true
-	}
-	if connClose && probeResp.Status >= 400 && probeResp.Status < 500 {
-		edgeRejected = true
-	}
-	// Body hash comparison: identical reject body to baseline or obvious edge
-	// template strengthens FP classification, but close+4xx is enough for the
-	// conservative engine-fault/FP signal requested.
-	_ = bodyHash(baseline)
-	_ = bodyHash(probeResp)
-	return edgeRejected, wafBlocked
 }
 
 func isCorruptionStatus(code int) bool {
