@@ -580,8 +580,16 @@ func (p *SmuggleChainProbe) shiftOracle(baseline *Response, after []*Response) (
 		return false, "", 0
 	}
 	if len(after) > 1 {
-		return true, fmt.Sprintf("victim produced %d responses after one request (baseline %d, victim %d)",
-			len(after), baseline.Status, victim.Status), victim.Seq
+		complete := 0
+		for _, r := range after {
+			if responseCompleteForShift(r) {
+				complete++
+			}
+		}
+		if complete > 1 {
+			return true, fmt.Sprintf("victim produced %d responses after one request (baseline %d, victim %d)",
+				complete, baseline.Status, victim.Status), victim.Seq
+		}
 	}
 	statusShift := victim.Status != baseline.Status && isCorruptionStatus(victim.Status)
 	contentType := ""

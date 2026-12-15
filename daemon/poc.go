@@ -32,7 +32,11 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 		return
 	}
 	probe.AttachVerdict(res)
-	if res.Verdict == nil || !res.Verdict.PoCAllowed {
+	if res.Verdict == nil {
+		return
+	}
+	findings := significantPoCFindings(res)
+	if !res.Verdict.PoCAllowed && !conformalMetaMLOnly(findings) {
 		return
 	}
 	// Fail-closed scope check: block PoC export for targets outside the configured scope.
@@ -45,7 +49,6 @@ func (d *Daemon) maybeExportPoC(j *JobConfig, res *probe.Result) {
 			return
 		}
 	}
-	findings := significantPoCFindings(res)
 	if len(findings) == 0 {
 		confidence := res.Verdict.Confidence
 		if confidence == "" {
@@ -139,6 +142,23 @@ func hasConformalPoCContext(res *probe.Result) bool {
 		}
 	}
 	return false
+}
+
+// conformalMetaMLOnly reports whether the exportable findings are exactly the
+// meta-ML anomaly that already passed the score >= 0.5 and conformal
+// calibration gate in significantPoCFindings. The statistical_anomaly verdict
+// keeps PoCAllowed=false so evidence-only findings stay out of replay and
+// objective accounting, while a conformal anomaly is still worth exporting.
+func conformalMetaMLOnly(findings []poCFinding) bool {
+	if len(findings) == 0 {
+		return false
+	}
+	for _, item := range findings {
+		if item.finding.Kind != "ml_meta_anomaly" {
+			return false
+		}
+	}
+	return true
 }
 
 // significantPoCFindings implements the export gate. Score-derived findings

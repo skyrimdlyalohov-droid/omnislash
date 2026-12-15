@@ -259,6 +259,7 @@ func readResponse(br *bufio.Reader, at time.Duration, maxHeader, maxBody int64) 
 	for {
 		line, err = readLine(br, &raw, maxHeader)
 		if err != nil {
+			resp.Truncated = true
 			return resp, err
 		}
 		if line == "\r\n" || line == "\n" {
@@ -289,7 +290,7 @@ func readResponse(br *bufio.Reader, at time.Duration, maxHeader, maxBody int64) 
 	case chunked:
 		resp.Framing = "chunked"
 		truncated, err := readChunked(br, &raw, &body, maxBody)
-		resp.Truncated = truncated
+		resp.Truncated = truncated || err != nil
 		if err != nil {
 			return resp, err
 		}
@@ -302,6 +303,7 @@ func readResponse(br *bufio.Reader, at time.Duration, maxHeader, maxBody int64) 
 		}
 		if n > 0 {
 			if _, err := copyN(io.MultiWriter(&raw, &body), br, n); err != nil {
+				resp.Truncated = true
 				return resp, err
 			}
 		}
@@ -312,6 +314,7 @@ func readResponse(br *bufio.Reader, at time.Duration, maxHeader, maxBody int64) 
 		n, err := copyN(io.MultiWriter(&raw, &body), br, maxBody)
 		_ = n
 		if err != nil && err != io.EOF {
+			resp.Truncated = true
 			return resp, err
 		}
 		if err == nil {

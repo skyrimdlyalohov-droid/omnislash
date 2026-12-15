@@ -211,6 +211,7 @@ func MinimizeASTPayload(ast RequestAST, preserves func(RequestAST) bool) Request
 	if len(refs) == 0 {
 		return ast
 	}
+	current := ast
 	active := append([]atomRef(nil), refs...)
 	lastAccepted := ast
 outer:
@@ -224,18 +225,13 @@ outer:
 				for _, ref := range chunk {
 					drop[ref] = true
 				}
-				candidate := ast.without(drop)
+				candidate := current.without(drop)
 				if !preserves(candidate) {
 					continue
 				}
+				current = candidate
 				lastAccepted = candidate
-				keep := make([]atomRef, 0, len(active)-len(chunk))
-				for _, ref := range active {
-					if !drop[ref] {
-						keep = append(keep, ref)
-					}
-				}
-				active = keep
+				active = current.refs()
 				granularity -= 2
 				if granularity < 2 {
 					granularity = 2
