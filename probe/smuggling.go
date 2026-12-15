@@ -3,7 +3,6 @@ package probe
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -562,14 +561,6 @@ func responseSeq(r *Response) int {
 		return 0
 	}
 	return r.Seq
-}
-
-func bodyHash(r *Response) string {
-	if r == nil {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(r.Body))
-	return hex.EncodeToString(sum[:])
 }
 
 func headerContains(r *Response, key, sub string) bool {

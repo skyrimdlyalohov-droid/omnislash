@@ -151,10 +151,6 @@ type atomRef struct {
 	index   int
 }
 
-func (a RequestAST) atomCount() int {
-	return len(a.Headers) + len(a.FramingMeta)
-}
-
 // refs returns only removable auxiliary header atoms. Host, Content-Length,
 // Transfer-Encoding and the raw body are pinned.
 func (a RequestAST) refs() []atomRef {

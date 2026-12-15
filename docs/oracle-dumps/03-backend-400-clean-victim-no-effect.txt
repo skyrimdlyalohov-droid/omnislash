@@ -47,8 +47,29 @@ peer_closed: true
 --- dial 3 ---
 request:
 GET /cegis HTTP/1.1
-Host	:	lab.test
-Connection: close
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
+
+--- dial 4 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+Connection:
+ close
 
 
 response:
@@ -59,7 +80,7 @@ Connection: keep-alive
 
 backend bad request
 
---- dial 3 ---
+--- dial 4 ---
 request:
 GET /cegis HTTP/1.1
 Host: lab.test
@@ -77,14 +98,15 @@ Connection: keep-alive
 
 base
 
---- dial 3 ---
+--- dial 4 ---
 peer_closed: true
 
---- dial 4 ---
+--- dial 5 ---
 request:
 GET /cegis HTTP/1.1
-Host	:	lab.test
-User-Agent: omnislash-probe/1
+Host: lab.test
+User-Agent:
+ omnislash-probe/1
 Accept: */*
 Connection: close
 
@@ -97,7 +119,7 @@ Connection: keep-alive
 
 base
 
---- dial 4 ---
+--- dial 5 ---
 peer_closed: true
 
 --- oracle result ---
@@ -105,6 +127,6 @@ rule_status: 200
 error: none
 cegis_abort: false
 synthesis_positive: false
-synthesis_rules: [ows]
+synthesis_rules: []
 synthesis_rejected: []
 findings: 0

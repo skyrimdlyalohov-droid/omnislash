@@ -1,5 +1,5 @@
 === queue shift / extra response ===
-note: victim connection delivered two responses; extra response is backend evidence and the positive signal yields one finding
+note: victim connection delivered two responses on a 400 candidate; the extra response short-circuits the clean control and promotes the oracle signal to MDL=1.0
 target: lab.test:80/cegis
 canary: omni-dump-canary
 
@@ -47,19 +47,40 @@ peer_closed: true
 --- dial 3 ---
 request:
 GET /cegis HTTP/1.1
-Host	:	lab.test
-Connection: close
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
 
 
 response:
 HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
+
+--- dial 4 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+Connection:
+ close
+
+
+response:
+HTTP/1.1 400 Bad Request
 Content-Type: text/plain
 Content-Length: 6
 Connection: keep-alive
 
 queued
 
---- dial 3 ---
+--- dial 4 ---
 request:
 GET /cegis HTTP/1.1
 Host: lab.test
@@ -72,16 +93,24 @@ X-Omni-Cegis: omni-dump-canary
 response:
 HTTP/1.1 200 OK
 Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+baseHTTP/1.1 200 OK
+Content-Type: text/plain
 Content-Length: 8
 Connection: keep-alive
 
-victim-a
+victim-b
+
+--- dial 4 ---
+peer_closed: true
 
 --- oracle result ---
 rule_status: 200
 error: none
 cegis_abort: false
 synthesis_positive: true
-synthesis_rules: [ows]
+synthesis_rules: [obs_fold]
 synthesis_rejected: []
 findings: 1

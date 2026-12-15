@@ -1,5 +1,5 @@
 === CEGIS abort on third transport failure ===
-note: baseline and canary control succeed; the next three candidate dials fail and the third consecutive failure aborts CEGIS
+note: baseline control, canary control and baseline victim succeed; the next three candidate dials fail and the third consecutive failure aborts CEGIS
 target: lab.test:80/cegis
 canary: omni-dump-canary
 
@@ -20,6 +20,9 @@ Connection: keep-alive
 
 base
 
+--- dial 1 ---
+peer_closed: true
+
 --- dial 2 ---
 request:
 GET /cegis HTTP/1.1
@@ -38,13 +41,36 @@ Connection: keep-alive
 
 base
 
+--- dial 2 ---
+peer_closed: true
+
 --- dial 3 ---
-transport_error: unexpected EOF
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
 
 --- dial 4 ---
 transport_error: unexpected EOF
 
 --- dial 5 ---
+transport_error: unexpected EOF
+
+--- dial 6 ---
 transport_error: unexpected EOF
 
 --- oracle result ---

@@ -47,8 +47,29 @@ peer_closed: true
 --- dial 3 ---
 request:
 GET /cegis HTTP/1.1
-Host	:	lab.test
-Connection: close
+Host: lab.test
+User-Agent: omnislash-probe/1
+Accept: */*
+Connection: keep-alive
+
+
+response:
+HTTP/1.1 200 OK
+Content-Type: text/plain
+Content-Length: 4
+Connection: keep-alive
+
+base
+
+--- dial 3 ---
+peer_closed: true
+
+--- dial 4 ---
+request:
+GET /cegis HTTP/1.1
+Host: lab.test
+Connection:
+ close
 
 
 response:
@@ -59,7 +80,7 @@ Connection: keep-alive
 
 inner ok X-Omni-Cegis: omni-dump-canary
 
---- dial 3 ---
+--- dial 4 ---
 request:
 GET /cegis HTTP/1.1
 Host: lab.test
@@ -77,7 +98,7 @@ Connection: keep-alive
 
 base
 
---- dial 3 ---
+--- dial 4 ---
 peer_closed: true
 
 --- oracle result ---
@@ -85,6 +106,6 @@ rule_status: 200
 error: none
 cegis_abort: false
 synthesis_positive: true
-synthesis_rules: [ows]
+synthesis_rules: [obs_fold]
 synthesis_rejected: []
 findings: 1
