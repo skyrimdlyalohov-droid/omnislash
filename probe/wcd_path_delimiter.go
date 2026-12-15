@@ -143,41 +143,35 @@ func isWCDTransportRetry(err error) bool {
 	return isProxyTransportCause(err)
 }
 
-func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, source ConnSource, e *exec, path string, anonymous bool, canary string) (*Response, error) {
+func (p *WCDPathDelimiterProbe) request(ctx context.Context, target Target, run *ExchangeRun, e *exec, path string, anonymous bool, canary string) (*Response, error) {
 	payload, err := render(requestSpec{Method: "GET", Path: path, Headers: p.headers(target, path, anonymous, canary)})
 	if err != nil {
 		return nil, fmt.Errorf("probe: render wcd request: %w", err)
 	}
 	var lastErr error
 	for attempt := 0; attempt <= maxProxyRotations; attempt++ {
-		conn, err := source.Dial(ctx)
-		if err != nil {
+		if err := run.Reconnect(); err != nil {
 			return nil, err
 		}
-		e.attach(conn)
 		if err := e.write(payload); err != nil {
-			_ = conn.Close()
+			run.Close()
 			lastErr = err
 			if ctx.Err() != nil || !isWCDTransportRetry(err) || attempt == maxProxyRotations {
 				return nil, err
 			}
-			if rot, ok := source.(proxyRotator); ok {
-				rot.RecordFailure(err)
-				_ = rot.Rotate(ctx, err)
-			}
+			run.RecordFailure(err)
+			_ = run.Rotate(err)
 			continue
 		}
 		resp, readErr := e.read()
-		_ = conn.Close()
+		run.Close()
 		if readErr != nil && resp == nil {
 			lastErr = readErr
 			if ctx.Err() != nil || !isWCDTransportRetry(readErr) || attempt == maxProxyRotations {
 				return nil, readErr
 			}
-			if rot, ok := source.(proxyRotator); ok {
-				rot.RecordFailure(readErr)
-				_ = rot.Rotate(ctx, readErr)
-			}
+			run.RecordFailure(readErr)
+			_ = run.Rotate(readErr)
 			continue
 		}
 		return resp, nil
@@ -267,12 +261,13 @@ func (p *WCDPathDelimiterProbe) ExecuteMulti(ctx context.Context, target Target,
 	if source == nil || target.Addr == "" {
 		return nil, fmt.Errorf("probe: wcd probe needs a target and conn source")
 	}
-	conn, err := source.Dial(ctx)
-	if err != nil {
+	run := (&Runner{}).Exchange(ctx, target, source, p.Name(), p.Timeout, p.MaxHeader, p.MaxBody)
+	if err := run.Open(); err != nil {
 		return nil, err
 	}
-	e := newExec(ctx, p.Name(), target, conn, p.Timeout, p.MaxHeader, p.MaxBody)
-	_ = conn.Close()
+	e := run.Exec()
+	run.Close()
+	defer run.Close()
 
 	cb := CacheBuster()
 	paths := p.Paths
@@ -293,12 +288,12 @@ func (p *WCDPathDelimiterProbe) ExecuteMulti(ctx context.Context, target Target,
 		}
 		variantIsolated := wcdIsolatePath(variantPath, cb)
 		variantReq := p.render(target, variantIsolated, false, canary)
-		baseline, err := p.request(ctx, target, source, e, isolated, false, "")
+		baseline, err := p.request(ctx, target, run, e, isolated, false, "")
 		if err != nil && baseline == nil {
 			e.addFinding(Finding{Kind: "wcd_baseline_error", Confidence: ConfidenceLow, Detail: err.Error()})
 			return e.finish(), nil
 		}
-		variant, err := p.request(ctx, target, source, e, variantIsolated, false, canary)
+		variant, err := p.request(ctx, target, run, e, variantIsolated, false, canary)
 		if err != nil && variant == nil {
 			continue
 		}
@@ -334,7 +329,7 @@ func (p *WCDPathDelimiterProbe) ExecuteMulti(ctx context.Context, target Target,
 
 		if p.verify() && len(e.res.Exchanges) < p.budget() {
 			controlReq := p.render(target, variantIsolated, true, "")
-			control, controlErr := p.request(ctx, target, source, e, variantIsolated, true, "")
+			control, controlErr := p.request(ctx, target, run, e, variantIsolated, true, "")
 			if control == nil {
 				if controlErr != nil {
 					e.addFinding(Finding{Kind: "wcd_cache_check_error", Confidence: ConfidenceLow, Detail: controlErr.Error()})
