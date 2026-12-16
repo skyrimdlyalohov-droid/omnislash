@@ -710,7 +710,7 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 
 	ranClean := !fuzzTransport
 	var (
-		lastTransportErr error
+		lastTransportErr  error
 		transportVariants int
 	)
 	for _, variant := range run.cfg.SmuggleVariants {
