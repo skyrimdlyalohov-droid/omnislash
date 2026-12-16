@@ -18,7 +18,7 @@ loading and validating the config never dials it.
 Prerequisites and stop conditions:
 
 1. Refresh the proxy list referenced by `proxies` (`../../proxies_new.txt`).
-   `omnislashd` runs `health.startup_check` and aborts before any probe when the
+   `omnislash daemon` runs `health.startup_check` and aborts before any probe when the
    pool has no healthy exit. `startup_wait: "90s"` bounds the warmup.
 2. Keep `trust_tier: "strict"`, `allow_direct: false`, `allow_private: false`.
    Mutations are fail-closed: without a loaded `Scope` the mutation pass is
@@ -38,7 +38,7 @@ After authorization, the safety-gated pipeline is started with:
 
 ```bash
 # Only after the placeholders and proxy pool are replaced:
-# go run ./cmd/omnislashd -config examples/daemon/daemon-active-research.json -full-auto
+# go run ./cmd/omnislash daemon -config examples/daemon/daemon-active-research.json -full-auto
 ```
 
 Use `control_addr` (`127.0.0.1:7778`) to stop the run; `-full-auto` cannot be
@@ -79,7 +79,7 @@ The full lab case — including provenance, the exact evidence files and the
 negative results — lives in [`playbooks/h2-cl-resources-redirect.json`](../../playbooks/h2-cl-resources-redirect.json).
 It can be imported into the zero-day vault with
 `research/knowledge_base.py import-playbook`, or loaded as a provenance-tagged
-ordering prior with `omnislashd -playbook ...`. See
+ordering prior with `omnislash daemon -playbook ...`. See
 [`playbooks/README.md`](../../playbooks/README.md) for the honest boundary
 between replay and learning.
 
@@ -102,7 +102,7 @@ Every stage uses a separate connection from the same pinned session.
 Run:
 
 ```bash
-go run ./cmd/omnislashd -config examples/daemon/daemon.json -once
+go run ./cmd/omnislash daemon -config examples/daemon/daemon.json -once
 ```
 
 The daemon writes one JSON object per attempt to `lab-clte.jsonl` (gitignored)
@@ -115,7 +115,7 @@ and prints a summary. Exit code is 0 only when the job reached its marker.
   `<script>alert(1)</script>` and `success_finding: "cache_poisoned"`.
 
 ```bash
-go run ./cmd/omnislashd -config examples/daemon/daemon-cache-tunnel.json -once
+go run ./cmd/omnislash daemon -config examples/daemon/daemon-cache-tunnel.json -once
 ```
 
 The probe sends a HEAD request whose `:path` value contains a complete second

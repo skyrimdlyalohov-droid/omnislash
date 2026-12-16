@@ -2,7 +2,7 @@
 """Reproducible heavy-noise benchmark for OmniSlash math/ML robustness.
 
 Stdlib only. It builds the existing lab binaries, starts a clean target and a
-CL.TE vulnerable front/backend pair, then runs omnislashd twice:
+CL.TE vulnerable front/backend pair, then runs omnislash daemon twice:
 
   A. baseline: direct loopback, no artificial delay
   B. heavy noise: `tc netem` when CAP_NET_ADMIN is available, otherwise the
@@ -69,7 +69,7 @@ def run(command: List[str], *, cwd: Path = ROOT, timeout: float = 120.0,
 def build_binaries(bin_dir: Path) -> Dict[str, Path]:
     bin_dir.mkdir(parents=True, exist_ok=True)
     targets = {
-        "omnislashd": "./cmd/omnislashd",
+        "omnislash": "./cmd/omnislash",
         "lab_h1": "./cmd/lab-h1-positive",
         "faultproxy": "./cmd/bench-faultproxy",
     }
@@ -415,7 +415,7 @@ def run_phase(name: str, bin_dir: Dict[str, Path], work: Path, base_weights: Pat
         loop_result: Dict[str, Any] = {}
         started = time.time()
         daemon = subprocess.Popen(
-            [str(bin_dir["omnislashd"]), "-config", str(config), "-once"],
+            [str(bin_dir["omnislash"]), "daemon", "-config", str(config), "-once"],
             cwd=str(work), stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
         while daemon.poll() is None:

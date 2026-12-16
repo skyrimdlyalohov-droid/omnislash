@@ -39,6 +39,10 @@ func run(args []string) error {
 		return cmdFetch(args[1:])
 	case "serve":
 		return cmdServe(args[1:])
+	case "daemon":
+		return cmdDaemon(args[1:])
+	case "gateway":
+		return cmdGateway(args[1:])
 	case "scrape":
 		return cmdScrape(args[1:])
 	case "healthcheck":
@@ -61,10 +65,12 @@ func printUsage() {
 	fmt.Fprintf(os.Stderr, `omnislash %s — пул прокси и ротация IP для сканеров
 
 Использование:
-  omnislash check  [флаги]   проверить прокси из файла
-  omnislash scrape [флаги]   собрать, проверить и показать живые прокси
-  omnislash fetch  [флаги]   сделать N запросов через разные IP (демо)
-  omnislash serve  [флаги]   поднять локальный HTTP-шлюз + stats
+  omnislash check   [флаги]  проверить прокси из файла
+  omnislash scrape  [флаги]  собрать, проверить и показать живые прокси
+  omnislash fetch   [флаги]  сделать N запросов через разные IP (демо)
+  omnislash serve   [флаги]  поднять локальный HTTP-шлюз + stats + control UI
+  omnislash daemon  [флаги]  запустить probe-демон/оркестратор (бывший omnislashd)
+  omnislash gateway [флаги]  запустить только HTTP-шлюз (бывший gateway)
 
 Команды:
   omnislash faq [флаги]   показать FAQ (опционально -topic <ключ>)

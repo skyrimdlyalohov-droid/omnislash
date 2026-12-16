@@ -1,12 +1,12 @@
-// Command omnislashd runs probe jobs as a daemon.
+// Daemon subcommand: runs probe jobs.
 //
 // It loads an omnislash transport config, a scheduler config and, for every
 // attempt, executes one probe through a pinned session. The daemon never dials
 // a target itself: the probes own the request bytes, omnislash owns the socket.
 //
-//	omnislashd -config examples/daemon/daemon.json
-//	omnislashd -config examples/daemon/daemon.json -once
-//	omnislashd -config examples/daemon/daemon.json -job lab-clte-gpost
+//	omnislash daemon -config examples/daemon/daemon.json
+//	omnislash daemon -config examples/daemon/daemon.json -once
+//	omnislash daemon -config examples/daemon/daemon.json -job lab-clte-gpost
 package main
 
 import (
@@ -16,7 +16,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"log/slog"
+	"io/fs"
 	"os"
 	"os/signal"
 	"strconv"
@@ -30,18 +30,9 @@ import (
 	"github.com/skyrimdlyalohov-droid/omnislash/probe"
 )
 
-var version = "0.1.0"
-
-// notifyContext is the signal-aware context constructor used by run(). Tests
-// override it to exercise the shutdown path without sending OS signals.
+// notifyContext is the signal-aware context constructor used by cmdDaemon.
+// Tests override it to exercise the shutdown path without sending OS signals.
 var notifyContext = signal.NotifyContext
-
-func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
-		os.Exit(1)
-	}
-}
 
 // options is the parsed command line. It is a plain struct so flag parsing and
 // validation can be exercised without spawning the daemon.
@@ -63,7 +54,7 @@ type options struct {
 // without touching the global flag.CommandLine.
 func parseOptions(args []string) (*options, error) {
 	opts := &options{}
-	fs := flag.NewFlagSet("omnislashd", flag.ContinueOnError)
+	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
 	fs.StringVar(&opts.configPath, "config", "", "daemon config file")
 	fs.BoolVar(&opts.once, "once", false, "run every job once and exit")
 	fs.StringVar(&opts.jobName, "job", "", "run only this job once and exit")
@@ -87,10 +78,10 @@ func parseOptions(args []string) (*options, error) {
 // validate enforces the mutually exclusive run modes before any socket opens.
 func (o *options) validate() error {
 	if o.configPath == "" {
-		return errors.New("omnislashd: -config is required")
+		return errors.New("daemon: -config is required")
 	}
 	if o.fullAuto && (o.jobName != "" || o.once || o.jobPrefix != "") {
-		return errors.New("omnislashd: -full-auto cannot be combined with -job, -job-prefix or -once")
+		return errors.New("daemon: -full-auto cannot be combined with -job, -job-prefix or -once")
 	}
 	oneShot := 0
 	for _, set := range []bool{o.jobName != "", o.jobPrefix != "", o.once} {
@@ -99,10 +90,10 @@ func (o *options) validate() error {
 		}
 	}
 	if oneShot > 1 {
-		return errors.New("omnislashd: choose exactly one of -job, -job-prefix or -once")
+		return errors.New("daemon: choose exactly one of -job, -job-prefix or -once")
 	}
 	if o.forceImpact && !o.fullAuto {
-		return errors.New("omnislashd: -force-impact requires -full-auto")
+		return errors.New("daemon: -force-impact requires -full-auto")
 	}
 	return nil
 }
@@ -116,19 +107,19 @@ func applyOnlineFlag(cfg *daemon.Config, value string) error {
 	}
 	enabled, err := strconv.ParseBool(value)
 	if err != nil {
-		return fmt.Errorf("omnislashd: invalid -online-learning value %q: %w", value, err)
+		return fmt.Errorf("daemon: invalid -online-learning value %q: %w", value, err)
 	}
 	cfg.OnlineLearning = &enabled
 	return nil
 }
 
-func run() error {
-	opts, err := parseOptions(os.Args[1:])
+func cmdDaemon(args []string) error {
+	opts, err := parseOptions(args)
 	if err != nil {
 		return err
 	}
 	if opts.versionOut {
-		fmt.Println("omnislashd", version)
+		fmt.Println("omnislash", version)
 		return nil
 	}
 	if err := opts.validate(); err != nil {
@@ -154,13 +145,34 @@ func run() error {
 	}
 	transport, err := omnislash.LoadConfig(cfg.OmnislashConfig)
 	if err != nil {
-		return fmt.Errorf("omnislashd: transport config: %w", err)
+		return fmt.Errorf("daemon: transport config: %w", err)
 	}
 	var proxies []*omnislash.Proxy
 	if cfg.Proxies != "" {
 		proxies, err = omnislash.LoadProxyFile(cfg.Proxies, transport.DefaultScheme)
 		if err != nil {
-			return fmt.Errorf("omnislashd: proxies: %w", err)
+			return fmt.Errorf("daemon: proxies: %w", err)
+		}
+	}
+	// Merge the last-good pool state so proven exits survive between runs.
+	// A missing state file is not an error: it simply starts empty.
+	if cfg.PoolStateFile != "" {
+		state, serr := omnislash.LoadProxyFile(cfg.PoolStateFile, transport.DefaultScheme)
+		if serr == nil {
+			seen := make(map[string]struct{}, len(proxies)+len(state))
+			merged := make([]*omnislash.Proxy, 0, len(proxies)+len(state))
+			for _, pr := range append(proxies, state...) {
+				key := pr.String()
+				if _, ok := seen[key]; ok {
+					continue
+				}
+				seen[key] = struct{}{}
+				merged = append(merged, pr)
+			}
+			proxies = merged
+			logger.Info("pool state merged", "state_entries", len(state), "merged", len(merged))
+		} else if !errors.Is(serr, fs.ErrNotExist) {
+			return fmt.Errorf("daemon: pool state: %w", serr)
 		}
 	}
 	// A file is external input. In strict tier the daemon runs the same
@@ -168,11 +180,11 @@ func run() error {
 	if len(proxies) > 0 && transport.TrustTier == omnislash.TrustTierStrict {
 		validation := transport.Scraper.Validation
 		if !validation.Enabled {
-			return errors.New("omnislashd: strict tier refuses file-loaded proxies without scraper.validation")
+			return errors.New("daemon: strict tier refuses file-loaded proxies without scraper.validation")
 		}
 		validator, err := omnislash.NewValidatorForTier(validation, transport.TrustTier, logger)
 		if err != nil {
-			return fmt.Errorf("omnislashd: validator: %w", err)
+			return fmt.Errorf("daemon: validator: %w", err)
 		}
 		logger.Info("admitting file-loaded proxies",
 			"candidates", len(proxies), "concurrency", validation.Concurrency)
@@ -186,9 +198,18 @@ func run() error {
 			return omnislash.ErrNoProxies
 		}
 	}
+	// Persist the merged accepted set for the next run. Never clobber an
+	// existing state file with an empty list.
+	if cfg.PoolStateFile != "" && len(proxies) > 0 {
+		if werr := writeProxyFile(cfg.PoolStateFile, proxies); werr != nil {
+			logger.Warn("pool state write failed", "error", werr)
+		} else {
+			logger.Info("pool state written", "entries", len(proxies))
+		}
+	}
 	pool, err := omnislash.NewPool(transport, proxies, logger)
 	if err != nil {
-		return fmt.Errorf("omnislashd: pool: %w", err)
+		return fmt.Errorf("daemon: pool: %w", err)
 	}
 	dialer := omnislash.NewDialer(pool, logger)
 	runners := daemon.NewRunnerSet(dialer)
@@ -262,7 +283,7 @@ func run() error {
 				"checked", summary.Checked, "healthy", summary.Healthy, "failed", summary.Failed,
 				"duration", summary.FinishedAt.Sub(summary.StartedAt).Round(time.Millisecond))
 			if len(proxies) > 0 && summary.Healthy == 0 {
-				return errors.New("omnislashd: no healthy proxies after startup check; refresh the pool before the active run")
+				return errors.New("daemon: no healthy proxies after startup check; refresh the pool before the active run")
 			}
 		}
 		go checker.RunPeriodic(ctx)
@@ -337,21 +358,13 @@ func run() error {
 	return d.Run(ctx)
 }
 
-func newLogger(level string) *slog.Logger {
-	var l slog.Level
-	if err := l.UnmarshalText([]byte(level)); err != nil {
-		l = slog.LevelInfo
-	}
-	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: l}))
-}
-
 func openAudit(path string) (*os.File, func(), error) {
 	if path == "" {
 		return nil, func() {}, nil
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
-		return nil, nil, fmt.Errorf("omnislashd: open audit log: %w", err)
+		return nil, nil, fmt.Errorf("daemon: open audit log: %w", err)
 	}
 	return f, func() { _ = f.Close() }, nil
 }

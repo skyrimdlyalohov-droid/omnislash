@@ -141,9 +141,6 @@ mkdir -p "$ROOT/bin"
 if [[ ! -x "$ROOT/bin/omnislash" ]]; then
   (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislash" ./cmd/omnislash) || die "failed to build omnislash"
 fi
-if [[ ! -x "$ROOT/bin/omnislashd" ]]; then
-  (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislashd" ./cmd/omnislashd) || die "failed to build omnislashd"
-fi
 
 "$ROOT/bin/omnislash" serve -config "$RUN_DIR/omnislash.config.json" -proxies "$PROXIES" -no-health -listen "$GATEWAY_LISTEN" -stats "$GATEWAY_STATS" > "$RUN_DIR/gateway.log" 2>&1 &
 GATEWAY_PID="$!"
@@ -169,7 +166,7 @@ fi
 
 if [[ "$SKIP_DAEMON" -eq 0 ]]; then
   log "Running omnislashd -once"
-  "$ROOT/bin/omnislashd" -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
+  "$ROOT/bin/omnislash" daemon -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
 else
   log "omnislashd stage skipped"
 fi

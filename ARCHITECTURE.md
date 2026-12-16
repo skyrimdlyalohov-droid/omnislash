@@ -102,7 +102,7 @@ to one pinned session and one exit IP, and the probe still only writes bytes.
 
 ## Daemon
 
-`omnislashd` is the automation layer: jobs from a JSON file, a scheduler with
+`omnislash daemon` is the automation layer: jobs from a JSON file, a scheduler with
 per-job intervals, bounded concurrency, retries and a JSONL audit record per
 attempt. It chooses one `probe.Runner` per TLS mode (`none`, `h1`, `h2`) and
 calls the same `Probe` implementations the library exposes.
@@ -129,7 +129,7 @@ finding that a proxy was used.
 ## Known boundaries
 
 - Admission runs at scrape time. A hand-written `proxies.txt` loaded by
-  `serve` or `cmd/gateway` is trusted input; only the per-connection TLS
+  `serve` or `gateway` is trusted input; only the per-connection TLS
   verification done by the client protects that path.
 - `check` runs health and egress probes, not admission.
 - The HTTP gateway attributes an exit IP to an upstream connection. Plain HTTP

@@ -1,8 +1,6 @@
 VERSION ?= 1.0.0
 BINARY  := bin/omnislash
 PKG     := ./cmd/omnislash
-DAEMON  := bin/omnislashd
-DAEMON_PKG := ./cmd/omnislashd
 DAEMON_CONFIG ?= examples/daemon/daemon.json
 IMAGE   ?= omnislash:$(VERSION)
 CONFIG  ?= config.json
@@ -18,20 +16,19 @@ build:
 run: build
 	$(BINARY) serve -config $(CONFIG)
 
-gateway:
-	go run ./cmd/gateway -config $(CONFIG)
+gateway: build
+	$(BINARY) gateway -config $(CONFIG)
 
-daemon-build:
-	go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o $(DAEMON) $(DAEMON_PKG)
+daemon-build: build
 
 daemon: daemon-build
-	$(DAEMON) -config $(DAEMON_CONFIG)
+	$(BINARY) daemon -config $(DAEMON_CONFIG)
 
-daemon-once:
-	go run $(DAEMON_PKG) -config $(DAEMON_CONFIG) -once
+daemon-once: build
+	$(BINARY) daemon -config $(DAEMON_CONFIG) -once
 
 # Single autonomous release: one Go binary with the embedded Web UI, smoke-checked.
-release: build daemon-build
+release: build
 	@test -f web/index.html
 	@PORT=$$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'); \
 	CFG=$$(mktemp); \
@@ -46,8 +43,8 @@ release: build daemon-build
 	curl -fsS --noproxy '*' http://127.0.0.1:$$PORT/stats >/dev/null; \
 	curl -fsS --noproxy '*' http://127.0.0.1:$$PORT/api/dashboard >/dev/null; \
 	kill $$PID; wait $$PID 2>/dev/null || true
-	@./bin/omnislashd -h >/dev/null
-	@echo "RELEASE_OK: bin/omnislash + bin/omnislashd include the embedded dashboard"
+	@./bin/omnislash daemon -h >/dev/null
+	@echo "RELEASE_OK: bin/omnislash includes serve, gateway, daemon and the embedded dashboard"
 
 test:
 	go test ./...

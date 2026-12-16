@@ -3,6 +3,7 @@ package omnislash
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestStrictTierForbidsDirectFallback(t *testing.T) {
@@ -39,6 +40,21 @@ func TestHTTPParsingAdmissionAcceptsCanaryWithoutEcho(t *testing.T) {
 	cfg.Scraper.Validation.Admission.TLSCanaryURL = "https://api.ipify.org"
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("self-contained http_parsing config was rejected: %v", err)
+	}
+}
+
+func TestPrefilterTimeoutFloorRejectsSub100ms(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Scraper.Enabled = true
+	cfg.Scraper.Sources = []SourceConfig{{URL: "https://example.com/list.txt", Type: "text"}}
+	cfg.Scraper.Prefilter.Enabled = true
+	cfg.Scraper.Prefilter.Timeout = Duration(30 * time.Millisecond)
+	if err := cfg.Validate(); err == nil || !strings.Contains(err.Error(), "prefilter.timeout must be >= 100ms") {
+		t.Fatalf("sub-100ms prefilter timeout validation = %v", err)
+	}
+	cfg.Scraper.Prefilter.Timeout = Duration(400 * time.Millisecond)
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("400ms prefilter timeout rejected: %v", err)
 	}
 }
 

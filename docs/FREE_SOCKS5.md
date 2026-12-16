@@ -34,7 +34,7 @@ later returned only one. Re-run the audit before a real batch.
 
 ## Routing
 
-`omnislashd` reads the capability from the URL scheme:
+`omnislash daemon` reads the capability from the URL scheme:
 
 - `socks5://...` — TCP-only; eligible for H1/H2.
 - `socks5+udp://...` — TCP + UDP; eligible for H3.

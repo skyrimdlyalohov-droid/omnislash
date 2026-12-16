@@ -235,6 +235,36 @@ func TestAdmissionStrictEchoFailureKeepsInfantryTier(t *testing.T) {
 	}
 }
 
+func TestAdmissionRejectOnStrictFailureDropsInfantry(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "ok\n")
+	}))
+	defer srv.Close()
+	proxy := startConnectProxy(t, "")
+	echoAddr := startMutatingEchoTarget(t, 256)
+
+	cfg := validationTestConfig("", "")
+	cfg.Mode = AdmissionModeConnect
+	cfg.Admission = AdmissionConfig{
+		Enabled:               true,
+		TLSCanaryURL:          srv.URL,
+		EchoAddr:              echoAddr,
+		EchoBytes:             256,
+		Samples:               3,
+		Timeout:               Duration(2 * time.Second),
+		RejectOnStrictFailure: true,
+	}
+	v, err := NewValidator(cfg, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.admitRoot = certPoolFor(srv.Certificate())
+	pr := mustProxy(t, proxy.URL())
+	if err := v.admitTiered(context.Background(), pr); err == nil {
+		t.Fatal("strict admission failure was kept in the pool despite reject_on_strict_failure")
+	}
+}
+
 func TestAdmissionConnectVerifiesCertificateAndLongLivedTunnel(t *testing.T) {
 	var requests atomic.Int64
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

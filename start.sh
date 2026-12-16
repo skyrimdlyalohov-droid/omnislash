@@ -14,7 +14,7 @@ RUN_DIR="$ROOT_DIR/.run"
 MAIN_PID=$$
 TOKEN_FILE="$ROOT_DIR/.gateway-token"
 PID_FILE="$RUN_DIR/omnislash.pid"
-DAEMON_PID_FILE="$RUN_DIR/omnislashd.pid"
+DAEMON_PID_FILE="$RUN_DIR/omnislash-daemon.pid"
 
 mkdir -p "$RUN_DIR"
 chmod 700 "$RUN_DIR" 2>/dev/null || true
@@ -63,7 +63,7 @@ die() {
 
 echo "=== [1/4] Проверка Go и сборка (ограничение потоков для защиты RAM) ==="
 command -v go >/dev/null 2>&1 || die "Go не установлен или не в PATH"
-GOMAXPROCS=2 make build daemon-build >>"$LOG_FILE" 2>&1 || die "Ошибка компиляции Go (см. $LOG_FILE)"
+GOMAXPROCS=2 make build >>"$LOG_FILE" 2>&1 || die "Ошибка компиляции Go (см. $LOG_FILE)"
 
 echo "=== [2/4] Подготовка config.json ==="
 if [ ! -f config.json ]; then
@@ -141,7 +141,6 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 # Чистим старые зависшие процессы: только свои бинарники, не чужие с тем же именем.
-stop_by_exe omnislashd
 stop_by_exe omnislash
 sleep 0.3
 
@@ -197,7 +196,7 @@ if [ -n "$DAEMON_CFG" ] && [ -f "$DAEMON_CFG" ]; then
   if [ -n "${DAEMON_PLAYBOOK:-}" ]; then
     PLAYBOOK_FLAG=(-playbook "$DAEMON_PLAYBOOK")
   fi
-  ./bin/omnislashd -config "$DAEMON_CFG" -orchestrator "${PLAYBOOK_FLAG[@]}" >>"$LOG_FILE" 2>&1 &
+  ./bin/omnislash daemon -config "$DAEMON_CFG" -orchestrator "${PLAYBOOK_FLAG[@]}" >>"$LOG_FILE" 2>&1 &
   DAEMON_PID=$!
   PIDS+=("$DAEMON_PID")
   echo "$DAEMON_PID" > "$DAEMON_PID_FILE"

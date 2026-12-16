@@ -2,7 +2,7 @@
 """Honest field benchmark for OmniSlash.
 
 Strictly stdlib-only Python.  The detector under test is always the live
-``omnislashd`` binary over real loopback TCP/TLS and a real SOCKS5 proxy.  This
+``omnislash daemon`` binary over real loopback TCP/TLS and a real SOCKS5 proxy.  This
 script never calls ``go test``, never appends synthetic audit rows, never writes
 PoC files, and never gives the test servers a shortcut based on X-Omni-* headers.
 
@@ -711,7 +711,7 @@ def run_daemon_once(
     audit.unlink(missing_ok=True)
     started = time.time()
     proc = subprocess.Popen(
-        [str(binary), "-config", str(config), "-once"],
+        [str(binary), "daemon", "-config", str(config), "-once"],
         cwd=str(work),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -1208,7 +1208,7 @@ def discover_unkeyed_headers(records: List[Dict[str, Any]]) -> List[str]:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Honest live omnislashd field benchmark")
+    parser = argparse.ArgumentParser(description="Honest live omnislash field benchmark")
     parser.add_argument("--attempts", type=int, default=25, help="attempts per non-clean vector")
     parser.add_argument("--clean-attempts", type=int, default=30, help="minimum completed clean attempts per mode")
     parser.add_argument("--max-clean-attempts", type=int, default=40, help="hard cap for clean attempts")
@@ -1239,8 +1239,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     proxies: List[Socks5Proxy] = []
     lab_procs: List[subprocess.Popen] = []
     try:
-        log("building omnislashd and real lab fronts")
-        binary = build_binary(work, "omnislashd", "./cmd/omnislashd")
+        log("building omnislash and real lab fronts")
+        binary = build_binary(work, "omnislash", "./cmd/omnislash")
         lab_h1 = build_binary(work, "lab-h1-positive", "./cmd/lab-h1-positive")
         lab_h2 = build_binary(work, "lab-h2-positive", "./cmd/lab-h2-positive")
 

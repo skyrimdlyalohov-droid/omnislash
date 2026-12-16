@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate omnislashd jobs from targets_verified.json.
+"""Generate omnislash daemon jobs from targets_verified.json.
 
 Defensive planning only: drops honeypot/high deception-risk targets, keeps
 scope fail-closed, and carries baseline metadata for runtime deception checks.
@@ -340,7 +340,7 @@ def build_daemon_config(
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Generate omnislashd jobs.json from targets_verified.json")
+    ap = argparse.ArgumentParser(description="Generate omnislash daemon jobs.json from targets_verified.json")
     ap.add_argument("--in", dest="inp", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--omnislash-config", default="config.json")

@@ -39,7 +39,7 @@ if [ "$missing" -ne 0 ]; then
   exit 1
 fi
 
-exec ./bin/omnislashd \
+exec ./bin/omnislash daemon \
   -config examples/daemon/http-garden-adaptive.json \
   -once \
   -orchestrator

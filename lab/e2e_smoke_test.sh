@@ -147,9 +147,8 @@ python3 "$MOCK_DIR/caido_mock.py" "$CAIDO_PORT" "$RUN_DIR/caido_received.json" >
 sleep 0.5
 
 # ---- Build binaries ----
-log "Building omnislash + omnislashd"
+log "Building omnislash"
 (cd "$ROOT" && go build -trimpath -o "$BIN/omnislash" ./cmd/omnislash)
-(cd "$ROOT" && go build -trimpath -o "$BIN/omnislashd" ./cmd/omnislashd)
 
 # ---- Phase 1: engine.py ----
 log "Phase 1: engine.py"
@@ -247,7 +246,7 @@ JSON
 
 # ---- Phase 3: omnislashd ----
 log "Phase 3: omnislashd -once"
-"$BIN/omnislashd" -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
+"$BIN/omnislash" daemon -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
 
 # ---- Phase 4: caido_bridge + summary ----
 log "Phase 4: caido_bridge"

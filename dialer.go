@@ -30,6 +30,15 @@ type Dialer struct {
 	fpSeq        atomic.Uint64
 }
 
+// Pool exposes the dialer's proxy pool so runners can size their transport
+// retry budget against the number of distinct exits available.
+func (d *Dialer) Pool() *Pool {
+	if d == nil {
+		return nil
+	}
+	return d.pool
+}
+
 // WaitForProxy blocks until the pool has a usable proxy. The daemon uses it to
 // enter a health-check wait instead of failing the whole run when every exit is
 // cooling down or the scraper has not populated the pool yet.

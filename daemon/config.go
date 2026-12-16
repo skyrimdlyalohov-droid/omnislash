@@ -28,6 +28,11 @@ type Config struct {
 	// Proxies is an optional proxy list. Empty means direct egress, which
 	// requires trust_tier=trusted and allow_direct=true in the transport config.
 	Proxies string `json:"proxies"`
+	// PoolStateFile is an optional last-good pool file. On startup its entries
+	// are merged with Proxies before admission, and after admission the merged
+	// accepted set is written back (0600) so proven exits survive between runs
+	// instead of being re-admitted from scratch every time.
+	PoolStateFile string `json:"pool_state_file,omitempty"`
 	// LogFile receives one JSON object per attempt. Empty logs to stderr only.
 	LogFile string `json:"log_file"`
 	// PoCDir receives the byte-exact .http files exported for significant
@@ -143,6 +148,12 @@ type FullAutoConfig struct {
 	PoCDir string `json:"poc_dir,omitempty"`
 	// Timeout bounds each recon/attack request. Default 10s.
 	Timeout omnislash.Duration `json:"timeout,omitempty"`
+	// TargetTimeout bounds the whole pipeline for one target (recon+attack).
+	// Zero means no per-target deadline: a stuck target keeps the sequential
+	// loop busy and starves every later route when the outer run is bounded
+	// by an external timeout. When set, the target's context is cancelled
+	// after the deadline and the loop moves to the next route.
+	TargetTimeout omnislash.Duration `json:"target_timeout,omitempty"`
 	// Idle bounds the wait for late responses. Default 2s.
 	Idle omnislash.Duration `json:"idle,omitempty"`
 	// JitterMaxIQR bounds the differential-fuzz jitter gate. The probe default
@@ -546,6 +557,7 @@ func LoadConfig(path string) (*Config, error) {
 	base := filepath.Dir(path)
 	cfg.OmnislashConfig = resolvePath(base, cfg.OmnislashConfig)
 	cfg.Proxies = resolvePath(base, cfg.Proxies)
+	cfg.PoolStateFile = resolvePath(base, cfg.PoolStateFile)
 	cfg.LogFile = resolvePath(base, cfg.LogFile)
 	if strings.TrimSpace(cfg.PoCDir) == "" {
 		if cfg.LogFile != "" {

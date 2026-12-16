@@ -152,6 +152,18 @@ func (r *Runner) Run(ctx context.Context, target Target, p Probe) (*Result, erro
 	if retries < 0 {
 		retries = 0
 	}
+	// Size the retry budget against the pool: with n distinct exits at most
+	// n-1 rotations are needed to try every one of them once. The excluded
+	// list below guarantees each failed exit is skipped on the next attempt,
+	// so a larger pool no longer stalls a probe at three dead-first picks.
+	if r.Dialer != nil && r.Dialer.Pool() != nil {
+		if n := r.Dialer.Pool().Len(); n > retries+1 {
+			retries = n - 1
+		}
+		if retries > 16 {
+			retries = 16
+		}
+	}
 	var (
 		out    *Result
 		runErr error

@@ -110,8 +110,8 @@ PY
 if [[ "$SKIP_DAEMON" -eq 0 ]]; then
   log "Phase 4: omnislashd -once"
   mkdir -p "$ROOT/bin"
-  [[ -x "$ROOT/bin/omnislashd" ]] || (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislashd" ./cmd/omnislashd)
-  "$ROOT/bin/omnislashd" -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
+  [[ -x "$ROOT/bin/omnislash" ]] || (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislash" ./cmd/omnislash)
+  "$ROOT/bin/omnislash" daemon -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
 else
   log "Phase 4: omnislashd skipped"
 fi

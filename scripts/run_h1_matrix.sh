@@ -40,9 +40,9 @@ json.dump(cfg, open(run + "/h1matrix.jobs.json", "w"), indent=2)
 print("jobs", len(jobs))
 PY
 
-go build -o "$RUN/omnislashd" ./cmd/omnislashd
+go build -o "$RUN/omnislash" ./cmd/omnislash
 rm -f "$RUN/h1matrix-audit.jsonl"
-"$RUN/omnislashd" -config "$RUN/h1matrix.jobs.json" -once >"$RUN/h1matrix.stdout.log" 2>&1 || true
+"$RUN/omnislash" daemon -config "$RUN/h1matrix.jobs.json" -once >"$RUN/h1matrix.stdout.log" 2>&1 || true
 python3 - "$RUN/h1matrix-audit.jsonl" <<'PY'
 import json, sys
 rows = [json.loads(line) for line in open(sys.argv[1], errors="replace") if line.strip()]

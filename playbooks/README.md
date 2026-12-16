@@ -33,7 +33,7 @@ marked `solution-derived` because the decisive `/resources` + `Content-Length:
 2. **Daemon experience** (ordering prior only):
 
    ```bash
-   omnislashd -config examples/daemon/daemon-h2-cl.json \
+   omnislash daemon -config examples/daemon/daemon-h2-cl.json \
      -playbook playbooks/h2-cl-resources-redirect.json
    ```
 

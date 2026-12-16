@@ -104,6 +104,9 @@ func (v *Validator) admitTiered(ctx context.Context, pr *Proxy) error {
 		v.log.Debug("proxy kept in infantry tier after strict admission failure",
 			"proxy", pr.Label(), "error", strictErr)
 	}
+	if strictErr != nil && ad.RejectOnStrictFailure {
+		return fmt.Errorf("strict admission: %w", strictErr)
+	}
 	if !baseOK && strictErr != nil {
 		return strictErr
 	}

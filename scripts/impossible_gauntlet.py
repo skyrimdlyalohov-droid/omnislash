@@ -111,9 +111,9 @@ def wait_port(port: int, timeout: float = 10.0) -> bool:
 
 
 def build_daemon(work: Path) -> Path:
-    path = work / "omnislashd"
-    log("building omnislashd")
-    result = subprocess.run([GO, "build", "-o", str(path), "./cmd/omnislashd"],
+    path = work / "omnislash"
+    log("building omnislash")
+    result = subprocess.run([GO, "build", "-o", str(path), "./cmd/omnislash"],
                             cwd=str(ROOT), text=True, capture_output=True, timeout=300)
     if result.returncode != 0:
         raise RuntimeError(result.stderr[-4000:])
@@ -169,7 +169,7 @@ def daemon_config(path: Path, transport_path: Path, audit: Path, poc: Path,
 
 def run_once(binary: Path, config: Path, timeout: float = 60.0) -> Dict[str, Any]:
     started = time.time()
-    proc = subprocess.Popen([str(binary), "-config", str(config), "-once"],
+    proc = subprocess.Popen([str(binary), "daemon", "-config", str(config), "-once"],
                             cwd=str(ROOT), stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True)
     try:

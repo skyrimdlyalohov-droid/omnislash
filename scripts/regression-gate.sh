@@ -71,7 +71,6 @@ stage_build() {
   mkdir -p bin
   go build ./...
   go build -trimpath -o bin/omnislash ./cmd/omnislash
-  go build -trimpath -o bin/omnislashd ./cmd/omnislashd
 }
 stage_vet()         { go vet ./...; }
 stage_python_runtime() { bash scripts/check_no_python_runtime.sh; }

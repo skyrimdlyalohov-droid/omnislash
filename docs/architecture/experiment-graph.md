@@ -7,7 +7,7 @@ concern listed here.
 ## Target flow
 
 ```text
-cmd/omnislashd
+cmd/omnislash (daemon)
   -> daemon.execute                 (campaign FSM, main loop)
        -> Profile                   (probe: wire facts)
        -> Plan                      (probe: carrier/victim/connection plan)

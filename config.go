@@ -350,6 +350,12 @@ type AdmissionConfig struct {
 	Samples int `json:"samples"`
 	// TLSSkipVerify is only for trusted labs. Strict connect mode rejects it.
 	TLSSkipVerify bool `json:"tls_skip_verify"`
+	// RejectOnStrictFailure fails a candidate instead of keeping it in
+	// InfantryTier when the strict (byte-exact echo / self-contained parsing)
+	// stage fails after base CONNECT+TLS admission succeeded. Off by default
+	// to preserve the tiered funnel; strict pools should enable it so probes
+	// never run through exits that cannot carry byte-exact payloads.
+	RejectOnStrictFailure bool `json:"reject_on_strict_failure"`
 }
 
 // PrefilterConfig controls the first stage of the scrape funnel. It only
@@ -1213,6 +1219,9 @@ func validateScraperConfig(c *Config) error {
 		}
 		if s.Prefilter.Timeout <= 0 {
 			add("prefilter.timeout must be > 0")
+		}
+		if s.Prefilter.Timeout > 0 && s.Prefilter.Timeout.Std() < 100*time.Millisecond {
+			add("prefilter.timeout must be >= 100ms: public proxies need at least one TCP round trip, a smaller value silently rejects the whole candidate list")
 		}
 	}
 

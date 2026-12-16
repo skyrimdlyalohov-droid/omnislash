@@ -2,7 +2,7 @@
 """Adversarial/chaos suite for OmniSlash's dirty-internet behavior.
 
 Stdlib only. It stands up local HTTP targets and a SOCKS5 proxy mutant, drives
-the real `omnislashd`, and checks four properties:
+the real `omnislash daemon`, and checks four properties:
 
   1. a tarpit/JS-captcha WAF never becomes a high-confidence finding or a .http
      PoC, and the online LinUCB loop gets no positive reward from it;
@@ -257,18 +257,18 @@ def daemon_config(path: Path, transport: Path, audit: Path, poc_dir: Path,
 def build_daemon(work: Path) -> Path:
     bin_dir = work / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    path = bin_dir / "omnislashd"
-    log("building ./cmd/omnislashd")
-    result = run([GO, "build", "-o", str(path), "./cmd/omnislashd"], timeout=300)
+    path = bin_dir / "omnislash"
+    log("building ./cmd/omnislash")
+    result = run([GO, "build", "-o", str(path), "./cmd/omnislash"], timeout=300)
     if result.returncode != 0:
-        raise RuntimeError("go build omnislashd failed:\n%s" % result.stderr[-4000:])
+        raise RuntimeError("go build omnislash failed:\n%s" % result.stderr[-4000:])
     return path
 
 
 def run_daemon(binary: Path, config: Path, timeout: float = 30.0) -> Dict[str, Any]:
     started = time.time()
     proc = subprocess.Popen(
-        [str(binary), "-config", str(config), "-job", json.loads(config.read_text())["jobs"][0]["name"]],
+        [str(binary), "daemon", "-config", str(config), "-job", json.loads(config.read_text())["jobs"][0]["name"]],
         cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     try:
@@ -285,7 +285,7 @@ def run_daemon(binary: Path, config: Path, timeout: float = 30.0) -> Dict[str, A
 def run_once(binary: Path, config: Path, timeout: float = 30.0) -> Dict[str, Any]:
     started = time.time()
     proc = subprocess.Popen(
-        [str(binary), "-config", str(config), "-once"],
+        [str(binary), "daemon", "-config", str(config), "-once"],
         cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
     )
     try:

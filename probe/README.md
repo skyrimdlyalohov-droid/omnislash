@@ -135,5 +135,5 @@ The daemon job is in `examples/daemon/daemon-cache-tunnel.json`; the same
 marker plus `success_finding: "cache_poisoned"` means the job only succeeds
 after the cache verification, not merely after sending the payload.
 
-The daemon (`cmd/omnislashd`) schedules these probes from JSON and is
+The daemon (`omnislash daemon` in `cmd/omnislash`) schedules these probes from JSON and is
 demonstrated on the PortSwigger CL.TE lab in `examples/daemon/`.

@@ -13,7 +13,6 @@ unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
 TMP="$(mktemp -d /tmp/opencode/omnislash-loopback.XXXXXX)"
 mkdir -p "$TMP/bin" "$TMP/logs"
 go build -trimpath -o "$TMP/bin/omnislash" ./cmd/omnislash
-go build -trimpath -o "$TMP/bin/omnislashd" ./cmd/omnislashd
 go build -trimpath -o "$TMP/bin/fallback-target" ./lab/fallback-target
 ```
 
@@ -48,13 +47,13 @@ curl --noproxy '*' -fsS http://127.0.0.1:9090/stats
 
 ```bash
 export OMNI_TOKEN_A=... OMNI_TOKEN_B=... OMNI_COOKIE_A=... OMNI_COOKIE_B=...
-"$TMP/bin/omnislashd" -config "$TMP/daemon.json" -once
+"$TMP/bin/omnislash" daemon -config "$TMP/daemon.json" -once
 ```
 
 Для дашборда демон дополнительно поднимает control-порт:
 
 ```bash
-"$TMP/bin/omnislashd" -config "$TMP/daemon.json"
+"$TMP/bin/omnislash" daemon -config "$TMP/daemon.json"
 curl --noproxy '*' -fsS http://127.0.0.1:7779/healthz
 curl --noproxy '*' -fsS http://127.0.0.1:7779/stats
 ```
@@ -130,6 +129,6 @@ curl --noproxy '*' -fsS http://127.0.0.1:7779/stats
 
 ```bash
 kill -TERM "$GW_PID" "$DAEMON_PID" "$MOCK_PID" "$TARGET_PID"
-pgrep -af 'omnislashd|omnislash serve|fallback-target|mock-3001' || true
+pgrep -af 'omnislash daemon|omnislash serve|fallback-target|mock-3001' || true
 ss -ltnp | grep -E ':(3000|3001|3128|7779|9090)\b' || true
 ```

@@ -8,7 +8,7 @@
 
 - Источники: `runs/avito-b2b-mutation-fsm/{audit.jsonl,audit-final2.jsonl}`,
   `runs/avito-b2b-pass1..pass7/*.jsonl`. Каталог `runs/active/*` не использовался.
-- Изоляция на момент разбора: `pgrep -a omnislashd` — пусто,
+- Изоляция на момент разбора: `pgrep -af "omnislash daemon"` — пусто,
   `pgrep -a caido-cli` — только `PID 9610 ./caido-cli --no-open --no-sync`
   (не трогался).
 - Отбор кандидатов воспроизводим: уникальный `target`, у которого есть хотя бы

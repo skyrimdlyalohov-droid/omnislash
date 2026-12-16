@@ -31,7 +31,7 @@ ports on internal networks.)
 python3 scripts/calibrate_docker_lab.py
 ```
 
-The script builds `omnislashd` and `cmd/bench-faultproxy`, runs every stand in a
+The script builds `omnislash` (`daemon` subcommand) and `cmd/bench-faultproxy`, runs every stand in a
 clean loopback pass and a jitter/loss pass, trains a temporary model from the
 collected audit corpus with `research/train_corpus.py`, and writes
 `docs/docker_calibration_latest.json`.

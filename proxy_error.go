@@ -62,6 +62,11 @@ func IsProxyTransportError(err error) bool {
 		"broken pipe",
 		"network is unreachable",
 		"host is unreachable",
+		// probe.ErrTransportEmptyResponse: the socket/proxy produced no bytes
+		// before the target could answer. It says nothing about the target, so
+		// the runner must rotate to a fresh exit instead of reusing the same
+		// dead proxy on the next attempt.
+		"empty response from transport",
 	} {
 		if strings.Contains(msg, marker) {
 			return true

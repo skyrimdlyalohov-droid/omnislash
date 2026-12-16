@@ -260,6 +260,35 @@ func TestCachedPoolDoesNotBlockOnStartupRefresh(t *testing.T) {
 	}
 }
 
+// A socks5:// line must not manufacture an http:// twin through the plain-text
+// fallback regex: the host:port inside the URL is already consumed.
+func TestScraperFallbackDoesNotManufactureSchemeTwins(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, "socks5://1.1.1.1:1080\n")
+	}))
+	defer srv.Close()
+
+	cfg := scraperTestConfig(SourceConfig{URL: srv.URL, Type: "text", Scheme: "http"})
+	pool, err := NewPool(&cfg, nil, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := NewScraper(pool, cfg.Scraper, testLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats, err := s.Refresh(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stats.Candidates != 1 || pool.Len() != 1 {
+		t.Fatalf("candidates=%d pool=%d, want 1/1 (no scheme twin)", stats.Candidates, pool.Len())
+	}
+	if got := pool.Proxies()[0].Scheme; got != "socks5" {
+		t.Fatalf("scheme = %q, want socks5 (explicit scheme preserved)", got)
+	}
+}
+
 func TestSplitProxyCandidates(t *testing.T) {
 	got := splitProxyCandidates(`http://1.2.3.4:8080, 5.6.7.8:1080;`)
 	want := []string{"http://1.2.3.4:8080", "5.6.7.8:1080"}

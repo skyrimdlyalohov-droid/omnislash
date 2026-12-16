@@ -31,7 +31,7 @@ Configs:
 
 ## 2. End-to-end through a pinned SOCKS5
 
-H1 `smuggle-chain` through `omnislashd` (one pinned session):
+H1 `smuggle-chain` through `omnislash daemon` (one pinned session):
 
 ```json
 {"job":"audit-h1-positive","target":"127.0.0.1:18090","probe":"smuggle-chain",
@@ -45,7 +45,7 @@ H1 `smuggle-chain` through `omnislashd` (one pinned session):
 PoC: `benchdata/run/poc/audit-h1-positive_*.http` (raw `Content-Length: 6` +
 `Transfer-Encoding: chunked` + `0\r\n\r\nG`).
 
-H2 `h2-cl` through `omnislashd`:
+H2 `h2-cl` through `omnislash daemon`:
 
 ```json
 {"job":"audit-h2-cl","target":"127.0.0.1:18443","probe":"h2-cl","tls":"h2",
@@ -72,7 +72,7 @@ H3 `h3-cl` through the same SOCKS5 (`cmd/h3-probe -proxy`):
 
 - Dead proxy, H3: `h3-probe: dial proxy: dial tcp 127.0.0.1:1080: connect: connection refused` (exit 1).
 - Dead proxy, H2 daemon: `outcome=Proxy Failed`, `error=... no proxy available (1 total, 1 excluded)`.
-- Empty pool, `allow_direct=false`: `error: omnislashd: proxies: ... proxy list is empty` (startup abort).
+- Empty pool, `allow_direct=false`: `error: daemon: proxies: ... proxy list is empty` (startup abort).
 - Out-of-scope target: `error=probe: dial for payload: probe: dial example.com:80: scope: port 80 is not in allow_ports`, `outcome=Proxy Failed`; no dial.
 - UDP control close: `TestUDPProxyConnFailsWhenControlCloses` PASS (`ErrUDPControlClosed`).
 
@@ -97,7 +97,7 @@ transport returns to the pre-session baseline. No goroutine or fd leak.
 
 The audit above found four wiring gaps; the following changed afterwards:
 
-- `omnislashd` now runs `Validator.ValidateBatch` on file-loaded proxies in
+- `omnislash daemon` now runs `Validator.ValidateBatch` on file-loaded proxies in
   `strict` tier. A strict file pool without `scraper.validation` is refused at
   startup; a dead proxy is rejected before any job, as verified with
   `socks5://127.0.0.1:9` → `accepted=0 rejected=1` → `ErrNoProxies`.

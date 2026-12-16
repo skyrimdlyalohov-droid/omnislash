@@ -21,7 +21,7 @@ Omnislash — транспорт и каркас экспериментов дл
 - `probe/` получает уже установленный `net.Conn`, сам пишет байты через
   `conn.Write` и сам читает ответ. Внутри проб нет `net.Dial`, `net/http` и
   `http.Client`.
-- `omnislashd` планирует задания из JSON, выполняет попытки, пишет JSONL-аудит
+- `omnislash daemon` планирует задания из JSON, выполняет попытки, пишет JSONL-аудит
   и (опционально) передаёт наблюдения в обучающий контур.
 - `research/online_loop.py` читает аудит с сохранённого offset, обновляет веса и
   публикует кандидатов. Он не придумывает новые приёмы: только переставляет уже
@@ -248,7 +248,7 @@ Connection: keep-alive
 Наблюдаемый эффект: carrier `HEAD` с `Content-Length: 4` и телом `BAD `
 получает `200`, а следующий victim-запрос `GET` с `Content-Length: 0` получает
 `400` вместо baseline `200`; после этого чистый baseline снова отвечает `200`.
-Ручной реплей сырыми байтами (вне `omnislashd`) на каждом из портов `18106` и
+Ручной реплей сырыми байтами (вне `omnislash daemon`) на каждом из портов `18106` и
 `18108` — 3/3 запусков: `baseline_victim=200`, `carrier_resp_firstline=200`,
 `victim_after=400`, `baseline_after=200`. По обеим находкам экспортированы
 PoC-файлы (в `/tmp/http-garden-adaptive/poc/`):
@@ -369,17 +369,16 @@ bash scripts/run-http-garden-adaptive.sh
 ```bash
 cp config.example.json config.json
 make build
-make daemon-build
 bash lab/run-lab.sh --fallback
 bash lab/e2e_smoke_test.sh
-./bin/omnislashd -config examples/daemon/daemon.json -once
+./bin/omnislash daemon -config examples/daemon/daemon.json -once
 ```
 
 ### Сфокусированный протокольный скан (один проверенный exit на опыт)
 
 ```bash
 ./bin/omnislash scrape -config config.json -proxies proxies.txt -write proxies.checked.txt
-./bin/omnislashd -config runs/active/daemon.focused.json -full-auto
+./bin/omnislash daemon -config runs/active/daemon.focused.json -full-auto
 ./bin/omnislash serve -config config.json -proxies proxies.checked.txt
 ```
 
@@ -392,22 +391,22 @@ bash lab/e2e_smoke_test.sh
 python3 osint/caido_ingest.py -i session.har --output runs/active/daemon.bizlogic.json \
   --scope config.json --template examples/daemon/daemon-bizlogic.template.json
 export OMNI_TOKEN_A=... OMNI_TOKEN_B=... OMNI_COOKIE_A=... OMNI_COOKIE_B=...
-./bin/omnislashd -config runs/active/daemon.bizlogic.json -once
+./bin/omnislash daemon -config runs/active/daemon.bizlogic.json -once
 ```
 
 ## CLI и локальные API
 
 ```text
 omnislash check|scrape|fetch|serve|healthcheck
-omnislashd -config <daemon.json> [-once] [-job NAME] [-orchestrator] [-playbook FILE]
+omnislash daemon -config <daemon.json> [-once] [-job NAME] [-orchestrator] [-playbook FILE]
 ```
 
-Локальные слушатели (`serve` / `omnislashd`): `/stats`, `/metrics`, `/status`,
+Локальные слушатели (`serve` / `daemon`): `/stats`, `/metrics`, `/status`,
 `/healthz`, `/readyz`, `/experience`, `/api/dashboard`, `/api/learning/status`,
 `/api/learning/toggle`, `/api/learning/feedback`, `/api/run`, `/api/caido/push`.
 
 `/metrics` отдаёт Prometheus-совместимые gauge/counter по пулу, circuit breaker,
-scraper и статусу meta-ML модели без per-proxy labels. В режиме `omnislashd`
+scraper и статусу meta-ML модели без per-proxy labels. В режиме `daemon`
 `/stats` дополнительно содержит `model_status` (manifest, `model_id`, статус
 загрузки лесов).
 
@@ -468,7 +467,7 @@ python3 scripts/load_soak.py   # p99/RSS/goroutines/fds + proxy/circuit gate
 
 | Путь | Назначение |
 |---|---|
-| `cmd/omnislash`, `cmd/omnislashd` | CLI и демон. |
+| `cmd/omnislash` | Единый CLI: `serve`, `gateway`, `daemon`, `check`, `scrape`, `fetch`. |
 | `probe/` | Байтовые пробы и анализаторы. |
 | `daemon/` | Планировщик, онлайн-цикл, PoC export, API. |
 | `research/` | Offline/online обучение, proof builders (stdlib-only). |

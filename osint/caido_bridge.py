@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Bridge confirmed omnislashd findings into Caido Replay/notes.
+"""Bridge confirmed omnislash daemon findings into Caido Replay/notes.
 
-Reads omnislashd JSONL audit, filters confirmed non-unverified findings, and
+Reads daemon JSONL audit, filters confirmed non-unverified findings, and
 creates a Caido Replay/session note via GraphQL. Byte-exact probes still run
 direct via Dialer/Session; this bridge only forwards metadata/raw request hints
 for manual replay in Caido with the same exit proxy label.
@@ -314,8 +314,8 @@ def watch_file(
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Bridge omnislashd confirmed findings to Caido Replay")
-    ap.add_argument("--audit", required=True, help="omnislashd JSONL audit file")
+    ap = argparse.ArgumentParser(description="Bridge omnislash daemon confirmed findings to Caido Replay")
+    ap.add_argument("--audit", required=True, help="daemon JSONL audit file")
     ap.add_argument("--url", default=os.environ.get("CAIDO_URL", "http://127.0.0.1:8080/graphql"))
     ap.add_argument("--pat", default=os.environ.get("CAIDO_PAT", ""))
     ap.add_argument("--watch", action="store_true")

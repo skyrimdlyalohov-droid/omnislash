@@ -403,7 +403,13 @@ func (d *Daemon) RunFullAuto(ctx context.Context) ([]FullAutoResult, error) {
 	}
 	out := make([]FullAutoResult, 0, len(targets))
 	for _, target := range targets {
-		res, err := d.ExecuteSafePipeline(ctx, target)
+		tctx := ctx
+		cancel := func() {}
+		if d.cfg.FullAuto.TargetTimeout > 0 {
+			tctx, cancel = context.WithTimeout(ctx, d.cfg.FullAuto.TargetTimeout.Std())
+		}
+		res, err := d.ExecuteSafePipeline(tctx, target)
+		cancel()
 		if err != nil {
 			if res.Target == "" {
 				res.Target = target.Addr
@@ -888,9 +894,11 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, job *JobConfig, lab
 		// The production RunnerSet already rotates through a fresh healthy
 		// proxy for a proxy-only transport failure. Retrying it here as well
 		// multiplied the total attempt count (full_auto retries x Runner
-		// retries) without changing the exit that failed. Test executors that
-		// do not implement transportRetrier keep the historical retry path.
-		if _, ok := run.d.exec.(transportRetrier); ok && omnislash.IsProxyTransportError(err) {
+		// retries) without changing the exit that failed. The same holds for
+		// any transport-class failure (empty responses, dial timeouts): the
+		// runner owns rotation, full-auto must not stack a second loop that
+		// re-picks the same exhausted exits.
+		if _, ok := run.d.exec.(transportRetrier); ok && fullAutoTransportError(err) {
 			return res, err
 		}
 		if run.d.log != nil && attempt < retries {

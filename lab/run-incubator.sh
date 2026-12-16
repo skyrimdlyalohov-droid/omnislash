@@ -103,12 +103,12 @@ json.dump(cfg_obj,open(out,'w'),indent=2)
 print(json.dumps({'jobs':len(jobs)}))
 PY
 
-log "Building omnislashd"
+log "Building omnislash"
 mkdir -p "$ROOT/bin"
-[[ -x "$ROOT/bin/omnislashd" ]] || (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislashd" ./cmd/omnislashd)
+[[ -x "$ROOT/bin/omnislash" ]] || (cd "$ROOT" && go build -trimpath -o "$ROOT/bin/omnislash" ./cmd/omnislash)
 
 log "Running omnislashd -once"
-"$ROOT/bin/omnislashd" -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
+"$ROOT/bin/omnislash" daemon -config "$RUN_DIR/jobs.json" -once > "$RUN_DIR/omnislashd.stdout.log" 2>&1 || true
 
 log "Analyzing audit results and updating vault"
 python3 - "$RUN_DIR/omnislashd-audit.jsonl" "$VAULT" <<'PY'

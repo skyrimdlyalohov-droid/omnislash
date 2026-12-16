@@ -140,8 +140,8 @@ func TestRunOnceReportsJobFailure(t *testing.T) {
   }]
 }`)
 
-	withArgs(t, "omnislashd", "-config", daemonPath, "-once")
-	err := run()
+	withArgs(t, "omnislash", "-config", daemonPath, "-once")
+	err := cmdDaemon(os.Args[1:])
 	if err == nil || !strings.Contains(err.Error(), "will-fail") {
 		t.Fatalf("run() once error = %v, want job failure", err)
 	}
@@ -188,8 +188,8 @@ func TestRunDaemonModeStopsOnSignalContext(t *testing.T) {
 	}
 	t.Cleanup(func() { notifyContext = previous })
 
-	withArgs(t, "omnislashd", "-config", daemonPath)
-	if err := run(); err != nil {
+	withArgs(t, "omnislash", "-config", daemonPath)
+	if err := cmdDaemon(os.Args[1:]); err != nil {
 		t.Fatalf("run() daemon shutdown: %v", err)
 	}
 }
@@ -198,8 +198,8 @@ func TestRunRejectsBadTransportConfig(t *testing.T) {
 	dir := t.TempDir()
 	daemonPath := filepath.Join(dir, "daemon.json")
 	writeFile(t, daemonPath, `{"omnislash_config":"`+filepath.Join(dir, "missing-transport.json")+`","jobs":[]}`)
-	withArgs(t, "omnislashd", "-config", daemonPath)
-	if err := run(); err == nil {
+	withArgs(t, "omnislash", "-config", daemonPath)
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted missing transport config")
 	}
 }
@@ -218,8 +218,8 @@ func TestRunRejectsMissingProxiesFile(t *testing.T) {
   "proxies": "`+filepath.Join(dir, "missing-proxies.txt")+`",
   "jobs": []
 }`)
-	withArgs(t, "omnislashd", "-config", daemonPath, "-once")
-	if err := run(); err == nil {
+	withArgs(t, "omnislash", "-config", daemonPath, "-once")
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted missing proxies file")
 	}
 }
@@ -234,8 +234,8 @@ func TestRunRejectsMissingPlaybook(t *testing.T) {
   "health": {"enabled": false}
 }`)
 	writeFile(t, daemonPath, `{"omnislash_config":"`+transportPath+`","jobs":[]}`)
-	withArgs(t, "omnislashd", "-config", daemonPath, "-once", "-playbook", filepath.Join(dir, "missing.json"))
-	if err := run(); err == nil {
+	withArgs(t, "omnislash", "-config", daemonPath, "-once", "-playbook", filepath.Join(dir, "missing.json"))
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted missing playbook")
 	}
 }
@@ -250,8 +250,8 @@ func TestRunRejectsInvalidOnlineFlag(t *testing.T) {
   "health": {"enabled": false}
 }`)
 	writeFile(t, daemonPath, `{"omnislash_config":"`+transportPath+`","jobs":[]}`)
-	withArgs(t, "omnislashd", "-config", daemonPath, "-online-learning", "maybe")
-	if err := run(); err == nil {
+	withArgs(t, "omnislash", "-config", daemonPath, "-online-learning", "maybe")
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted invalid -online-learning")
 	}
 }
@@ -264,22 +264,22 @@ func writeFile(t *testing.T, path, content string) {
 }
 
 func TestRunRejectsMissingConfig(t *testing.T) {
-	withArgs(t, "omnislashd")
-	if err := run(); err == nil {
+	withArgs(t, "omnislash")
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted a missing -config")
 	}
 }
 
 func TestRunVersionExitsCleanly(t *testing.T) {
-	withArgs(t, "omnislashd", "-version")
-	if err := run(); err != nil {
+	withArgs(t, "omnislash", "-version")
+	if err := cmdDaemon(os.Args[1:]); err != nil {
 		t.Fatalf("run() -version = %v", err)
 	}
 }
 
 func TestRunLoadsConfigBeforeDialing(t *testing.T) {
-	withArgs(t, "omnislashd", "-config", filepath.Join(t.TempDir(), "missing.json"))
-	if err := run(); err == nil {
+	withArgs(t, "omnislash", "-config", filepath.Join(t.TempDir(), "missing.json"))
+	if err := cmdDaemon(os.Args[1:]); err == nil {
 		t.Fatal("run() accepted a missing config file")
 	}
 }

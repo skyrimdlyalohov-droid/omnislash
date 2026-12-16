@@ -90,7 +90,7 @@ OmniSlash — это безопасный Go/Python-пайплайн для ав
 | Deception defense | `deception.go` | Baseline calibration, synthetic 200/tarpit detection, quarantine `unverified` secrets/tokens/paths, cooldown/circuit reaction |
 | OSINT | `osint/engine.py` | Discovery+enrichment+scoring, `is_honeypot/deception_risk`, tech/baseline/cache/origin/auth context |
 | Planner | `osint/planner.py` | Отбор целей, tech->probe mapping, `jobs.json`, `generated_scope.allow_hosts` |
-| Daemon/Probes | `cmd/omnislashd`, `daemon/*`, `probe/*` | Byte-exact probes, pinned session, JSONL audit |
+| Daemon/Probes | `cmd/omnislash` (`daemon`), `daemon/*`, `probe/*` | Byte-exact probes, pinned session, JSONL audit |
 | Caido/Nuclei | `osint/caido_client.py`, `osint/filter_nuclei.py`, `osint/caido_bridge.py` | Recon chain, filtering, confirmed findings -> Replay |
 | Orchestration | `lab/run-pipeline.sh`, `Makefile` | Единый цикл и артефакты `runs/<ts>_<target>/` |
 | Control UI | `ui.go`, `web/web.go`, `web/index.html` | Встроенный SPA-дашборд на stats/control-порту, action API `/api/*`, legacy JSON без изменений |
@@ -182,7 +182,7 @@ make incubate INCUBATE_ARGS="--skip-docker"
 |---|---|---|
 | Adaptive probing | Go `probe/runner.go` | Probe scheduling and budgets |
 | Caido handoff | `osint/caido_bridge.py`, `osint/notifier.py` | External utilities only |
-| Radar flow | `lab/run-radar.sh` | Diff -> planner -> `omnislashd`; все probe-запуски идут через `omnislashd`/`Dialer/Session` с обычными safety-инвариантами |
+| Radar flow | `lab/run-radar.sh` | Diff -> planner -> `omnislash daemon`; все probe-запуски идут через `omnislashd`/`Dialer/Session` с обычными safety-инвариантами |
 
 ## Autonomous response-shape learning (no Docker)
 
@@ -233,7 +233,7 @@ baseline) и явные негативы, включая WAF-stub Cloudflare/Aka
 находки с `confidence_score`/NCD; записи с `unverified` отфильтровываются.
 Quick Run валидирует хост по allowlist (включая `*.domain`) и резолвит/пинит
 цель до запуска pinned-сессии. `make release` собирает `bin/omnislash` и
-`bin/omnislashd` со встроенным UI, поднимает сервис на эфемерном loopback-порту
+`bin/omnislash` (сабкоманды `serve`, `gateway`, `daemon`) со встроенным UI, поднимает сервис на эфемерном loopback-порту
 и проверяет `GET /`, `/stats` и `/api/dashboard` перед остановкой.
 
 ## Что проверяется тестами

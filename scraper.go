@@ -361,6 +361,11 @@ func (s *Scraper) extractProxies(body []byte, typ, rawRegex, scheme string) []*P
 	}
 	max := s.cfg.MaxPerSource
 	seen := make(map[string]struct{}, 1024)
+	// explicitAddr records host:port pairs that were already consumed from a
+	// URL with an explicit scheme. The plain-text fallback below must not turn
+	// the host:port tail of such a URL into a second candidate with the
+	// source's default scheme (e.g. an http:// twin of a socks5:// line).
+	explicitAddr := make(map[string]struct{}, 1024)
 	out := make([]*Proxy, 0, 1024)
 	// add parses one token and reports whether the per-source budget remains.
 	add := func(token string) bool {
@@ -374,6 +379,12 @@ func (s *Scraper) extractProxies(body []byte, typ, rawRegex, scheme string) []*P
 				continue
 			}
 			seen[key] = struct{}{}
+			c := strings.TrimSpace(candidate)
+			if strings.Contains(c, "://") {
+				if u, err := url.Parse(c); err == nil && u.Host != "" {
+					explicitAddr[u.Host] = struct{}{}
+				}
+			}
 			out = append(out, pr)
 			if max > 0 && len(out) >= max {
 				return false
@@ -415,6 +426,14 @@ func (s *Scraper) extractProxies(body []byte, typ, rawRegex, scheme string) []*P
 	text := string(body)
 	for _, re := range []*regexp.Regexp{proxyURLPattern, proxyHostPortPattern, proxyHostNamePattern} {
 		for _, token := range re.FindAllString(text, -1) {
+			if !strings.Contains(token, "://") {
+				// Scheme-less host:port match: skip it when the same address
+				// was already added from an explicit-scheme URL, otherwise the
+				// default scheme manufactures a fake twin candidate.
+				if _, ok := explicitAddr[strings.TrimSpace(token)]; ok {
+					continue
+				}
+			}
 			if !add(token) {
 				return out
 			}

@@ -241,7 +241,7 @@ func resolveAddr(flagValue, cfgValue string) string {
 }
 
 // uiQuickRunner maps the dashboard's small probe menu onto the same RunnerSet
-// used by omnislashd. The target has already passed scope validation in the UI
+// used by the daemon subcommand. The target has already passed scope validation in the UI
 // handler, and the underlying dialer applies the scope again before dialing.
 func uiQuickRunner(runners *daemon.RunnerSet) func(context.Context, omnislash.UIRunRequest) (omnislash.UIRunResult, error) {
 	return func(ctx context.Context, req omnislash.UIRunRequest) (omnislash.UIRunResult, error) {

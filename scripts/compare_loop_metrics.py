@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Step 8 feedback comparison: open-loop vs closed-loop audit journals.
 
-Both inputs are JSONL audit logs written by omnislashd. The script is
+Both inputs are JSONL audit logs written by omnislash daemon. The script is
 stdlib-only and read-only unless --weights/--baseline-weights are supplied.
 Metrics follow docs/architecture/experiment-graph.md:
 

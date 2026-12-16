@@ -2,7 +2,7 @@
 """Reproducible Docker calibration polygon for OmniSlash's math/ML core.
 
 Stdlib only. It starts the real-server lab in lab/docker-calibration, runs
-`omnislashd` against all four stands in a clean pass and through
+`omnislash daemon` against all four stands in a clean pass and through
 `cmd/bench-faultproxy` jitter/loss, collects the audit telemetry, retrains a
 temporary model with `research/train_corpus.py`, and writes
 `docs/docker_calibration_latest.json`.
@@ -131,7 +131,7 @@ def build_binaries(work: Path) -> Dict[str, Path]:
     bin_dir = work / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     targets = {
-        "omnislashd": "./cmd/omnislashd",
+        "omnislash": "./cmd/omnislash",
         "faultproxy": "./cmd/bench-faultproxy",
     }
     out: Dict[str, Path] = {}
@@ -598,7 +598,7 @@ def run_phase(phase: str, rounds: int, work: Path, binaries: Dict[str, Path],
             daemon_config(config, transport, audit, jobs, poc_dir)
             audit.unlink(missing_ok=True)
             log("running %s round %d" % (phase, index + 1))
-            result = run([str(binaries["omnislashd"]), "-config", str(config), "-once"],
+            result = run([str(binaries["omnislash"]), "daemon", "-config", str(config), "-once"],
                          cwd=str(work), timeout=240)
             records = read_audit(audit)
             if not records:

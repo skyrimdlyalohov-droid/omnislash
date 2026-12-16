@@ -14,14 +14,14 @@
 go build ./...
 
 # Gateway (локальный HTTP-шлюз: HTTP forward + CONNECT, stats на :9090)
-go run ./cmd/gateway -config config.json -proxies proxies.txt \
+go run ./cmd/omnislash gateway -config config.json -proxies proxies.txt \
      -listen 127.0.0.1:3128 -stats 127.0.0.1:9090
 
 # Или через unified CLI
 go run ./cmd/omnislash serve -listen 127.0.0.1:3128
 
 # Daemon-проbes
-go run ./cmd/omnislashd -config examples/daemon/daemon.json -once
+go run ./cmd/omnislash daemon -config examples/daemon/daemon.json -once
 ```
 
 ## 3. Usage
@@ -82,8 +82,8 @@ go run ./cmd/omnislash faq -topic rate-limit
 - **Response-side deception/tarpit filter (Go runtime)**: baseline/wildcard calibration, synthetic-200 detection, quarantine unverified secrets/tokens/paths (no auto-reuse), anomaly reaction (cooldown/disable/mark, circuit trip). Config: `safety.deception.*`.
 - **Caido integration**: `osint/caido_client.py` (GraphQL, `CAIDO_PAT`) - create project/scope, export HTTPQL/Findings to unified JSON; gateway debug proxy pinning via `gateway.proxy_pin_header` for Replay same exit-IP.
 - **Nuclei integration**: external scanner via `Nuclei -> Caido(8080) -> OmniSlash Gateway(3128) -> Internet`; results filtered by `osint/filter_nuclei.py` before report. `probe/` stays direct via `Dialer`/`Session`.
-- **OSINT -> Planner -> omnislashd**: `osint/engine.py` enriches `targets_verified.json` (tech/cdn/webserver/cache_headers/baseline/origin_ips/auth_context); `osint/planner.py` drops honeypot/high-deception targets and generates daemon `jobs.json` + fail-closed `generated_scope.allow_hosts`.
-- **omnislashd -> Caido bridge**: `osint/caido_bridge.py` watches daemon JSONL audit and forwards confirmed, non-unverified findings to Caido Replay/notes with proxy label for `gateway.proxy_pin_header`.
+- **OSINT -> Planner -> omnislash daemon**: `osint/engine.py` enriches `targets_verified.json` (tech/cdn/webserver/cache_headers/baseline/origin_ips/auth_context); `osint/planner.py` drops honeypot/high-deception targets and generates daemon `jobs.json` + fail-closed `generated_scope.allow_hosts`.
+- **omnislash daemon -> Caido bridge**: `osint/caido_bridge.py` watches daemon JSONL audit and forwards confirmed, non-unverified findings to Caido Replay/notes with proxy label for `gateway.proxy_pin_header`.
 - **Traffic acceleration**: pool strategy `latency_aware` (выбор по минимальной EWMA latency).
 
 ## 6. Tests
