@@ -24,6 +24,8 @@ type fullAutoExec struct {
 	fuzzClean         bool
 	gadgetFinding     *probe.Finding
 	transportFailures int
+	fuzzFailures      int
+	smuggleFailures   int
 }
 
 type fullAutoTestTimeout struct{}
@@ -37,6 +39,16 @@ func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe
 	f.names = append(f.names, p.Name())
 	if f.transportFailures > 0 {
 		f.transportFailures--
+		f.mu.Unlock()
+		return nil, fullAutoTestTimeout{}
+	}
+	if p.Name() == "differential-fuzz" && f.fuzzFailures > 0 {
+		f.fuzzFailures--
+		f.mu.Unlock()
+		return nil, fullAutoTestTimeout{}
+	}
+	if strings.HasPrefix(p.Name(), "smuggl") && f.smuggleFailures > 0 {
+		f.smuggleFailures--
 		f.mu.Unlock()
 		return nil, fullAutoTestTimeout{}
 	}
@@ -80,6 +92,14 @@ func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe
 			res.Findings = []probe.Finding{{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "test finding"}}
 		}
 		return res, nil
+	case "smuggle", "smuggle/cl.te", "smuggling/cl.te":
+		return &probe.Result{
+			Probe:     p.Name(),
+			Target:    target.Addr,
+			Duration:  5 * time.Millisecond,
+			Responses: []probe.Response{{Seq: 1, Status: 200, Body: "ok", Raw: "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"}},
+			Exchanges: []probe.Exchange{{Seq: 1, Raw: "GET / HTTP/1.1\r\nHost: " + target.HostHeader() + "\r\n\r\n"}},
+		}, nil
 	default:
 		return nil, fmt.Errorf("unexpected probe %s", p.Name())
 	}
@@ -437,6 +457,66 @@ func TestFullAutoTransportExhaustionIsNotBlocked(t *testing.T) {
 	}
 	if strings.Contains(audit.String(), `"orchestrator_state":"BLOCKED"`) {
 		t.Fatalf("transport failure was recorded as BLOCKED:\n%s", audit.String())
+	}
+}
+
+// TestFullAutoFuzzTransportFailureContinuesToSmuggle proves a transport-only
+// differential-fuzz failure does not stop the target when recon already got a
+// response: the smuggle stage still runs and a clean run reports feedback.
+func TestFullAutoFuzzTransportFailureContinuesToSmuggle(t *testing.T) {
+	exec := &fullAutoExec{fuzzClean: true, fuzzFailures: 3}
+	d, audit, _ := fullAutoTestConfig(t, exec)
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.State != StateFeedback {
+		t.Fatalf("state = %s, want %s (reason %q)", res.State, StateFeedback, res.Reason)
+	}
+	smuggleRan := false
+	for _, c := range exec.calls() {
+		if strings.HasPrefix(c, "smuggl") {
+			smuggleRan = true
+		}
+	}
+	if !smuggleRan {
+		t.Fatalf("smuggle stage never ran after fuzz transport failure: calls=%v", exec.calls())
+	}
+	if strings.Contains(audit.String(), `"orchestrator_state":"BLOCKED"`) {
+		t.Fatalf("fuzz transport failure was recorded as BLOCKED:\n%s", audit.String())
+	}
+}
+
+// TestFullAutoAllTransportFailuresEndInTransport keeps the fail-closed state
+// contract when the fuzz stage AND every smuggle variant hit transport errors:
+// the target ends in TRANSPORT with ErrFullAutoTransport, never BLOCKED.
+func TestFullAutoAllTransportFailuresEndInTransport(t *testing.T) {
+	exec := &fullAutoExec{fuzzClean: true, fuzzFailures: 3, smuggleFailures: 99}
+	d, _, _ := fullAutoTestConfig(t, exec)
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err == nil || !errors.Is(err, ErrFullAutoTransport) {
+		t.Fatalf("error = %v, want ErrFullAutoTransport", err)
+	}
+	if res.State != StateTransport {
+		t.Fatalf("state = %s, want %s", res.State, StateTransport)
+	}
+}
+
+// TestFullAutoStateForErrorClassification documents the error-wrapping
+// contract behind the state labels: raw "no response" errors are BLOCKED
+// (legacy default), ErrFullAutoTransport is TRANSPORT.
+func TestFullAutoStateForErrorClassification(t *testing.T) {
+	run := &fullAutoRun{}
+	if got := run.stateForError(errors.New("full-auto: differential-fuzz returned no response")); got != StateBlocked {
+		t.Fatalf("raw no-response error state = %s, want %s", got, StateBlocked)
+	}
+	if got := run.stateForError(fmt.Errorf("%w: %v", ErrFullAutoTransport, errors.New("x"))); got != StateTransport {
+		t.Fatalf("wrapped transport error state = %s, want %s", got, StateTransport)
+	}
+	if got := run.stateForError(fmt.Errorf("%w: status 429", ErrFullAutoCooldown)); got != StateCooldown {
+		t.Fatalf("cooldown error state = %s, want %s", got, StateCooldown)
 	}
 }
 

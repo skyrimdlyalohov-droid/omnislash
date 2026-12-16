@@ -92,7 +92,11 @@ func (p *DifferentialFuzzProbe) ExecuteMulti(ctx context.Context, target Target,
 	iqr, ok, err := jg.Probe(ctx, target, source)
 	if err != nil {
 		e.addFinding(Finding{Kind: "jitter_gate_error", Confidence: ConfidenceLow, Detail: err.Error()})
-		return e.finish(), nil
+		// The gate failure is a transport-path failure: the pool rotation in
+		// the runner must see the error so the next attempt lands on a fresh
+		// exit. Swallowing it as nil produced an empty result that full-auto
+		// could only read as "no response".
+		return e.finish(), err
 	}
 	e.res.Findings = append(e.res.Findings, Finding{Kind: "jitter_iqr", Confidence: ConfidenceLow, Detail: fmt.Sprintf("iqr=%s threshold=%s", iqr, jg.threshold())})
 	if !ok {

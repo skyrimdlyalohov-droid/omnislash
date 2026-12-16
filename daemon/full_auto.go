@@ -660,8 +660,22 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 	}
 	fuzz := run.job("differential-fuzz", action)
 	res, err := run.probe(ctx, "differential-fuzz", fuzz, action)
+	// A transport-only fuzz failure says nothing about the target: the stage
+	// can only run if the transport path delivers responses. When recon
+	// already proved the target answers (baselineSet), do not stop the whole
+	// pipeline here — continue to the gadget/smuggle stages, which go through
+	// the same pool rotation and may land on a healthy exit. Non-transport
+	// errors (WAF/cooldown/honeypot/scope/impact) still stop immediately.
+	fuzzTransport := false
 	if err != nil {
-		return run.result(run.stateForError(err), err.Error()), err
+		if !run.baselineSet || !fullAutoTransportError(err) {
+			return run.result(run.stateForError(err), err.Error()), err
+		}
+		fuzzTransport = true
+		if run.d.log != nil {
+			run.d.log.Warn("full-auto differential-fuzz transport failure; continuing to smuggled stages",
+				"target", run.target.Addr, "error", err)
+		}
 	}
 
 	// Independent discovery: a target that only answers 301 or caches a
@@ -676,22 +690,29 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 			run.d.log.Warn("full-auto standalone gadget stage stopped", "target", run.target.Addr, "error", gerr)
 		}
 	}
-	if finding, ok := fullAutoFinding(res); ok {
-		// A confirmed desync unlocks the chained stage: the candidate headers
-		// are tested inside the already established request chain before the
-		// pipeline parks at AWAITING_HUMAN_VERIFICATION.
-		if run.cfg.gadgetAfterDesync() {
-			if gres, gerr := run.gadgetStage(ctx, probe.GadgetChained, action); gerr == nil {
-				if gadgetFinding, ok := confirmedGadgetFinding(gres); ok {
-					return run.finishFinding(ctx, gadgetFinding, gres, action)
+	if !fuzzTransport {
+		if finding, ok := fullAutoFinding(res); ok {
+			// A confirmed desync unlocks the chained stage: the candidate headers
+			// are tested inside the already established request chain before the
+			// pipeline parks at AWAITING_HUMAN_VERIFICATION.
+			if run.cfg.gadgetAfterDesync() {
+				if gres, gerr := run.gadgetStage(ctx, probe.GadgetChained, action); gerr == nil {
+					if gadgetFinding, ok := confirmedGadgetFinding(gres); ok {
+						return run.finishFinding(ctx, gadgetFinding, gres, action)
+					}
+				} else if run.d.log != nil {
+					run.d.log.Warn("full-auto chained gadget stage stopped", "target", run.target.Addr, "error", gerr)
 				}
-			} else if run.d.log != nil {
-				run.d.log.Warn("full-auto chained gadget stage stopped", "target", run.target.Addr, "error", gerr)
 			}
+			return run.finishFinding(ctx, finding, res, action)
 		}
-		return run.finishFinding(ctx, finding, res, action)
 	}
 
+	ranClean := !fuzzTransport
+	var (
+		lastTransportErr error
+		transportVariants int
+	)
 	for _, variant := range run.cfg.SmuggleVariants {
 		profile = run.profile("smuggle", variant)
 		action, err = run.d.orchestrator.GetBestAction(profile)
@@ -701,8 +722,21 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 		smuggle := run.job("smuggle", action)
 		res, err = run.probe(ctx, "smuggle", smuggle, action)
 		if err != nil {
+			if fullAutoTransportError(err) {
+				// One variant's transport failure is not a target verdict:
+				// the runner already exhausted the pool rotation for it. Try
+				// the remaining variants before declaring the stage failed.
+				lastTransportErr = err
+				transportVariants++
+				if run.d.log != nil {
+					run.d.log.Warn("full-auto smuggle variant transport failure; continuing",
+						"target", run.target.Addr, "variant", variant, "error", err)
+				}
+				continue
+			}
 			return run.result(run.stateForError(err), err.Error()), err
 		}
+		ranClean = true
 		if finding, ok := fullAutoFinding(res); ok {
 			if run.cfg.gadgetAfterDesync() {
 				if gres, gerr := run.gadgetStage(ctx, probe.GadgetChained, action); gerr == nil {
@@ -716,7 +750,15 @@ func (run *fullAutoRun) attack(ctx context.Context) (FullAutoResult, error) {
 			return run.finishFinding(ctx, finding, res, action)
 		}
 	}
-	return run.result(StateFeedback, "no confirmed desync"), nil
+	if !ranClean && lastTransportErr != nil {
+		return run.result(StateTransport, lastTransportErr.Error()),
+			fmt.Errorf("%w: all smuggle variants transport-failed: %v", ErrFullAutoTransport, lastTransportErr)
+	}
+	reason := "no confirmed desync"
+	if transportVariants > 0 {
+		reason = fmt.Sprintf("no confirmed desync (%d smuggle variant(s) transport-failed)", transportVariants)
+	}
+	return run.result(StateFeedback, reason), nil
 }
 
 // gadgetStage runs one binary-search gadget job through the same pinned
@@ -899,7 +941,10 @@ func (run *fullAutoRun) runOnceReliable(ctx context.Context, job *JobConfig, lab
 		// runner owns rotation, full-auto must not stack a second loop that
 		// re-picks the same exhausted exits.
 		if _, ok := run.d.exec.(transportRetrier); ok && fullAutoTransportError(err) {
-			return res, err
+			// Keep the fail-closed contract of probe/multi.go: transport
+			// exhaustion must be observable as ErrFullAutoTransport so
+			// stateForError reports StateTransport, never StateBlocked.
+			return res, fmt.Errorf("%w: %v", ErrFullAutoTransport, err)
 		}
 		if run.d.log != nil && attempt < retries {
 			run.d.log.Warn("full-auto transport failure, retrying on pooled proxy",
