@@ -1,7 +1,9 @@
 package omnislash
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -141,5 +143,110 @@ func TestRotatingTransportBlocksFlaggedDeception(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "deception/tarpit") {
 		t.Fatalf("error = %v, want deception/tarpit", err)
+	}
+}
+
+// TestCalibrateBaselineSkipsInvalidStatusSamples proves a transport-garbage
+// sample (status 0, e.g. a raw h2 SETTINGS frame captured instead of an HTTP
+// response) is not promoted into the baseline: with no valid sample the
+// baseline is dropped entirely (fail-open), and with one valid sample only
+// that sample is counted.
+func TestCalibrateBaselineSkipsInvalidStatusSamples(t *testing.T) {
+	cfg := DeceptionConfig{
+		Enabled:             true,
+		BaselineSamples:     2,
+		MaxBodySample:       64 << 10,
+		SimilarityThreshold: 0.85,
+		RepeatStatus:        200,
+		RepeatThreshold:     8,
+		LatencySpikeFactor:  4,
+		QuarantineSecrets:   true,
+		Action:              "cooldown",
+	}
+	// h2 SETTINGS frame prefix: length 0x001e, type 0x04 (SETTINGS), flags 0.
+	h2Frame := []byte("\x00\x00\x1e\x04\x00\x00\x00\x00\x00\x00\x05\x00\x10\x00\x00\x00\x03\x00\x00\x00\x00\x06\x00\x10\x01\x40\x00\x01\x00\x00\x10\x00\x00\x04\x00\x10\x00\x00")
+
+	t.Run("all invalid -> no baseline", func(t *testing.T) {
+		f := NewDeceptionFilter(cfg, nil)
+		n := 0
+		prof, err := f.CalibrateBaseline(context.Background(), "https://target.example", "/", func(ctx context.Context, rawURL string) (*http.Response, time.Duration, error) {
+			n++
+			return &http.Response{
+				StatusCode: 0,
+				Header:     http.Header{},
+				Body:       io.NopCloser(bytes.NewReader(h2Frame)),
+			}, 5 * time.Millisecond, nil
+		})
+		if err != nil {
+			t.Fatalf("calibrate: %v", err)
+		}
+		if prof != nil {
+			t.Fatalf("baseline promoted from invalid samples: %+v", prof)
+		}
+		if n != 2 {
+			t.Fatalf("samples requested = %d, want 2", n)
+		}
+		// The poisoned baseline must not flag a perfectly normal 200.
+		d, err := f.InspectResponse("target.example", "/", 200, []byte(`{"ok":true,"endpoints":["/a"]}`), 10*time.Millisecond)
+		if err != nil {
+			t.Fatalf("inspect: %v", err)
+		}
+		if d.Flagged {
+			t.Fatalf("200 flagged against empty baseline: %+v", d)
+		}
+	})
+
+	t.Run("mixed -> only valid sample counted", func(t *testing.T) {
+		f := NewDeceptionFilter(cfg, nil)
+		call := 0
+		prof, err := f.CalibrateBaseline(context.Background(), "https://target.example", "/", func(ctx context.Context, rawURL string) (*http.Response, time.Duration, error) {
+			call++
+			if call == 1 {
+				return &http.Response{StatusCode: 404, Header: http.Header{"Content-Type": []string{"text/html"}}, Body: io.NopCloser(strings.NewReader("<html>not found</html>"))}, 5 * time.Millisecond, nil
+			}
+			return &http.Response{StatusCode: 0, Header: http.Header{}, Body: io.NopCloser(bytes.NewReader(h2Frame))}, 5 * time.Millisecond, nil
+		})
+		if err != nil {
+			t.Fatalf("calibrate: %v", err)
+		}
+		if prof == nil {
+			t.Fatalf("baseline should be promoted from the one valid sample")
+		}
+		if prof.Samples != 1 || prof.Status != 404 {
+			t.Fatalf("profile = %+v, want Samples=1 Status=404", prof)
+		}
+	})
+}
+
+// TestInspectResponseSkipsEmptyBaselineSample guards the raw-NCD branch: an
+// empty baseline sample must never yield a structural-shift flag.
+func TestInspectResponseSkipsEmptyBaselineSample(t *testing.T) {
+	cfg := DeceptionConfig{
+		Enabled:             true,
+		BaselineSamples:     2,
+		MaxBodySample:       64 << 10,
+		SimilarityThreshold: 0.85,
+		NCDStructural:       0.85,
+		RepeatStatus:        200,
+		RepeatThreshold:     8,
+		LatencySpikeFactor:  4,
+		QuarantineSecrets:   true,
+		Action:              "cooldown",
+	}
+	f := NewDeceptionFilter(cfg, nil)
+	// Inject a baseline with valid status but empty sample (e.g. 204 from a
+	// healthy proxy): it must not produce a synthetic-200 flag.
+	f.mu.Lock()
+	f.baselines[baselineKey("target.example", "/")] = &BaselineProfile{
+		Host: "target.example", Prefix: "/", Status: 204, Samples: 2, BodyLen: 0,
+	}
+	f.mu.Unlock()
+	body := []byte(`{"admin":true,"endpoints":["/a","/b","/c"],"token":"x"}`)
+	d, err := f.InspectResponse("target.example", "/", 200, body, 10*time.Millisecond)
+	if err != nil {
+		t.Fatalf("inspect: %v", err)
+	}
+	if d.Flagged {
+		t.Fatalf("flagged against empty baseline sample: %+v", d)
 	}
 }

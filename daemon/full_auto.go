@@ -878,6 +878,13 @@ func fullAutoTransportError(err error) bool {
 	if errors.Is(err, ErrFullAutoTransport) || errors.Is(err, probe.ErrTransportEmptyResponse) {
 		return true
 	}
+	// An exhausted pool (every proxy disabled/cooling/excluded) is a transport
+	// failure, not a target verdict: it matches the contract already used by
+	// IsProxyTransportError in proxy_error.go. ErrPoolClosed is deliberately
+	// NOT here: a closed pool is an operator action, not a path failure.
+	if errors.Is(err, omnislash.ErrNoProxyAvailable) {
+		return true
+	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, ErrFullAutoScope) ||
 		errors.Is(err, ErrFullAutoCooldown) || errors.Is(err, ErrFullAutoHoneypot) ||
 		errors.Is(err, ErrFullAutoImpact) {

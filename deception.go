@@ -378,6 +378,17 @@ func (f *DeceptionFilter) CalibrateBaseline(ctx context.Context, baseURL, prefix
 		if err != nil {
 			return nil, err
 		}
+		// A transport-level failure can surface as a non-HTTP response with
+		// status 0 (proxy error page, raw h2 frame, ...). Promoting such a
+		// sample poisons the baseline: NCD against a real 200 body approaches
+		// 1 and the structural-shift branch flags the target as a tarpit even
+		// though the baseline itself was garbage. Invalid-status samples are
+		// therefore never counted; if none survive, the baseline is not
+		// promoted and the comparison branches are skipped (fail-open).
+		if resp.StatusCode < 100 || resp.StatusCode > 599 {
+			_ = resp.Body.Close()
+			continue
+		}
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, f.cfg.MaxBodySample))
 		_ = resp.Body.Close()
 		contentType := resp.Header.Get("Content-Type")
@@ -414,6 +425,11 @@ func (f *DeceptionFilter) CalibrateBaseline(ctx context.Context, baseURL, prefix
 			f.flag(d)
 			return prof, nil
 		}
+	}
+	if prof.Samples == 0 {
+		// No valid sample survived: nothing to compare against, and promoting
+		// a zero-sample profile would only enable false synthetic-200 flags.
+		return nil, nil
 	}
 	f.mu.Lock()
 	f.baselines[baselineKey(host, prefix)] = prof
@@ -519,6 +535,12 @@ func (f *DeceptionFilter) InspectResponseWithContentType(host, path string, stat
 
 	// Baseline comparison for synthetic 200.
 	base := f.baselineFor(host, prefix)
+	// A poisoned baseline (invalid status, e.g. a proxy error page captured as
+	// a sample) cannot anchor a structural comparison: skip it rather than
+	// flag the target on garbage evidence.
+	if base != nil && (base.Status < 100 || base.Status > 599) {
+		base = nil
+	}
 	if status == 200 && base != nil && base.Status != 200 {
 		sim := similarityScore(base, fp)
 		if sim >= f.cfg.SimilarityThreshold && (fp.hasAdmin || fp.tokenCount > 0 || fp.endpointHints > 0) {
@@ -557,11 +579,16 @@ func (f *DeceptionFilter) InspectResponseWithContentType(host, path string, stat
 				}
 			}
 		default:
-			ncd := NormalizedCompressionDistance(base.Sample, body)
-			if ncd > f.cfg.NCDStructural && status == 200 && hints {
-				d := DeceptionDecision{Flagged: true, Kind: DeceptionSynthetic200, Host: host, Prefix: prefix, Reason: "structural shift vs baseline (raw NCD)", Score: ncd}
-				f.flag(d)
-				return d, nil
+			// An empty baseline sample compresses to ~nothing, so NCD against
+			// any real body approaches 1 regardless of content. Such a baseline
+			// cannot prove a structural shift; skip the comparison.
+			if len(base.Sample) > 0 {
+				ncd := NormalizedCompressionDistance(base.Sample, body)
+				if ncd > f.cfg.NCDStructural && status == 200 && hints {
+					d := DeceptionDecision{Flagged: true, Kind: DeceptionSynthetic200, Host: host, Prefix: prefix, Reason: "structural shift vs baseline (raw NCD)", Score: ncd}
+					f.flag(d)
+					return d, nil
+				}
 			}
 		}
 	}

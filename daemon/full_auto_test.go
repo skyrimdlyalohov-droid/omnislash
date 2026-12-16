@@ -393,6 +393,8 @@ func TestFullAutoTransportErrorClassification(t *testing.T) {
 		{"cooldown", fmt.Errorf("%w: status 429", ErrFullAutoCooldown), false},
 		{"scope", ErrFullAutoScope, false},
 		{"impact", ErrFullAutoImpact, false},
+		{"pool exhausted", fmt.Errorf("probe: create session: %w (3 total, 1 excluded, 3 matched)", omnislash.ErrNoProxyAvailable), true},
+		{"pool closed", fmt.Errorf("%w", omnislash.ErrPoolClosed), false},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
