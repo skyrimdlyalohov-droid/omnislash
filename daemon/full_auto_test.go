@@ -21,6 +21,9 @@ type fullAutoExec struct {
 	mu                sync.Mutex
 	names             []string
 	reconStatus       int
+	reconErr          error
+	reconErrAfter     int
+	reconCalls        int
 	fuzzClean         bool
 	gadgetFinding     *probe.Finding
 	transportFailures int
@@ -37,6 +40,9 @@ func (fullAutoTestTimeout) Temporary() bool { return true }
 func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe, _ string) (*probe.Result, error) {
 	f.mu.Lock()
 	f.names = append(f.names, p.Name())
+	if p.Name() == "fullauto/recon" {
+		f.reconCalls++
+	}
 	if f.transportFailures > 0 {
 		f.transportFailures--
 		f.mu.Unlock()
@@ -65,19 +71,35 @@ func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe
 	}
 	switch p.Name() {
 	case "fullauto/recon":
+		f.mu.Lock()
+		after := f.reconErrAfter
+		n := f.reconCalls
+		f.mu.Unlock()
+		// reconErrAfter lets a test pass the forced deception baseline
+		// (reconCalls <= reconErrAfter succeed cleanly) and fail only once
+		// the recon loop itself runs, so the D gate in recon() — not the
+		// one in deceptionRequest — is exercised.
+		fail := f.reconErr != nil && n > after
 		status := f.reconStatus
+		if f.reconErr != nil && !fail {
+			status = 200
+		}
 		if status == 0 {
 			status = 200
 		}
 		body := "ok"
 		raw := fmt.Sprintf("HTTP/1.1 %d OK\r\nContent-Type: text/html\r\nContent-Length: %d\r\n\r\n%s", status, len(body), body)
-		return &probe.Result{
+		res := &probe.Result{
 			Probe:     p.Name(),
 			Target:    target.Addr,
 			Duration:  5 * time.Millisecond,
 			Responses: []probe.Response{{Seq: 1, Status: status, Body: body, Raw: raw, Framing: "content-length", Headers: []probe.Header{{Key: "Content-Type", Value: "text/html"}}}},
 			Exchanges: []probe.Exchange{{Seq: 1, Raw: "GET " + target.RequestPath() + " HTTP/1.1\r\nHost: " + target.HostHeader() + "\r\n\r\n"}},
-		}, nil
+		}
+		if fail {
+			return res, f.reconErr
+		}
+		return res, nil
 	case "differential-fuzz":
 		raw := "GET /?x=1 HTTP/1.1\r\nHost: lab.test\r\nTransfer-Encoding: chunked\r\n\r\n1;omnislash=1\r\nX\r\n0\r\n\r\n"
 		res := &probe.Result{
@@ -89,7 +111,13 @@ func (f *fullAutoExec) Run(_ context.Context, target probe.Target, p probe.Probe
 		}
 		if !f.fuzzClean {
 			res.ParserDivergence = string(probe.FEClosedBEWaiting)
-			res.Findings = []probe.Finding{{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "test finding"}}
+			// Victim-stage evidence is mandatory for a confirmed desync
+			// (arbiter ruling): fullAutoFinding must see it before parking the
+			// pipeline at AWAITING_HUMAN_VERIFICATION.
+			res.Findings = []probe.Finding{
+				{Kind: "canary_echo", Confidence: probe.ConfidenceHigh, Detail: "a response carried the smuggled request marker"},
+				{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "test finding"},
+			}
 		}
 		return res, nil
 	case "smuggle", "smuggle/cl.te", "smuggling/cl.te":
@@ -126,7 +154,7 @@ func (c *countingImpact) Validate(context.Context, probe.Finding, []byte) error 
 	return nil
 }
 
-func fullAutoTestConfig(t *testing.T, exec *fullAutoExec) (*Daemon, *bytes.Buffer, *countingImpact) {
+func fullAutoTestConfig(t *testing.T, exec Executor) (*Daemon, *bytes.Buffer, *countingImpact) {
 	t.Helper()
 	cfg := testConfig(testJob())
 	cfg.FullAuto = FullAutoConfig{
@@ -395,6 +423,13 @@ func TestFullAutoTransportErrorClassification(t *testing.T) {
 		{"impact", ErrFullAutoImpact, false},
 		{"pool exhausted", fmt.Errorf("probe: create session: %w (3 total, 1 excluded, 3 matched)", omnislash.ErrNoProxyAvailable), true},
 		{"pool closed", fmt.Errorf("%w", omnislash.ErrPoolClosed), false},
+		{"pool closed wrapped", fmt.Errorf("probe: create session: %w", omnislash.ErrPoolClosed), false},
+		{"no sniper", omnislash.ErrNoSniper, false},
+		{"banned by target status", fmt.Errorf("omnislash: all attempts failed: %w", errors.New("socks5://10.0.0.1:1080: banned with HTTP 429")), false},
+		{"banned with HTTP 407", fmt.Errorf("omnislash: all attempts failed: %w", errors.New("socks5://10.0.0.2:1080: banned with HTTP 407")), true},
+		{"banned with HTTP 429", fmt.Errorf("omnislash: all attempts failed: %w", errors.New("socks5://10.0.0.3:1080: banned with HTTP 429")), false},
+		{"proxy label containing 407 with 503 status", errors.New("socks5://10.0.0.407:1080: banned with HTTP 503"), false},
+		{"socks5 ruleset", fmt.Errorf("probe: dial for victim: probe: dial www.avito.ru:443: socks5://89.19.215.51:7687: socks5 CONNECT rejected: connection not allowed by ruleset"), true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -402,6 +437,77 @@ func TestFullAutoTransportErrorClassification(t *testing.T) {
 				t.Fatalf("fullAutoTransportError(%v) = %v, want %v", tc.err, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestFullAutoFindingRequiresVictimEvidence locks the arbiter ruling: a plain
+// FE_Closed_BE_Waiting exchange without victim-stage evidence must not be
+// promoted to a confirmed desync and parked at AWAITING_HUMAN_VERIFICATION.
+func TestFullAutoFindingRequiresVictimEvidence(t *testing.T) {
+	base := probe.Result{
+		ParserDivergence: string(probe.ParserFEClosedBEWaiting),
+		Responses: []probe.Response{
+			{Seq: 1, Status: 302},
+			{Seq: 2, Status: 400, Headers: []probe.Header{{Key: "Connection", Value: "keep-alive"}}},
+		},
+	}
+
+	signalOnly := base
+	signalOnly.Findings = []probe.Finding{{Kind: "desync_signal", Confidence: probe.ConfidenceMedium}}
+	if finding, ok := fullAutoFinding(&signalOnly); ok {
+		t.Fatalf("fullAutoFinding = (%+v, true), want no finding for signal-only exchange", finding)
+	}
+
+	mediumConfirmed := base
+	mediumConfirmed.Findings = []probe.Finding{
+		{Kind: "canary_echo", Confidence: probe.ConfidenceHigh},
+		{Kind: "desync_confirmed", Confidence: probe.ConfidenceMedium},
+	}
+	if finding, ok := fullAutoFinding(&mediumConfirmed); ok {
+		t.Fatalf("fullAutoFinding = (%+v, true), want no finding for medium desync_confirmed", finding)
+	}
+
+	confirmed := base
+	confirmed.Findings = []probe.Finding{
+		{Kind: "canary_echo", Confidence: probe.ConfidenceHigh},
+		{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh},
+	}
+	finding, ok := fullAutoFinding(&confirmed)
+	if !ok || finding.Kind != "desync_confirmed" || finding.Confidence != probe.ConfidenceHigh {
+		t.Fatalf("fullAutoFinding = (%+v, %v), want high desync_confirmed", finding, ok)
+	}
+}
+
+// TestFullAutoUpgradeDesyncRequiresHighConfidence locks the arbiter ruling:
+// upgrade_desync_confirmed follows the same confidence gate as
+// desync_confirmed. A medium lead must not park the pipeline at
+// AWAITING_HUMAN_VERIFICATION, and the scan keeps looking for a later
+// high-confidence finding (continue, not return false).
+func TestFullAutoUpgradeDesyncRequiresHighConfidence(t *testing.T) {
+	base := probe.Result{
+		Responses: []probe.Response{
+			{Seq: 1, Status: 200, Headers: []probe.Header{{Key: "Content-Length", Value: "2"}}},
+		},
+	}
+
+	mediumUpgrade := base
+	mediumUpgrade.Findings = []probe.Finding{
+		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceMedium, Detail: "downgraded mid-flight"},
+	}
+	if finding, ok := fullAutoFinding(&mediumUpgrade); ok {
+		t.Fatalf("fullAutoFinding = (%+v, true), want no finding for medium upgrade_desync_confirmed", finding)
+	}
+
+	// A later high-confidence finding must still win: the gate continues,
+	// it does not bail out of the loop.
+	leadThenHigh := base
+	leadThenHigh.Findings = []probe.Finding{
+		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceMedium, Detail: "lead"},
+		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "confirmed"},
+	}
+	finding, ok := fullAutoFinding(&leadThenHigh)
+	if !ok || finding.Kind != "upgrade_desync_confirmed" || finding.Confidence != probe.ConfidenceHigh {
+		t.Fatalf("fullAutoFinding = (%+v, %v), want the high upgrade_desync_confirmed", finding, ok)
 	}
 }
 
@@ -459,6 +565,55 @@ func TestFullAutoTransportExhaustionIsNotBlocked(t *testing.T) {
 	}
 	if strings.Contains(audit.String(), `"orchestrator_state":"BLOCKED"`) {
 		t.Fatalf("transport failure was recorded as BLOCKED:\n%s", audit.String())
+	}
+}
+
+// reconTransportRetryingExec mirrors the production RunnerSet: it already
+// rotates and retries proxy-only transport failures internally, so full-auto
+// must not stack a second retry loop on top.
+type reconTransportRetryingExec struct {
+	*fullAutoExec
+}
+
+func (*reconTransportRetryingExec) RetriesTransport() bool { return true }
+
+// TestFullAutoReconStatusWinsOverTransportError locks the arbiter symmetry
+// ruling: when recon fails mid-flight with a transport error but a target
+// status was already observed (here a 429), the target's own feedback wins.
+// The run ends in cooldown instead of retrying or reporting TRANSPORT.
+func TestFullAutoReconStatusWinsOverTransportError(t *testing.T) {
+	exec := &reconTransportRetryingExec{fullAutoExec: &fullAutoExec{reconStatus: 429, reconErr: fullAutoTestTimeout{}}}
+	d, _, _ := fullAutoTestConfig(t, exec)
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err == nil || !strings.Contains(err.Error(), "status 429") {
+		t.Fatalf("error = %v, want WAF cooldown from the observed 429", err)
+	}
+	if strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("transport error leaked through the recon gate: %v", err)
+	}
+	if res.State != StateCooldown {
+		t.Fatalf("state = %s, want %s", res.State, StateCooldown)
+	}
+}
+
+// TestFullAutoReconLoopStatusWinsOverTransportError covers the D gate in the
+// recon loop itself: the forced deception baseline passes (reconErrAfter=2
+// keeps the two baseline samples clean), then the first recon-loop GET
+// observes 429 together with a transport error and the cooldown wins.
+func TestFullAutoReconLoopStatusWinsOverTransportError(t *testing.T) {
+	exec := &reconTransportRetryingExec{fullAutoExec: &fullAutoExec{reconStatus: 429, reconErr: fullAutoTestTimeout{}, reconErrAfter: 2}}
+	d, _, _ := fullAutoTestConfig(t, exec)
+
+	res, err := d.ExecuteSafePipeline(context.Background(), Target{Addr: "lab.test:443", Host: "lab.test", Path: "/"})
+	if err == nil || !strings.HasPrefix(err.Error(), "recon /:") || !strings.Contains(err.Error(), "status 429") {
+		t.Fatalf("error = %v, want cooldown from the recon-loop 429", err)
+	}
+	if strings.Contains(err.Error(), "i/o timeout") {
+		t.Fatalf("transport error leaked through the recon gate: %v", err)
+	}
+	if res.State != StateCooldown {
+		t.Fatalf("state = %s, want %s", res.State, StateCooldown)
 	}
 }
 

@@ -1034,7 +1034,31 @@ func (d *Daemon) inheritUnkeyedHeaders(j *JobConfig, host string) {
 // Only a successful second run that lacks the finding downgrades the verdict;
 // a transport error on the confirmer proves nothing about the target.
 func (d *Daemon) confirmCrossExit(ctx context.Context, j *JobConfig, target probe.Target, res *probe.Result, runErr error) *probe.Result {
-	if d == nil || res == nil || runErr != nil || !hasHighFinding(res) {
+	if d == nil || res == nil {
+		return res
+	}
+	if runErr != nil {
+		// The primary run failed mid-flight (e.g. the victim-stage dial error
+		// on the smuggle probe), so no second exit can be used. A high finding
+		// that was never cross-exit confirmed must not stay high: mark it
+		// medium and record the skip explicitly instead of silently keeping a
+		// confidence the evidence does not support.
+		if hasHighFinding(res) {
+			for i := range res.Findings {
+				if res.Findings[i].Confidence == probe.ConfidenceHigh {
+					res.Findings[i].Confidence = probe.ConfidenceMedium
+				}
+			}
+			res.Findings = append(res.Findings, probe.Finding{
+				Kind:       "cross_exit_unconfirmed",
+				Confidence: probe.ConfidenceLow,
+				Detail:     "run error prevented cross-exit confirmation; high findings marked unconfirmed",
+			})
+			d.log.Warn("cross-exit confirmation skipped: run error; high findings marked unconfirmed", "job", j.Name, "error", runErr)
+		}
+		return res
+	}
+	if !hasHighFinding(res) {
 		return res
 	}
 	confirmer, ok := d.exec.(crossExitConfirmer)
@@ -1542,7 +1566,8 @@ func promoteParserEvidence(res *probe.Result, err error) (string, bool) {
 			if !containsFindingKind(res, kind) {
 				res.Findings = append(res.Findings, probe.Finding{Kind: kind, Confidence: confidence, Detail: detail, Response: fault.EdgeSeq})
 			}
-		} else if fault.Desync && !containsFindingKind(res, "desync_confirmed") {
+		} else if fault.Desync && probe.HasVictimStageEvidence(res) &&
+			!containsFindingKind(res, "desync_confirmed") && !containsFindingKind(res, "desync_signal") {
 			res.Findings = append(res.Findings, probe.Finding{
 				Kind:       "desync_confirmed",
 				Confidence: probe.ConfidenceHigh,

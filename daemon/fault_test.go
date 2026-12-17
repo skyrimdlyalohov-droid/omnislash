@@ -80,6 +80,10 @@ func (p parserExec) Run(context.Context, probe.Target, probe.Probe, string) (*pr
 		Probe:            "smuggle",
 		ParserDivergence: p.state,
 		Responses:        []probe.Response{{Seq: 1, Status: 200, Body: "ok"}},
+		// Victim-stage evidence: a confirmed desync requires it (arbiter
+		// ruling); the promoteParserEvidence audit path must not manufacture
+		// the finding from the divergence alone.
+		Findings: []probe.Finding{{Kind: "canary_echo", Confidence: probe.ConfidenceHigh, Detail: "a response carried the smuggled request marker"}},
 	}, nil
 }
 
@@ -150,5 +154,36 @@ func TestRecoveredPanicIsEngineFaultInJSONL(t *testing.T) {
 	}
 	if strings.Contains(audit.String(), `"deception_uncertain":true`) {
 		t.Fatalf("panic was mislabeled as deception uncertainty: %s", audit.String())
+	}
+}
+
+// TestPromoteParserEvidenceRequiresVictimEvidence locks the arbiter ruling
+// that the daemon audit path must not manufacture desync_confirmed for a
+// FE_Closed_BE_Waiting exchange without victim-stage evidence (e.g. a plain
+// 400 with Connection: keep-alive when the victim stage never ran).
+func TestPromoteParserEvidenceRequiresVictimEvidence(t *testing.T) {
+	base := probe.Result{
+		ParserDivergence: string(probe.ParserFEClosedBEWaiting),
+		Responses: []probe.Response{
+			{Seq: 1, Status: 302},
+			{Seq: 2, Status: 400, Headers: []probe.Header{{Key: "Connection", Value: "keep-alive"}}},
+		},
+	}
+
+	noEvidence := base
+	if _, _ = promoteParserEvidence(&noEvidence, nil); containsFindingKind(&noEvidence, "desync_confirmed") {
+		t.Fatalf("promoteParserEvidence added desync_confirmed without victim evidence: %+v", noEvidence.Findings)
+	}
+
+	signalOnly := base
+	signalOnly.Findings = []probe.Finding{{Kind: "desync_signal", Confidence: probe.ConfidenceMedium}}
+	if _, _ = promoteParserEvidence(&signalOnly, nil); containsFindingKind(&signalOnly, "desync_confirmed") {
+		t.Fatalf("promoteParserEvidence added desync_confirmed over a desync_signal: %+v", signalOnly.Findings)
+	}
+
+	withVictim := base
+	withVictim.Findings = []probe.Finding{{Kind: "canary_echo", Confidence: probe.ConfidenceHigh}}
+	if _, _ = promoteParserEvidence(&withVictim, nil); !containsFindingKind(&withVictim, "desync_confirmed") {
+		t.Fatalf("promoteParserEvidence did not add desync_confirmed with victim evidence: %+v", withVictim.Findings)
 	}
 }

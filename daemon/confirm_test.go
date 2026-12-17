@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"testing"
 
@@ -91,6 +92,22 @@ func TestConfirmCrossExitSkipsWithoutSniper(t *testing.T) {
 	}
 	if hasFindingKind(got, "cross_exit_unconfirmed") {
 		t.Fatal("a missing sniper must not downgrade the finding")
+	}
+}
+
+func TestConfirmCrossExitDowngradesOnRunError(t *testing.T) {
+	d := &Daemon{
+		exec: fakeConfirmer{res: highResult("desync_confirmed")},
+		log:  slog.Default(),
+	}
+	res := highResult("desync_confirmed")
+	runErr := errors.New("probe: dial for victim: context deadline exceeded")
+	got := d.confirmCrossExit(context.Background(), confirmJob(), probe.Target{}, res, runErr)
+	if got.Findings[0].Confidence != probe.ConfidenceMedium {
+		t.Fatalf("confidence = %q, want medium when the run failed mid-flight", got.Findings[0].Confidence)
+	}
+	if !hasFindingKind(got, "cross_exit_unconfirmed") {
+		t.Fatal("missing cross_exit_unconfirmed annotation for skipped confirmation")
 	}
 }
 

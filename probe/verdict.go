@@ -158,6 +158,7 @@ var verdictShapes = map[string]verdictShape{
 	"blind_403":                     {kind: "authorization_bypass", evidenceState: EvidenceReproduced, scope: ScopeCrossUser, severity: SeverityHigh, pocAllowed: true, objectiveMet: true},
 
 	"smuggled_response_observed": {kind: "parser_differential", evidenceState: EvidenceObserved, scope: ScopeSelf, severity: SeverityMedium, pocAllowed: true, objectiveMet: false},
+	"desync_signal":              {kind: "request_smuggling_lead", evidenceState: EvidenceObserved, scope: ScopeNone, severity: SeverityMedium, pocAllowed: false, objectiveMet: false},
 	"smuggle_chain_unconfirmed":  {kind: "request_smuggling_lead", evidenceState: EvidenceObserved, scope: ScopeNone, severity: SeverityLow, pocAllowed: false, objectiveMet: false},
 	"engine_fault":               {kind: "engine_fault", evidenceState: EvidenceLocalFault, scope: ScopeNone, severity: SeverityInfo, pocAllowed: false, objectiveMet: false},
 	"target_rejected":            {kind: "parser_rejection", evidenceState: EvidenceObserved, scope: ScopeNone, severity: SeverityLow, pocAllowed: false, objectiveMet: false},
@@ -265,6 +266,25 @@ func VerdictFromResult(res *Result) *Verdict {
 		shape := verdictShapes[f.Kind]
 		if shape.kind == "" {
 			shape = verdictShape{kind: f.Kind, evidenceState: EvidenceObserved, scope: ScopeNone, severity: SeverityLow}
+		}
+		// A desync finding that is not high-confidence is a lead, not a
+		// confirmed reproduction: it must not unlock PoC export or the
+		// objective. confirmCrossExit marks run-error findings unconfirmed by
+		// downgrading them to medium, and the runner emits desync_signal for
+		// exchanges without victim-stage evidence; both must project onto the
+		// weak lead shape instead of the confirmed one.
+		if f.Kind == "desync_confirmed" && f.Confidence != ConfidenceHigh {
+			shape = verdictShapes["desync_signal"]
+		}
+		if f.Confidence != ConfidenceHigh {
+			// Any objective-kind finding that is not high-confidence is a
+			// lead, not a confirmed reproduction: strip the export and
+			// objective flags from the projected shape (the desync family
+			// additionally falls back to the weak desync_signal shape
+			// above). The kind itself is not rewritten, so the taxonomy
+			// stays intact.
+			shape.pocAllowed = false
+			shape.objectiveMet = false
 		}
 		applyVerdictShape(v, shape)
 		v.Confidence = strongestConfidence(res.Findings)

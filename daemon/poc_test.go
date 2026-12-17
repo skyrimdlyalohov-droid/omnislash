@@ -110,6 +110,24 @@ func TestPoCExportScoreGateAndExactExchangeFallback(t *testing.T) {
 		t.Fatalf("low-score finding wrote %v", files)
 	}
 
+	// A downgraded (medium) desync_confirmed is a lead, not a confirmed
+	// reproduction: it must not produce a PoC either.
+	mediumDesync := &probe.Result{
+		Probe: "differential-fuzz",
+		Findings: []probe.Finding{
+			{Kind: "desync_confirmed", Confidence: probe.ConfidenceMedium, Detail: "downgraded by confirmCrossExit"},
+		},
+		Exchanges: []probe.Exchange{
+			{Seq: 1, Raw: "GET /baseline HTTP/1.1\r\nHost: x\r\n\r\n"},
+			{Seq: 2, Raw: "POST /mutated HTTP/1.1\r\nHost: x\r\nContent-Length: 4\r\n\r\nBAD "},
+		},
+		Responses: []probe.Response{{Seq: 1, Status: 200}, {Seq: 2, Status: 400}},
+	}
+	d.maybeExportPoC(job, mediumDesync)
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.http")); len(files) != 0 {
+		t.Fatalf("medium desync_confirmed wrote %v", files)
+	}
+
 	high := &probe.Result{
 		Probe: "differential-fuzz",
 		Findings: []probe.Finding{
@@ -141,6 +159,84 @@ func TestPoCExportScoreGateAndExactExchangeFallback(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Fatalf("PoC missing %q:\n%s", want, text)
 		}
+	}
+}
+
+// TestPoCExportMediumObjectiveKindsStayOut locks the arbiter round-2 ruling
+// for sibling kinds: a non-high finding of any confirmed kind must never be
+// listed in a byte-exact PoC, even when a high finding from the same result
+// opens the export. The evidence-only smuggled_response_observed stays
+// exempt (its medium form is a real parser differential).
+func TestPoCExportMediumObjectiveKindsStayOut(t *testing.T) {
+	dir := t.TempDir()
+	cfg := testConfig(prefixJob("h2bin-metrics", "metrics.example.test:443"))
+	cfg.PoCDir = dir
+	d, err := New(cfg, &orderExec{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := &cfg.Jobs[0]
+	exchange := []probe.Exchange{
+		{Seq: 1, Raw: "GET /baseline HTTP/1.1\r\nHost: x\r\n\r\n"},
+		{Seq: 2, Raw: "POST /mutated HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"},
+	}
+	responses := []probe.Response{{Seq: 1, Status: 200}, {Seq: 2, Status: 400}}
+
+	// Medium smuggle_confirmed alone must not export anything.
+	mediumOnly := &probe.Result{
+		Probe: "differential-fuzz",
+		Findings: []probe.Finding{
+			{Kind: "smuggle_confirmed", Confidence: probe.ConfidenceMedium, Detail: "downgraded mid-flight"},
+		},
+		Exchanges: exchange,
+		Responses: responses,
+	}
+	d.maybeExportPoC(job, mediumOnly)
+	if files, _ := filepath.Glob(filepath.Join(dir, "*.http")); len(files) != 0 {
+		t.Fatalf("medium smuggle_confirmed wrote %v", files)
+	}
+
+	// A high finding opens the export, but the medium sibling must not be
+	// listed in the file.
+	mixed := &probe.Result{
+		Probe: "differential-fuzz",
+		Findings: []probe.Finding{
+			{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "victim marker echoed"},
+			{Kind: "smuggle_confirmed", Confidence: probe.ConfidenceMedium, Detail: "downgraded mid-flight"},
+		},
+		Exchanges: exchange,
+		Responses: responses,
+	}
+	d.maybeExportPoC(job, mixed)
+	files, _ := filepath.Glob(filepath.Join(dir, "*.http"))
+	if len(files) != 1 {
+		t.Fatalf("mixed PoC files = %v, want one", files)
+	}
+	body, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(body)
+	if strings.Contains(text, "# finding=smuggle_confirmed confidence=medium") {
+		t.Fatalf("medium smuggle_confirmed leaked into the PoC:\n%s", text)
+	}
+	if !strings.Contains(text, "# finding=desync_confirmed confidence=high") {
+		t.Fatalf("high desync_confirmed missing from the PoC:\n%s", text)
+	}
+
+	// The evidence-only smuggled_response_observed keeps its medium export.
+	evidenceOnly := &probe.Result{
+		Probe: "differential-fuzz",
+		Findings: []probe.Finding{
+			{Kind: "smuggled_response_observed", Confidence: probe.ConfidenceMedium, Detail: "parser differential"},
+		},
+		Exchanges: exchange,
+		Responses: responses,
+	}
+	d.maybeExportPoC(job, evidenceOnly)
+	files, _ = filepath.Glob(filepath.Join(dir, "*.http"))
+	if len(files) != 2 {
+		t.Fatalf("smuggled_response_observed PoC files = %v, want two total", files)
 	}
 }
 

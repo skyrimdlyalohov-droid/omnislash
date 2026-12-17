@@ -613,6 +613,17 @@ func (run *fullAutoRun) recon(ctx context.Context) error {
 			run.collectEvidence("recon/"+path, res)
 			run.writeEvent(run.eventFor(StateRecon, "recon", AttackAction{}, res, err))
 			if err != nil {
+				// Symmetric with probe(): any target status already observed
+				// (WAF cooldown, block statuses) wins over a transport-class
+				// error, so a rate-limited target still cools down instead of
+				// being retried.
+				if res != nil {
+					for _, response := range res.Responses {
+						if serr := run.checkStatus(response.Status); serr != nil {
+							return fmt.Errorf("recon %s: %w", path, serr)
+						}
+					}
+				}
 				return fmt.Errorf("recon %s: %w", path, err)
 			}
 			status, body, contentType, latency, err := fullAutoLastResponse(res)
@@ -791,6 +802,18 @@ func (run *fullAutoRun) probe(ctx context.Context, name string, job *JobConfig, 
 	run.collectEvidence(name, res)
 	run.writeEvent(run.eventFor(StateAttack, name, action, res, err))
 	if err != nil {
+		// Even when the probe failed mid-flight, any target status already
+		// observed (WAF cooldown and block statuses) must still apply: the
+		// target's own response is feedback that wins over a transport-class
+		// error, otherwise a rate-limited target would be retried instead of
+		// cooled down.
+		if res != nil {
+			for _, response := range res.Responses {
+				if serr := run.checkStatus(response.Status); serr != nil {
+					return res, serr
+				}
+			}
+		}
 		return res, err
 	}
 	if res == nil || len(res.Responses) == 0 {
@@ -890,11 +913,41 @@ func fullAutoTransportError(err error) bool {
 		errors.Is(err, ErrFullAutoImpact) {
 		return false
 	}
+	// Narrow the proxy classifier for full-auto. ErrPoolClosed stays out (an
+	// operator action, see above) even though the runner wraps it as
+	// "probe: create session: %w", which the classifier would otherwise match
+	// via its "create session" marker. A missing sniper is not a path failure
+	// either. A proxy banned by the target's HTTP status (403/429/503) is
+	// target feedback: it must keep flowing through checkStatus/cooldown
+	// instead of being laundered into a transport verdict; the proxy's own
+	// 407 (authentication) is transport and is parsed below.
+	if errors.Is(err, omnislash.ErrPoolClosed) || errors.Is(err, omnislash.ErrNoSniper) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	// "banned with HTTP %d" carries the exit's own ban status, not the
+	// target's. 407 (Proxy Authentication Required) is proxy feedback — a
+	// transport failure; 403/429/503 are the target's reply and must keep
+	// flowing through checkStatus/cooldown as target feedback. Parse the
+	// status token instead of matching "407" anywhere in the message so a
+	// proxy label containing "407" cannot flip the classification.
+	if i := strings.Index(msg, "banned with http "); i >= 0 {
+		code := 0
+		fmt.Sscanf(msg[i:], "banned with http %d", &code)
+		return code == 407
+	}
+	// Proxy-side path failures (socks5 CONNECT rejected by ruleset, dial proxy
+	// errors, create-session failures, exhausted rotation) are transport, not
+	// a target verdict. The runner already uses the same contract
+	// (proxy_error.go IsProxyTransportError); full-auto must agree, otherwise
+	// an ACL-rejecting proxy turns into a false BLOCKED verdict.
+	if omnislash.IsProxyTransportError(err) {
+		return true
+	}
 	var netErr net.Error
 	if errors.As(err, &netErr) && netErr.Timeout() {
 		return true
 	}
-	msg := strings.ToLower(err.Error())
 	for _, needle := range []string{
 		"i/o timeout", "context deadline exceeded", "connection refused",
 		"connection reset", "broken pipe", "unexpected eof", "eof",
@@ -1160,6 +1213,17 @@ func (run *fullAutoRun) deceptionRequest(ctx context.Context, rawURL string) (*h
 	res, err := run.runOnceReliable(ctx, job, "fullauto/recon")
 	run.writeEvent(run.eventFor(StateRecon, "deception-baseline", AttackAction{}, res, err))
 	if err != nil {
+		// Same symmetry contract as recon() and probe(): any target status
+		// already observed (WAF cooldown, block statuses) wins over a
+		// transport-class error, so a rate-limited target still cools down
+		// instead of being retried or reported as TRANSPORT.
+		if res != nil {
+			for _, response := range res.Responses {
+				if serr := run.checkStatus(response.Status); serr != nil {
+					return nil, 0, serr
+				}
+			}
+		}
 		return nil, 0, err
 	}
 	if res == nil || len(res.Responses) == 0 {
@@ -1327,21 +1391,38 @@ func fullAutoFinding(res *probe.Result) (probe.Finding, bool) {
 		return probe.Finding{Kind: "engine_fault", Confidence: probe.ConfidenceMedium, Detail: "edge rejected smuggle with Connection: close; false-positive desync signal"}, false
 	}
 	if fault.Desync {
+		// FE closed / BE waiting is only a confirmed desync when the victim
+		// stage actually produced evidence. Without it the runner already
+		// downgraded the exchange to desync_signal (medium); synthesizing a
+		// high finding here would bypass that gate and park a false PoC at
+		// AWAITING_HUMAN_VERIFICATION.
+		if !probe.HasVictimStageEvidence(res) {
+			return probe.Finding{}, false
+		}
 		for _, f := range res.Findings {
-			if f.Kind == "desync_confirmed" {
+			if f.Kind == "desync_confirmed" && f.Confidence == probe.ConfidenceHigh {
 				return f, true
 			}
 		}
-		return probe.Finding{
-			Kind:       "desync_confirmed",
-			Confidence: probe.ConfidenceHigh,
-			Detail:     "FSM classified the exchange as frontend closed / backend waiting",
-		}, true
+		return probe.Finding{}, false
 	}
 	for _, f := range res.Findings {
 		switch f.Kind {
-		case "desync_confirmed", "upgrade_desync_confirmed":
-			return f, true
+		case "desync_confirmed":
+			// A downgraded (medium) desync finding is a lead, not a confirmed
+			// reproduction: it must not park the pipeline at human
+			// verification.
+			if f.Confidence == probe.ConfidenceHigh {
+				return f, true
+			}
+		case "upgrade_desync_confirmed":
+			// Same contract as desync_confirmed: only a high-confidence
+			// finding may park the pipeline at human verification. A medium
+			// one is a lead and must not stop the scan for a later
+			// high-confidence finding (continue, not return false).
+			if f.Confidence == probe.ConfidenceHigh {
+				return f, true
+			}
 		}
 	}
 	return probe.Finding{}, false

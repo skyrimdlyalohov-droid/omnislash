@@ -849,11 +849,21 @@ func (c *mutationConn) finish(res *Result, runErr error) error {
 					Detail:     "edge/front-end rejected smuggle with Connection: close; FEClosedBEWaiting treated as false-positive/engine fault",
 					Response:   fault.EdgeSeq,
 				})
-			} else {
+			} else if HasVictimStageEvidence(res) {
 				addFindingOnce(res, Finding{
 					Kind:       "desync_confirmed",
 					Confidence: ConfidenceHigh,
 					Detail:     "frontend closed the connection while the backend was still waiting for a smuggled body",
+				})
+			} else {
+				// FE closed / BE waiting without any victim-stage evidence is a
+				// lead, not a confirmed desync: a plain 400 with Connection:
+				// keep-alive from an edge would otherwise surface as a high
+				// finding (and a PoC) even when the victim request never ran.
+				addFindingOnce(res, Finding{
+					Kind:       "desync_signal",
+					Confidence: ConfidenceMedium,
+					Detail:     "frontend closed while backend was waiting, but no victim-stage evidence was collected; unconfirmed",
 				})
 			}
 		case ParserEngineFault:
@@ -894,6 +904,24 @@ func addFindingOnce(res *Result, f Finding) {
 		}
 	}
 	res.Findings = append(res.Findings, f)
+}
+
+// HasVictimStageEvidence reports whether the result carries evidence that a
+// smuggling victim stage actually ran and observed something (marker echo,
+// extra response, swallowed victim, prefix corruption). The generic FSM must
+// not manufacture desync_confirmed without it: when the victim dial fails, no
+// classify pass runs and a plain 400 would otherwise escalate to high.
+func HasVictimStageEvidence(res *Result) bool {
+	if res == nil {
+		return false
+	}
+	for _, f := range res.Findings {
+		switch f.Kind {
+		case "extra_response", "victim_swallowed", "prefix_corruption", "canary_echo":
+			return true
+		}
+	}
+	return false
 }
 
 func hasValidHTTPResponse(res *Result) bool {

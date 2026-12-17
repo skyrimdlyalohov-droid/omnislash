@@ -189,7 +189,17 @@ func significantPoCFindings(res *probe.Result) []poCFinding {
 			"race_confirmed", "race_success", "universal_key_confirmed", "upgrade_desync_confirmed",
 			"internal_acl_bypass":
 			// Confirmed structural/status verdicts always carry their own
-			// confidence; no score gate applies.
+			// confidence; no score gate applies. Every confirmed kind in
+			// this branch follows the "PoC only for confirmed findings"
+			// invariant (arbiter round 2, B): a non-high finding is a
+			// downgraded lead and must never be listed in a byte-exact
+			// PoC, even when a high finding from the same result opens
+			// the export. The evidence-only smuggled_response_observed is
+			// deliberately exempt: its medium form is a real parser
+			// differential whose shape keeps PoCAllowed=true.
+			if f.Kind != "smuggled_response_observed" && f.Confidence != probe.ConfidenceHigh {
+				continue
+			}
 		case "combined_weak_shift":
 			if score < 0.5 || !(structural || conformal) {
 				continue

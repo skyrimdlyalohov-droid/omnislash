@@ -99,6 +99,46 @@ func TestMutationConnEscalatesDesyncToFinding(t *testing.T) {
 	if res.ParserDivergence != string(FEClosedBEWaiting) {
 		t.Fatalf("parser_divergence = %q, want %q", res.ParserDivergence, FEClosedBEWaiting)
 	}
+	// Without victim-stage evidence the FSM must not manufacture a confirmed
+	// desync: the raw response pattern alone is a medium lead (desync_signal).
+	for _, f := range res.Findings {
+		if f.Kind == "desync_confirmed" {
+			t.Fatalf("findings = %+v, want no desync_confirmed without victim-stage evidence", res.Findings)
+		}
+	}
+	foundSignal := false
+	for _, f := range res.Findings {
+		if f.Kind == "desync_signal" && f.Confidence == ConfidenceMedium {
+			foundSignal = true
+		}
+	}
+	if !foundSignal {
+		t.Fatalf("findings = %+v, want medium desync_signal", res.Findings)
+	}
+}
+
+func TestMutationConnEscalatesDesyncWithVictimEvidence(t *testing.T) {
+	t.Setenv("OMNISLASH_PANIC_AUDIT", t.TempDir()+"/panic_audit.log")
+
+	conn := &mutationTestConn{replyConn: replyConn{data: []byte(nginxInvalidChunkResponse)}}
+	mc := newMutationConn(conn, testMutator(MutationCaseMixing, nil), 2, &ParserStateMachine{})
+	req := []byte("POST /x HTTP/1.1\r\nHost: example.com\r\nTransfer-Encoding: chunked\r\n\r\n4\r\nabcd\r\n0\r\n\r\n")
+	if _, err := mc.Write(req); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 4096)
+	if _, err := mc.Read(buf); err != nil && !errors.Is(err, io.EOF) && !strings.Contains(err.Error(), "reply exhausted") {
+		t.Fatalf("read: %v", err)
+	}
+
+	// Pre-seed victim-stage evidence, as a completed smuggle classify pass would.
+	res := &Result{Findings: []Finding{{Kind: "canary_echo", Confidence: ConfidenceHigh, Detail: "a response carried the smuggled request marker"}}}
+	if fault := mc.finish(res, nil); fault != nil {
+		t.Fatalf("finish fault = %v", fault)
+	}
+	if res.ParserDivergence != string(FEClosedBEWaiting) {
+		t.Fatalf("parser_divergence = %q, want %q", res.ParserDivergence, FEClosedBEWaiting)
+	}
 	found := false
 	for _, f := range res.Findings {
 		if f.Kind == "desync_confirmed" && f.Confidence == ConfidenceHigh {
@@ -106,7 +146,7 @@ func TestMutationConnEscalatesDesyncToFinding(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Fatalf("findings = %+v, want high-confidence desync_confirmed", res.Findings)
+		t.Fatalf("findings = %+v, want high-confidence desync_confirmed with victim-stage evidence", res.Findings)
 	}
 }
 
