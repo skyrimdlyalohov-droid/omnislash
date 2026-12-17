@@ -1412,7 +1412,7 @@ func fullAutoFinding(res *probe.Result) (probe.Finding, bool) {
 			// A downgraded (medium) desync finding is a lead, not a confirmed
 			// reproduction: it must not park the pipeline at human
 			// verification.
-			if f.Confidence == probe.ConfidenceHigh {
+			if f.Confidence == probe.ConfidenceHigh && probe.HasVictimStageEvidence(res) {
 				return f, true
 			}
 		case "upgrade_desync_confirmed":
@@ -1420,7 +1420,7 @@ func fullAutoFinding(res *probe.Result) (probe.Finding, bool) {
 			// finding may park the pipeline at human verification. A medium
 			// one is a lead and must not stop the scan for a later
 			// high-confidence finding (continue, not return false).
-			if f.Confidence == probe.ConfidenceHigh {
+			if f.Confidence == probe.ConfidenceHigh && probe.HasVictimStageEvidence(res) {
 				return f, true
 			}
 		}

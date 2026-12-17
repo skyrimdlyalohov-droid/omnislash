@@ -504,10 +504,30 @@ func TestFullAutoUpgradeDesyncRequiresHighConfidence(t *testing.T) {
 	leadThenHigh.Findings = []probe.Finding{
 		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceMedium, Detail: "lead"},
 		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "confirmed"},
+		{Kind: "extra_response", Confidence: probe.ConfidenceHigh, Detail: "victim evidence"},
 	}
 	finding, ok := fullAutoFinding(&leadThenHigh)
 	if !ok || finding.Kind != "upgrade_desync_confirmed" || finding.Confidence != probe.ConfidenceHigh {
 		t.Fatalf("fullAutoFinding = (%+v, %v), want the high upgrade_desync_confirmed", finding, ok)
+	}
+
+	// High confidence without victim evidence must NOT park the pipeline:
+	// FP class "high without victim" returns no finding (continue, not return false).
+	highNoVictim := base
+	highNoVictim.Findings = []probe.Finding{
+		{Kind: "upgrade_desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "confirmed, no victim"},
+	}
+	if finding, ok := fullAutoFinding(&highNoVictim); ok {
+		t.Fatalf("fullAutoFinding = (%+v, true), want no finding for high upgrade_desync_confirmed without victim evidence", finding)
+	}
+
+	// Same for desync_confirmed: high without victim → no finding.
+	highDesyncNoVictim := base
+	highDesyncNoVictim.Findings = []probe.Finding{
+		{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "confirmed, no victim"},
+	}
+	if finding, ok := fullAutoFinding(&highDesyncNoVictim); ok {
+		t.Fatalf("fullAutoFinding = (%+v, true), want no finding for high desync_confirmed without victim evidence", finding)
 	}
 }
 

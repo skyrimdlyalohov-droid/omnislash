@@ -161,6 +161,24 @@ func conformalMetaMLOnly(findings []poCFinding) bool {
 	return true
 }
 
+// desyncSmuggleKinds are confirmed findings whose high verdict can only be
+// trusted when the victim stage actually produced evidence. Without it a
+// plain 400 with Connection: keep-alive escalates to high (FP class
+// "high without victim") and must not export a byte-exact PoC.
+var desyncSmuggleKinds = map[string]bool{
+	"desync_confirmed":            true,
+	"upgrade_desync_confirmed":    true,
+	"smuggle_confirmed":           true,
+	"h2_cl_confirmed":             true,
+	"h2_binary_smuggle_confirmed": true,
+	"h2_flow_confirmed":           true,
+	"h2c_tunnel_confirmed":        true,
+	"h2_tunnel_confirmed":         true,
+	"pause_desync_confirmed":      true,
+	"h3_cl_desync":                true,
+	"h3_te_desync":                true,
+}
+
 // significantPoCFindings implements the export gate. Score-derived findings
 // (combined_weak_shift and ml_meta_anomaly) are exported only at score >= 0.5
 // and only with a corroborating context:
@@ -198,6 +216,12 @@ func significantPoCFindings(res *probe.Result) []poCFinding {
 			// deliberately exempt: its medium form is a real parser
 			// differential whose shape keeps PoCAllowed=true.
 			if f.Kind != "smuggled_response_observed" && f.Confidence != probe.ConfidenceHigh {
+				continue
+			}
+			// Desync/smuggling confirmed kinds additionally require victim-stage
+			// evidence: high without victim is the FP class "high without victim"
+			// and must not write a byte-exact PoC.
+			if desyncSmuggleKinds[f.Kind] && !probe.HasVictimStageEvidence(res) {
 				continue
 			}
 		case "combined_weak_shift":

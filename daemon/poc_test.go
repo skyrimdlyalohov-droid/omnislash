@@ -133,6 +133,7 @@ func TestPoCExportScoreGateAndExactExchangeFallback(t *testing.T) {
 		Findings: []probe.Finding{
 			{Kind: "combined_weak_shift", Detail: "mahalanobis=21.334 dims=5"},
 			{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "FSM verdict"},
+			{Kind: "extra_response", Confidence: probe.ConfidenceHigh, Detail: "victim marker echoed"},
 		},
 		Exchanges: []probe.Exchange{
 			{Seq: 1, Raw: "GET /baseline HTTP/1.1\r\nHost: x\r\n\r\n"},
@@ -202,6 +203,7 @@ func TestPoCExportMediumObjectiveKindsStayOut(t *testing.T) {
 		Probe: "differential-fuzz",
 		Findings: []probe.Finding{
 			{Kind: "desync_confirmed", Confidence: probe.ConfidenceHigh, Detail: "victim marker echoed"},
+			{Kind: "extra_response", Confidence: probe.ConfidenceHigh, Detail: "victim marker echoed"},
 			{Kind: "smuggle_confirmed", Confidence: probe.ConfidenceMedium, Detail: "downgraded mid-flight"},
 		},
 		Exchanges: exchange,
